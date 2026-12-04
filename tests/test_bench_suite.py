@@ -146,16 +146,16 @@ class HourlySuite(unittest.TestCase):
             with self.subTest(runner=runner), patch.dict(os.environ, RUNNER_NAME=runner), \
                  patch.object(suite, 'timing', return_value=dict(setup_s=None)):
                 jobs, _ = suite.plan({})
+                selected, _ = suite.hourly_jobs('RQ5-M1', jobs, {})
+                self.assertFalse(selected[0]['vendor'])
+                self.assertIn('linux-image', selected[-1]['names'][0])
             controls = [j for j in jobs['RQ5-M1'] if j['vendor']]
-            self.assertTrue(controls)
             if runner == 'modelos-lab':
                 self.assertTrue(all(model in j['names'][0] for j in controls))
             else:
                 self.assertNotIn(['m1-27b-sglang-stages-sample20'], [j['names'] for j in controls])
-            linux = next(j for j in controls if 'linux-image' in j['names'][0])
-            self.assertEqual(linux['limit_s'], 180)
+            self.assertEqual(next(j for j in controls if 'linux-image' in j['names'][0])['limit_s'], 180)
             self.assertTrue(any(j['names'][0] in suite.M1_SCENES for j in controls))
-            self.assertTrue(any(not j['vendor'] for j in jobs['RQ5-M1']))
             self.assertNotIn(['qwen38-27b-nvfp4-sglang-mtp'], [j['names'] for j in jobs['RQ4']])
 
     def test_exhausted_window_never_submits_a_guest(self):

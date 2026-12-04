@@ -212,8 +212,10 @@ def hourly_jobs(batch, jobs, history):
                 core = not name.startswith('agentx-') or '-mtp' in name or name.endswith('-sessions20')
             elif part == 'RQ2':
                 core = not ('27b' in name or name == 'activation-modelos-flash')
+            elif part == 'RQ5-M1':
+                core = 0 if not item.get('vendor') else 1 if 'linux-image' in name else 2 if name in M1_SCENES else 3
             else:
-                core = 'linux-image' not in name and name not in M1_SCENES
+                core = 0
             return complete, core, len(rows)
         if part == 'RQ1' and not item.get('vendor'):
             names = item['names']
@@ -1132,6 +1134,8 @@ def main():
                         rq5_static='lines-per-model.json')[script.removesuffix('.py')]
                     if code or not artifact.is_file():
                         report['missing_outputs'].append(str(artifact))
+                    if artifact.is_file():
+                        report['cpu'][-1].update(receipt=str(artifact), observation=json.loads(artifact.read_text()))
                 except subprocess.TimeoutExpired:
                     report['cpu'].append(dict(command=command, censored=True))
                     report['missing_outputs'].append(script+': CPU budget exhausted')

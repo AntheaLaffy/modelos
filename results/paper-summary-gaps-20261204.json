@@ -1,0 +1,455 @@
+{
+ "source_commit": "d90b9aa0c0bcc8f7966b46b40dd4f692d16c1fa0",
+ "gpu_started": false,
+ "scope": "Read existing receipts and run host checks only; no new device slot, guest or altered frozen benchmark settings.",
+ "coverage": {
+  "recorded": 92,
+  "required": 670,
+  "flash_w2_baseline_coordinates": 90,
+  "flash_w2_baseline_windows": 18,
+  "flash_w2_slo_attainment": 1.0
+ },
+ "lab_1030": {
+  "run_id": "47316481873",
+  "commit": "525dac5521ca2fce0a0f779cdec2ae24a8dbd062",
+  "report": "results/bench/20261204T103008Z-525dac552-modelos-lab.json",
+  "cause": "Native point reached its hard cap; fixed point exited 1 after request timeouts. Missing TTFT p99 and unfinished observations make batch_complete false; collection retained both SLO observations.",
+  "observations": [
+   {
+    "point": "rq1-rate-0_125-modelos",
+    "job": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1796380210378350253",
+    "exitcode": 1,
+    "censored": true,
+    "requests": {
+     "offered": 28,
+     "complete": 15
+    },
+    "slo_attainment": 0.2857142857142857
+   },
+   {
+    "point": "rq1-rate-0_125-fixed-modelos",
+    "job": "/workspaces/modelos/jobs/bench-rq1-rate-0_125-fixed-modelos-1796380689047470113",
+    "exitcode": 1,
+    "censored": false,
+    "requests": {
+     "offered": 31,
+     "complete": 19
+    },
+    "slo_attainment": 0.45161290322580644
+   }
+  ]
+ },
+ "fixes": [
+  "RQ5-M1 now reserves native serving caps before Linux Image and M1 controls within the existing 1740-second job budget.",
+  "CPU static artifacts are embedded into future suite receipts; paper_summary reads their original code commit and excludes test lines from per-model counts.",
+  "Baseline coordinate coverage is reported separately, retaining the 18 Flash W2 baseline windows without filling absent ModelOS observations."
+ ],
+ "latest_attempts": {
+  "agentx-flash-modelos-sample20": {
+   "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796328542892582634",
+   "commit": "4039471a66e4bfad3ce34056ad88c681a23e4911",
+   "report": "results/bench/20261203T200012Z-4039471a6-modelos-g485.json",
+   "exitcode": 1,
+   "censored": false,
+   "error": null,
+   "missing_outputs": [
+    "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796328542892582634/perf-done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796328542892582634/perf-done.json'",
+    "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796328542892582634/window-0.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1796328542892582634/window-0.json'",
+    "agentx-flash-modelos-sample20.requests",
+    "agentx-flash-modelos-sample20.complete",
+    "agentx-flash-modelos-sample20.ttft_p50_ms"
+   ],
+   "missing_output_count": 227
+  },
+  "agentx-27b-modelos-sample20": {
+   "job": "/workspaces/modelos/jobs/bench-agentx-27b-modelos-sample20-1796382390124466429",
+   "commit": "1024d9fe4a83922a54df28f892fc28ff6dad812c",
+   "report": "results/bench/20261204T110008Z-1024d9fe4-modelos-g485.json",
+   "exitcode": 1,
+   "censored": true,
+   "error": "Point time limit reached",
+   "missing_outputs": [
+    "agentx-27b-modelos-sample20.ttft_p50_ms",
+    "agentx-27b-modelos-sample20.ttft_p99_ms",
+    "agentx-27b-modelos-sample20: full planned request accounting",
+    "agentx-27b-modelos-sample20/ax-1-3195.done_offset_ns",
+    "agentx-27b-modelos-sample20/ax-38-2229.done_offset_ns"
+   ],
+   "missing_output_count": 235
+  },
+  "rq5-27b-linux-image-sample20": {
+   "job": "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796340612067124379",
+   "commit": "94cf51ea0b6567f86d92880752dca6b73474b0d8",
+   "report": "results/bench/20261203T233010Z-94cf51ea0-modelos-lab.json",
+   "exitcode": 1,
+   "censored": false,
+   "error": null,
+   "missing_outputs": [
+    "/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796340612067124379/source-control/data/done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-27b-linux-image-sample20-1796340612067124379/source-control/data/done.json'",
+    "RQ5.Linux.tpot_ns",
+    "RQ5.Linux.cpu_cycles",
+    "RQ5.Linux.threads",
+    "RQ5.Linux.interrupts"
+   ],
+   "missing_output_count": 10
+  },
+  "rq5-flash-linux-image-sample20": {
+   "job": "/workspaces/modelos/jobs/bench-rq5-flash-linux-image-sample20-1796339225979422292",
+   "commit": "eace7d1f2a7c5dc60b527f5aee9edd4f203b186c",
+   "report": "results/bench/20261203T230010Z-eace7d1f2-modelos-g485.json",
+   "exitcode": -15,
+   "censored": true,
+   "error": null,
+   "missing_outputs": [
+    "/workspaces/modelos/jobs/bench-rq5-flash-linux-image-sample20-1796339225979422292/source-control/data/done.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-rq5-flash-linux-image-sample20-1796339225979422292/source-control/data/done.json'",
+    "RQ5.Linux.tpot_ns",
+    "RQ5.Linux.cpu_cycles",
+    "RQ5.Linux.threads",
+    "RQ5.Linux.interrupts"
+   ],
+   "missing_output_count": 10
+  },
+  "activation-27b-vllm-sleep1-sample20": {
+   "job": "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1796375529800384427",
+   "commit": "6df8beb49d876427afb332f90063d359a6a59ee5",
+   "report": "results/bench/20261204T090010Z-6df8beb49-modelos-g485.json",
+   "exitcode": 1,
+   "censored": true,
+   "error": "Point time limit reached",
+   "missing_outputs": [
+    "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1796375529800384427/lifecycle/activation.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1796375529800384427/lifecycle/activation.json'",
+    "lifecycle: every activation sample",
+    "/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1796375529800384427/lifecycle/idle-cost.json: [Errno 2] No such file or directory: '/workspaces/modelos/jobs/bench-activation-27b-vllm-sleep1-sample20-1796375529800384427/lifecycle/idle-cost.json'"
+   ],
+   "missing_output_count": 3
+  }
+ },
+ "hourly_selection": {
+  "modelos-lab": {
+   "RQ5-M1": {
+    "selected": [
+     {
+      "points": [
+       "agentx-27b-modelos-sample20"
+      ],
+      "limit_s": 540
+     },
+     {
+      "points": [
+       "rq5-27b-linux-image-sample20"
+      ],
+      "limit_s": 180
+     }
+    ],
+    "deferred": [
+     [
+      "m1-27b-sglang-stages-sample20"
+     ]
+    ]
+   },
+   "RQ2": {
+    "selected": [
+     {
+      "points": [
+       "cold-start-27b-sglang-sample20"
+      ],
+      "limit_s": 1200
+     },
+     {
+      "points": [
+       "activation-modelos-27b"
+      ],
+      "limit_s": 120
+     },
+     {
+      "points": [
+       "cold-start-27b-modelos-sample20"
+      ],
+      "limit_s": 210
+     }
+    ],
+    "deferred": []
+   },
+   "RQ1-small": {
+    "selected": [
+     {
+      "points": [
+       "rq1-rate-0_125-modelos"
+      ],
+      "limit_s": 510
+     },
+     {
+      "points": [
+       "rq1-rate-0_25-fixed-modelos"
+      ],
+      "limit_s": 690
+     }
+    ],
+    "deferred": []
+   },
+   "RQ4": {
+    "selected": [
+     {
+      "points": [
+       "agentx-27b-vllm-sample20"
+      ],
+      "limit_s": 1200
+     },
+     {
+      "points": [
+       "agentx-27b-modelos-sample20"
+      ],
+      "limit_s": 540
+     }
+    ],
+    "deferred": [
+     [
+      "agentx-27b-sglang-sample20"
+     ],
+     [
+      "agentx-27b-vllm-sessions20"
+     ],
+     [
+      "agentx-27b-sglang-sessions20"
+     ]
+    ]
+   }
+  },
+  "modelos-g485": {
+   "RQ5-M1": {
+    "selected": [
+     {
+      "points": [
+       "agentx-flash-modelos-sample20"
+      ],
+      "limit_s": 900
+     },
+     {
+      "points": [
+       "agentx-27b-modelos-sample20"
+      ],
+      "limit_s": 540
+     },
+     {
+      "points": [
+       "rq5-flash-linux-image-sample20"
+      ],
+      "limit_s": 180
+     }
+    ],
+    "deferred": [
+     [
+      "m1-flash-strata-stages-sample20"
+     ],
+     [
+      "m1-27b-vllm-stages-sample20"
+     ],
+     [
+      "rq5-27b-vllm-sample20"
+     ]
+    ]
+   },
+   "RQ2": {
+    "selected": [
+     {
+      "points": [
+       "activation-27b-vllm-sleep1-long-sample20"
+      ],
+      "limit_s": 1200
+     },
+     {
+      "points": [
+       "activation-modelos-flash"
+      ],
+      "limit_s": 120
+     },
+     {
+      "points": [
+       "agentx-flash-modelos-sessions20"
+      ],
+      "limit_s": 210
+     },
+     {
+      "points": [
+       "activation-modelos-27b"
+      ],
+      "limit_s": 120
+     }
+    ],
+    "deferred": [
+     [
+      "activation-27b-vllm-sleep2-long-sample20"
+     ],
+     [
+      "activation-27b-vllm-sleep2-sample20"
+     ],
+     [
+      "activation-27b-vllm-sleep1-sample20"
+     ],
+     [
+      "cold-start-flash-strata-sample20"
+     ],
+     [
+      "activation-sllm-native"
+     ],
+     [
+      "cold-start-sllm-native"
+     ],
+     [
+      "agentx-flash-strata-sessions20"
+     ],
+     [
+      "cold-start-27b-modelos-sample20"
+     ],
+     [
+      "cold-start-flash-modelos-sample20"
+     ]
+    ]
+   },
+   "RQ1-small": {
+    "selected": [
+     {
+      "points": [
+       "rq1-count-2-aegaeon"
+      ],
+      "limit_s": 1200
+     },
+     {
+      "points": [
+       "rq1-rate-0_125-modelos"
+      ],
+      "limit_s": 510
+     }
+    ],
+    "deferred": [
+     [
+      "rq1-count-2-resident-timeslice"
+     ],
+     [
+      "rq1-count-2-mps"
+     ],
+     [
+      "rq1-count-2-sleep2"
+     ],
+     [
+      "rq1-count-2-sllm-native"
+     ],
+     [
+      "rq1-count-2-sleep1"
+     ],
+     [
+      "rq1-rate-0_25-fixed-modelos"
+     ]
+    ]
+   },
+   "RQ4": {
+    "selected": [
+     {
+      "points": [
+       "agentx-flash-llamacpp-sample20"
+      ],
+      "limit_s": 1200
+     },
+     {
+      "points": [
+       "agentx-27b-modelos-sample20"
+      ],
+      "limit_s": 540
+     }
+    ],
+    "deferred": [
+     [
+      "agentx-flash-strata-sample20"
+     ],
+     [
+      "agentx-flash-modelos-sample20"
+     ],
+     [
+      "agentx-27b-sglang-mtp-sessions20"
+     ],
+     [
+      "agentx-27b-sglang-mtp-hicache-sessions20"
+     ],
+     [
+      "agentx-27b-vllm-mtp-sessions20"
+     ],
+     [
+      "agentx-flash-llamacpp-sessions20"
+     ],
+     [
+      "w2-27b-vllm-mtp"
+     ],
+     [
+      "w2-27b-sglang-mtp"
+     ],
+     [
+      "w2-27b-sglang-mtp-hicache"
+     ],
+     [
+      "w2-flash-llamacpp"
+     ],
+     [
+      "agentx-27b-vllm-mtp-sample20"
+     ],
+     [
+      "agentx-27b-llamacpp-sessions20"
+     ],
+     [
+      "agentx-27b-sglang-mtp-sample20"
+     ],
+     [
+      "agentx-27b-sglang-mtp-hicache-sample20"
+     ]
+    ]
+   }
+  }
+ },
+ "remaining": {
+  "native_W1": "27B retains TPOT from interrupted replay; TTFT p99 and later W2/session windows remain absent. Flash latest committed attempt has no perf receipt. Runtime and device completion remain for existing scheduled slots.",
+  "RQ5": "Matched Linux Image runtime counters are not recorded; latest 27B Linux attempt reports FileNotFoundError before done.json. Serving CPU cycles/kernel text also remain missing where not recorded. New host selection does not claim device completion.",
+  "M2": "Frozen Azure/BurstGPT inputs lack request completion times or service durations, and RQ1 measured resident footprints are absent. No original-source in-flight or idle-byte values are inferred from arrivals.",
+  "RQ2_27b_activation": "09:00 g485 sleep1 attempt reached its cap before lifecycle activation and idle-cost receipts. The previously committed RQ2 wiring campaign remains the existing retry path; no extra dispatch.",
+  "RQ1_baselines": "Missing vendor controls retain their full caps; deferred jobs remain listed in hourly_selection. Fixed ModelOS rows remain baseline observations and are included in baseline coverage.",
+  "python_tests": "Full Python checks retain existing failures from missing retained inputs, API drift and optional dependencies. For example tests/test_boot_catalogue.py:26 calls graph_images without refresh; eval/bench/test_aegaeon_worker.py:8 and test_aegaeon_kv.py:5 need torch plus vllm. These unrelated APIs/assets were not changed."
+ },
+ "validation": {
+  "focused_tests": "40 passed; 36 passed again after limiting scheduling changes to RQ5-M1",
+  "python_all": {
+   "tests": 581,
+   "failures": 16,
+   "errors": 22,
+   "skipped": 17,
+   "root_baseline_tests": 458,
+   "root_baseline_failures": 16,
+   "root_baseline_errors": 20,
+   "new_root_failures": [],
+   "additional_import_errors": [
+    "eval.bench.test_aegaeon_worker: system python lacks torch; retained perf-sglang python lacks vllm",
+    "eval.bench.test_aegaeon_kv: system python lacks torch; retained perf-sglang python lacks vllm"
+   ]
+  },
+  "compile_checks": [
+   "os host passed",
+   "os kernel feature passed",
+   "models host passed",
+   "models kernel feature passed",
+   "x86_64-unknown-none kernel role release passed"
+  ],
+  "lab_rq5_dry_run": {
+   "gpu_started": false,
+   "points": [
+    "agentx-27b-modelos-sample20",
+    "rq5-27b-linux-image-sample20"
+   ],
+   "statuses": [
+    "resolved",
+    "resolved"
+   ],
+   "job_caps_s": 720
+  },
+  "test_line_delta": 0,
+  "production_rust_at_base": 70809,
+  "production_rust_change": 0,
+  "logs": "/workspaces/modelos/evidence/t-1119-lab-eval-refresh-paper-summary-and-gaps"
+ }
+}

@@ -1,0 +1,199 @@
+{
+ "repo": "/workspaces/worktrees/sub-t-1119-lab-eval-refresh-paper-summary-and-gaps",
+ "commit": "d90b9aa0c0bcc8f7966b46b40dd4f692d16c1fa0",
+ "rule": "non-blank lines with code after removing comments (Rust // and /* */, Python # and docstrings); test files (*_tests.rs, tests/, test_*.py) and #[cfg(test)] items count as test lines; files as committed at the commit",
+ "by_label": {
+  "dense Qwen3 (0.6B and 8B)": {
+   "rust": 2146,
+   "rust_tests": 1094,
+   "paths": [
+    "models/qwen3",
+    "models/src/qwen3"
+   ],
+   "python": 144,
+   "python_tests": 194
+  },
+  "Qwen3-0.6B catalog": {
+   "catalog": 9,
+   "catalog_tests": 0,
+   "paths": [
+    "models/catalog/qwen3-0.6b.toml"
+   ]
+  },
+  "Qwen3-8B catalog": {
+   "catalog": 9,
+   "catalog_tests": 0,
+   "paths": [
+    "models/catalog/qwen3-8b.toml"
+   ]
+  },
+  "hybrid Qwen3.8-27B": {
+   "rust": 2215,
+   "rust_tests": 257,
+   "paths": [
+    "models/catalog/qwen3.8-27b-nvfp4.toml",
+    "models/qwen3_5",
+    "models/src/qwen3_5"
+   ],
+   "python": 2457,
+   "python_tests": 0,
+   "catalog": 11,
+   "catalog_tests": 0
+  },
+  "MoE Flash": {
+   "rust": 10740,
+   "rust_tests": 11131,
+   "paths": [
+    "models/catalog/flash.toml",
+    "models/flash",
+    "models/src/flash"
+   ],
+   "python": 1073,
+   "python_tests": 0,
+   "catalog": 4,
+   "catalog_tests": 0
+  },
+  "shared models crate root": {
+   "rust": 8,
+   "rust_tests": 0,
+   "paths": [
+    "models/src/lib.rs"
+   ]
+  },
+  "os::build": {
+   "rust": 56,
+   "rust_tests": 0,
+   "paths": [
+    "os/build.rs"
+   ]
+  },
+  "os::disk": {
+   "rust": 2431,
+   "rust_tests": 2324,
+   "paths": [
+    "os/disk"
+   ]
+  },
+  "os::engine": {
+   "rust": 7941,
+   "rust_tests": 6317,
+   "paths": [
+    "os/engine"
+   ]
+  },
+  "os::gpu": {
+   "rust": 9359,
+   "rust_tests": 5407,
+   "paths": [
+    "os/gpu"
+   ]
+  },
+  "os::image": {
+   "rust": 7992,
+   "rust_tests": 4585,
+   "paths": [
+    "os/image"
+   ]
+  },
+  "os::lib": {
+   "rust": 46,
+   "rust_tests": 4,
+   "paths": [
+    "os/lib.rs"
+   ]
+  },
+  "os::log": {
+   "rust": 342,
+   "rust_tests": 310,
+   "paths": [
+    "os/log",
+    "os/log.rs"
+   ]
+  },
+  "os::memory": {
+   "rust": 4841,
+   "rust_tests": 3660,
+   "paths": [
+    "os/memory"
+   ]
+  },
+  "os::model": {
+   "rust": 1923,
+   "rust_tests": 967,
+   "paths": [
+    "os/model"
+   ]
+  },
+  "os::net": {
+   "rust": 481,
+   "rust_tests": 512,
+   "paths": [
+    "os/net"
+   ]
+  },
+  "os::nic": {
+   "rust": 256,
+   "rust_tests": 0,
+   "paths": [
+    "os/nic"
+   ]
+  },
+  "os::pci": {
+   "rust": 490,
+   "rust_tests": 143,
+   "paths": [
+    "os/pci",
+    "os/pci.rs"
+   ]
+  },
+  "os::platform": {
+   "rust": 2207,
+   "rust_tests": 1207,
+   "paths": [
+    "os/platform"
+   ]
+  },
+  "os::policy-abi": {
+   "rust": 338,
+   "rust_tests": 69,
+   "paths": [
+    "os/policy-abi"
+   ]
+  },
+  "os::policy-default": {
+   "rust": 637,
+   "rust_tests": 434,
+   "paths": [
+    "os/policy-default"
+   ]
+  },
+  "os::policy-sample": {
+   "rust": 75,
+   "rust_tests": 0,
+   "paths": [
+    "os/policy-sample"
+   ]
+  },
+  "os::resources": {
+   "rust": 335,
+   "rust_tests": 20,
+   "paths": [
+    "os/resources"
+   ]
+  },
+  "os::server": {
+   "rust": 2049,
+   "rust_tests": 1733,
+   "paths": [
+    "os/server"
+   ]
+  },
+  "kernel/role": {
+   "rust": 5,
+   "rust_tests": 0,
+   "paths": [
+    "kernel/role"
+   ]
+  }
+ }
+}

@@ -70,6 +70,17 @@ def collect(root):
         # Summary creation time is not a reused measurement's time. Job names
         # carry the original nanosecond timestamp; order() uses that first.
         date = doc.get('time', '')
+        for receipt in [dict(observation=doc, receipt=source), *doc.get('cpu', [])]:
+            observation = receipt.get('observation') or {}
+            for model, label in (('dense', 'dense Qwen3 (0.6B and 8B)'),
+                                 ('hybrid', 'hybrid Qwen3.8-27B'), ('moe', 'MoE Flash')):
+                counts = observation.get('by_label', {}).get(label)
+                if counts is not None:
+                    add(dict(scene='rq5-generality', point=model, part='RQ5', model=model,
+                        baseline=False, commit=observation.get('commit'),
+                        sample_basis='static count of committed model code; no sampling n',
+                        metrics=dict(lines_per_model=dict(value=sum(counts.get(k, 0) for k in ('rust', 'python', 'catalog')),
+                            unit='lines', source=receipt['receipt'], boundary=observation.get('rule')))), source, source, date)
         baseline_keys = {(r.get('scene'), r.get('point'), r.get('job'))
                          for r in doc.get('baselines', [])}
         for row in [*doc.get('figure_numbers', []), *doc.get('baselines', [])]:
@@ -350,7 +361,7 @@ def render(root):
                 missing.append('n')
             if figure == 'RQ2 cold' and numeric(latest.get('n')) and latest['n'] < 5:
                 missing.append(f"fresh-guest samples: {latest['n']}/5 required by frozen plan")
-        if side == 'ours' and strongest is None:
+        if side == 'ours' and figure != 'RQ5 generality' and strongest is None:
             missing.append('same-cohort strongest_baseline')
         counts[(figure, 'total')] += 1
         counts[(figure, 'recorded')] += latest is not None
@@ -365,7 +376,7 @@ def render(root):
         f'Coverage: recorded {recorded}/{total} ({recorded/total:.2%}); with required provenance and matching comparison {complete}/{total} ({complete/total:.2%}).', '',
         'The denominator is the explicit figure-coordinate × metric/statistic inventory below, including missing points. '
         'It is not a percentage of completed experiments. Baseline-only motivation has no ModelOS requirement. '
-        'For M2/M3/M4, the provenance and comparison column checks provenance only, with no paired comparator required. '
+        'For M2/M3/M4 and RQ5 generality, the provenance and comparison column checks provenance only, with no paired comparator required. '
         'M3 layout constants have no sampling n; sessions_over_room uses the recorded session count. '
         'M4 UVM retains n=5 but lacks its original measurement commit; M4 copy lacks both n and the original commit. '
         'M1 named sleep modes and actions remain separate from stage receipts without those labels. '
@@ -395,6 +406,26 @@ def render(root):
         [(r.get('part'), r.get('point'), r['metric']+':'+r['statistic'], cell(r),
           json.dumps({k: r.get(k) for k in ('model', 'corpus', 'requests', 'slo', 'partial', 'censored', 'exitcode', 'boundary')}, sort_keys=True))
          for r in sorted(records, key=lambda r: (str(r.get('part')), str(r.get('point')), r['metric'], r['statistic'], order(r)))])
+    baseline_rows, baseline_counts = [], Counter()
+    for figure, point, metric, statistic, side in inventory():
+        if side != 'ours':
+            continue
+        model = next((m for m in ('27b', 'flash') if m in point), None)
+        candidates = [r for r in records if r.get('baseline') and family(r['point']) == family(point)
+                      and (model is None or r.get('model') == model)
+                      and r['metric'] == metric and r['statistic'] == statistic]
+        baseline_counts[figure, 'total'] += 1
+        baseline_counts[figure, 'recorded'] += bool(candidates)
+        for scene in sorted({r['scene'] for r in candidates}):
+            latest = max((r for r in candidates if r['scene'] == scene), key=order)
+            baseline_rows.append((figure, point, metric+':'+statistic, scene, cell(latest)))
+    lines += ['## Recorded baseline coordinates', '',
+        'Availability within each point family, including baselines whose ModelOS point is missing. '
+        'These counts do not fill ModelOS measurements or assert matching cohorts; '
+        'the strongest_baseline column above still requires a measured matching cohort.', '']
+    table(lines, ('Figure', 'Coordinates with baseline numbers', 'Required ModelOS coordinates'),
+          [(f, baseline_counts[f, 'recorded'], baseline_counts[f, 'total']) for f in sorted({f for f, _ in baseline_counts})])
+    table(lines, ('Figure', 'ModelOS coordinate', 'Metric:statistic', 'Baseline scene', 'Latest recorded baseline'), baseline_rows)
     lines += ['## Baseline scene coverage', '',
         'Every baseline scene named by the manifest or the input reports is listed, including attempts with no numeric fields. '
         'A measured baseline is not automatically a matched comparator for another point.', '']

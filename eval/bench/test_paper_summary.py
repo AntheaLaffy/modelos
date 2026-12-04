@@ -45,8 +45,7 @@ class PaperSummaryTests(unittest.TestCase):
                 self.write(root, f'{n}.json', dict(time=f'2026-12-0{n+1}', figure_numbers=[row]))
             records, _ = collect(root)
             self.assertEqual(len(records), 1)
-            self.assertEqual(records[0]['value'], 0)
-            self.assertEqual(records[0]['commit'], 'recorded-commit')
+            self.assertEqual((records[0]['value'], records[0]['commit']), (0, 'recorded-commit'))
             self.assertTrue(records[0]['censored'])
             document, _ = render(root)
             self.assertIn('0 fraction; n=25; commit=recorded-commit', document)
@@ -65,7 +64,7 @@ class PaperSummaryTests(unittest.TestCase):
             self.assertNotIn('rq1-count-2-sleep1', row)
             self.assertEqual((recorded, complete), (1, 1))
             self.assertGreater(total, recorded)
-            self.assertIn('same-cohort strongest_baseline', document)
+            self.assertIn('| RQ1 count | 1 | 12 |', document)
 
     def test_m1_copied_stage_has_original_commit_and_components_stay_separate(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -94,8 +93,7 @@ class PaperSummaryTests(unittest.TestCase):
     def test_frozen_coordinates_include_large_models_and_w2_sweeps(self):
         points = inventory()
         self.assertEqual(len([p for p in points if p[0] == 'RQ4 W2']), 2*3*6*5)
-        self.assertTrue(any(p[1] == 'rq1-large-count-8-modelos-sample20' for p in points))
-        self.assertTrue(any(p[1] == 'm1-flash-strata-stages-sample20' and p[0] == 'M1' for p in points))
+        self.assertTrue({'rq1-large-count-8-modelos-sample20', 'm1-flash-strata-stages-sample20'} <= {p[1] for p in points})
 
     def test_recorded_lab_stage_receipt_enters_summary(self):
         source = '20261204T063009Z-ce0bd8447-modelos-lab.json'
@@ -174,8 +172,10 @@ class PaperSummaryTests(unittest.TestCase):
             path.write_text(json.dumps(dict(sessions=393, recording=dict(commit='trace-commit'),
                 kv_27b=dict(full_context_bytes=10, instance_state_at_full_context_bytes=20,
                             room_bytes=30, sessions_over_room=.5))))
+            self.write(root, 'static.json', dict(cpu=[dict(receipt='lines.json', observation=dict(commit='code-commit',
+                by_label={'dense Qwen3 (0.6B and 8B)': dict(rust=10, python=2, rust_tests=99)}))]))
             document, (recorded, complete, _) = render(root)
-            self.assertEqual((recorded, complete), (4, 4))
+            self.assertEqual((recorded, complete), (5, 5))
             self.assertIn('0.5 ; n=393; commit=trace-commit', document)
             self.assertIn('n=layout calculation', document)
 
