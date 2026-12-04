@@ -1,0 +1,1226 @@
+{
+  "dry_run": false,
+  "gpu_started": true,
+  "reused": [
+    {
+      "part": "RQ2",
+      "scene": "cold-start-criu",
+      "receipt": "bench-cold-start-criu-1794495212022526566",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-cold-start-criu-1794495212022526566/done.json"
+      ],
+      "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+      "pass_": true
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-sglang",
+      "receipt": "bench-cold-start-sglang-1794495766669804514",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-cold-start-sglang-1794495766669804514/done.json"
+      ],
+      "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+      "pass_": true
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-vllm-sleep1",
+      "receipt": "bench-activation-vllm-sleep1-1794497825108927189",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-activation-vllm-sleep1-1794497825108927189/done.json"
+      ],
+      "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+      "pass_": true
+    },
+    {
+      "part": "RQ2",
+      "scene": "activation-strata-fresh",
+      "receipt": "bench-activation-strata-fresh-1794498516703628567",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-activation-strata-fresh-1794498516703628567/done.json"
+      ],
+      "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+      "pass_": true
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-27b-llamacpp-sample20",
+      "receipt": "bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/done.json"
+      ],
+      "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+      "pass_": true
+    },
+    {
+      "part": "RQ2",
+      "scene": "cold-start-flash-llamacpp-sample20",
+      "receipt": "bench-cold-start-flash-llamacpp-sample20-1795904296590405891",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-cold-start-flash-llamacpp-sample20-1795904296590405891/done.json"
+      ],
+      "commit": "82047f3d87fa3b3538b5fceb1e11c878e5bcaf32",
+      "pass_": true
+    }
+  ],
+  "parts": {
+    "RQ2": {
+      "budget_s": 900,
+      "jobs": [
+        {
+          "build_options": [],
+          "cargo_features": [],
+          "points": [
+            "cold-start-27b-modelos-sample20"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796355099537108935",
+          "censored": false,
+          "exitcode": 0,
+          "missing_outputs": [],
+          "elapsed_s": 74.623,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796355099537108935",
+            "/workspaces/modelos/evidence/ci-device/47259633399-1-modelos-lab/suite/bench-cold-start-27b-modelos-sample20-1796355099537108935.log"
+          ]
+        },
+        {
+          "build_options": [],
+          "cargo_features": [],
+          "points": [
+            "activation-modelos-27b"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653",
+          "censored": false,
+          "exitcode": 0,
+          "missing_outputs": [],
+          "elapsed_s": 21.853,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653",
+            "/workspaces/modelos/evidence/ci-device/47259633399-1-modelos-lab/suite/bench-activation-modelos-27b-1796355174160904653.log"
+          ]
+        }
+      ],
+      "planned_jobs": [
+        {
+          "names": [
+            "cold-start-27b-modelos-sample20"
+          ],
+          "limit_s": 210,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796333410269564265",
+            "setup_s": 56.62,
+            "before_job_start_s": 33.723,
+            "job_start_to_ready_s": 22.897,
+            "traffic_and_teardown_s": 16.669,
+            "boundary": "submission (build/queue included) to cold-0/client-start.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        },
+        {
+          "names": [
+            "activation-modelos-27b"
+          ],
+          "limit_s": 120,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796333483752796661",
+            "setup_s": 48.75,
+            "before_job_start_s": 32.062,
+            "job_start_to_ready_s": 16.688,
+            "traffic_and_teardown_s": 5.756,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          }
+        }
+      ],
+      "deferred_jobs": [],
+      "sum_job_caps_s": 330,
+      "hard_bound_s": 900,
+      "unverified_timing": [],
+      "setup_exceeds_cap": [],
+      "park_wake_sources": [
+        "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796347809295168749",
+        "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653"
+      ],
+      "rq1_sources": [
+        "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796347809295168749"
+      ],
+      "park_wake_samples": [
+        {
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/activation-cost.json",
+          "sample": 0,
+          "before": {
+            "models": [
+              {
+                "id": "Qwen3.8-27B-NVFP4",
+                "instance": 1,
+                "state": "ready",
+                "image": 4,
+                "live": 0
+              }
+            ]
+          },
+          "inactive": {
+            "models": [
+              {
+                "id": "Qwen3.8-27B-NVFP4",
+                "instance": 1,
+                "state": "retained",
+                "image": 4,
+                "live": 0
+              }
+            ]
+          },
+          "deactivation_completion_observation": {
+            "last_incomplete_query_start_ns": 137493869220572,
+            "complete_response_ns": 137493894277199,
+            "interval_ns": 25056627
+          },
+          "deactivate_to_inactive_ns": 59273024,
+          "park_profile": {
+            "parks": null,
+            "park_ns": null,
+            "park_bytes": null,
+            "park_submit_ns": null,
+            "park_copy_ns": null,
+            "park_map_ns": null,
+            "park_fence_ns": null,
+            "park_ready_ns": null
+          },
+          "resident_traffic": null,
+          "activation_begin_ns": 137493894535720,
+          "ready": {
+            "models": [
+              {
+                "id": "Qwen3.8-27B-NVFP4",
+                "instance": 1,
+                "state": "ready",
+                "image": 4,
+                "live": 0
+              }
+            ]
+          },
+          "activation_completion_observation": {
+            "last_incomplete_query_start_ns": 137494647298105,
+            "complete_response_ns": 137494655370151,
+            "interval_ns": 8072046
+          },
+          "activate_to_ready_ns": 760837143,
+          "wake_profile": {
+            "wakes": null,
+            "wake_ns": null,
+            "wake_bytes": null,
+            "wake_submit_ns": null,
+            "wake_copy_ns": null,
+            "wake_map_ns": null,
+            "wake_fence_ns": null,
+            "wake_ready_ns": null
+          },
+          "cases": 1,
+          "traffic": {
+            "corpus_unique_prompts": 1,
+            "corpus_reused_requests": 0,
+            "corpus_sampling": "fixed seeded shuffle, cyclic reuse when exhausted; request arrival RNG unchanged",
+            "requests": 1,
+            "complete": 1,
+            "failed_or_short": 0,
+            "requests_without_first_token": 0,
+            "exact_streams": 0,
+            "mismatched_complete_streams": 0,
+            "exact_gate_unavailable": 1,
+            "offered_reference_unavailable": 1,
+            "coalesced_token_streams": 0,
+            "per_token_sse_qualified": true,
+            "complete_output_tokens": 16,
+            "arrival_window_s": 1,
+            "exact_gate": "token_ids_and_text",
+            "dispatch_p999_us": 1.013,
+            "dispatch_qualified": true,
+            "mismatch_rate_complete": null,
+            "mismatch_rate_offered": null,
+            "producer_p999_us": -199947.4,
+            "owner_queue_p999_us": 199948.413,
+            "add_handle_p999_us": 252477.108,
+            "guest_host_cpu_seconds": 18.119999999999948,
+            "guest_host_cpu_seconds_per_1000_output_tokens": 1132.4999999999968,
+            "generator_cpu_seconds": 0.221989,
+            "cpu_accounting_version": 2,
+            "cpu_boundary": "accounting-v2: cgroup usage_usec or unique Tgid thread-group utime+stime; entire arrival window plus response drain; excludes generator; null without target counters",
+            "arrival_mode": "replay",
+            "ttft_p50_ms": 61.508695,
+            "ttft_p99_ms": 61.508695,
+            "tpot_p50_ms": 12.728011333333335,
+            "tpot_p99_ms": 12.728011333333335,
+            "complete_latency_p50_ms": 252.478121,
+            "complete_latency_p99_ms": 252.478121,
+            "interactive_slo": {
+              "goodput_rps_without_exact": 1.0,
+              "goodput_rps_with_exact": null,
+              "fraction_slo_without_exact": 1.0,
+              "fraction_slo_with_exact": null,
+              "rate_meets_99pct_without_exact": true,
+              "rate_meets_99pct_with_exact": null
+            },
+            "server_slo": {
+              "goodput_rps_without_exact": 1.0,
+              "goodput_rps_with_exact": null,
+              "fraction_slo_without_exact": 1.0,
+              "fraction_slo_with_exact": null,
+              "rate_meets_99pct_without_exact": true,
+              "rate_meets_99pct_with_exact": null
+            },
+            "models": [
+              {
+                "model_id": "qwen3.8-27b-nvfp4",
+                "requests": 1,
+                "complete": 1,
+                "fraction_complete": 1.0,
+                "due_to_first_p50_ms": 61.508695,
+                "due_to_first_p99_ms": 61.508695,
+                "due_to_end_p50_ms": 252.478121,
+                "due_to_end_p99_ms": 252.478121,
+                "slo_requests": 1,
+                "fraction_slo": 1.0,
+                "meets_interactive_slo": true,
+                "slo_requests_100ms": 1,
+                "fraction_slo_100ms": 1.0,
+                "meets_slo_100ms": true
+              }
+            ],
+            "jobs": {
+              "boundary": "one job is all planned turns of a recorded session; first turn due to last answer, recorded tools included; unfinished or failed sessions are misses",
+              "offered": 1,
+              "complete": 1,
+              "misses": 0,
+              "turns": 1,
+              "sessions": [
+                {
+                  "session": "ax-24",
+                  "planned_turns": 1,
+                  "complete_turns": 1,
+                  "finished_turns": 1,
+                  "complete": true,
+                  "miss": false,
+                  "completion_time_s": 0.252478121,
+                  "observed_elapsed_s": 0.252478121
+                }
+              ],
+              "latency_p50_s": 0.252478121,
+              "latency_p99_s": 0.252478121,
+              "latency_mean_s": 0.252478121,
+              "jobs_per_hour_per_user": 14258.661248512697,
+              "jobs_per_hour_per_gpu": 14258.661248512697,
+              "measured_span_s": 0.252478121,
+              "gpus": 1
+            },
+            "request_timings": [
+              {
+                "case_id": "wake-27b",
+                "session": "ax-24",
+                "input_tokens": 448,
+                "recorded_output_tokens": 16,
+                "observed_output_tokens": 16,
+                "submitted": true,
+                "finished": true,
+                "complete": true,
+                "ttft_ms": 61.508695,
+                "first_response_ms": 61.508695,
+                "tpot_ms": 12.728011333333335,
+                "per_token_sse_qualified": true,
+                "error": null
+              }
+            ],
+            "config": {
+              "engine": "modelos",
+              "protocol": "sglang",
+              "model": "Qwen3.8-27B-NVFP4",
+              "url": "http://10.0.2.15:8000/generate",
+              "replay": "/workspaces/repository/eval/bench/corpora/agentx-wake-27b.jsonl",
+              "replay_time_scale": 1.0,
+              "closed_clients": false,
+              "think_s": 0.0,
+              "slo": null,
+              "model_map": {
+                "qwen3.8-27b-nvfp4": {
+                  "url": "http://10.0.2.15:8000/generate/1",
+                  "model": "Qwen3.8-27B-NVFP4"
+                }
+              },
+              "allow_missing_reference": true,
+              "capture_reference": true,
+              "diagnostic": true,
+              "timeout_ms": 180000,
+              "launcher_manifest": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/guest/launcher.json",
+              "qemu_pids": [
+                404340,
+                404346
+              ],
+              "output": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/activation-0-loaded.json",
+              "raw_output": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/activation-0-loaded-observed.jsonl",
+              "end": 1796355190.6559768
+            },
+            "replay_time_scale": 1.0,
+            "plan_affinity_qualified": true,
+            "diagnostic": true,
+            "boundary": "compiled recorded-arrival text HTTP/SSE TCP; arbitrary per-row lengths/model identity; reference preparation and warmup excluded",
+            "dispatch_boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+            "pass_": true
+          },
+          "activate_to_first_token_ns": 1047437320,
+          "observed": [
+            {
+              "request_index": 0,
+              "case_id": "wake-27b",
+              "shape": "448/16",
+              "model_id": "qwen3.8-27b-nvfp4",
+              "prefix_group": "ax-24",
+              "input_tokens": 448,
+              "arrival_ns": 0,
+              "due_offset_ns": 0,
+              "done_offset_ns": 252478121,
+              "first_token_monotonic_ns": 137494941973040,
+              "dispatch_us": 1.013,
+              "ttft_ms": 61.508695,
+              "tpot_ms": 12.728011333333335,
+              "output_tokens": 16,
+              "http_status": 200,
+              "token_ids_available": true,
+              "complete": true,
+              "exact": false,
+              "error": null,
+              "output_text": "\n    \"--verbose\",\n    dest=\"verbose\",\n    action=\"count",
+              "output_ids": [
+                198,
+                262,
+                14067,
+                14452,
+                487,
+                198,
+                262,
+                3099,
+                420,
+                14452,
+                487,
+                198,
+                262,
+                1852,
+                420,
+                1767
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "missing_outputs": [
+    "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796347809295168749/perf-done.json: RQ2 activation stage CDF samples",
+    "/workspaces/modelos/jobs/bench-rq1-count-8-modelos-1796347809295168749/perf-done.json: RQ1 per-request queueing/activation/prefill/decode",
+    "RQ2.sample0.park_submit_ns",
+    "RQ2.sample0.park_copy_ns",
+    "RQ2.sample0.park_map_ns",
+    "RQ2.sample0.park_fence_ns",
+    "RQ2.sample0.park_ready_ns",
+    "RQ2.sample0.wake_submit_ns",
+    "RQ2.sample0.wake_copy_ns",
+    "RQ2.sample0.wake_map_ns",
+    "RQ2.sample0.wake_fence_ns",
+    "RQ2.sample0.wake_ready_ns"
+  ],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ2",
+  "commit": "c0a1ec7372497889bf1d91b941eb5944d3ddd29e",
+  "run_id": "47259633399",
+  "runner": "modelos-lab",
+  "time": "2026-12-04T03:30:10.142888+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/47259633399",
+  "receipt": "/workspaces/modelos/evidence/ci-device/47259633399-1-modelos-lab/suite",
+  "unavailable": [],
+  "cpu": [],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "end": 1796355196.9619124,
+  "total_hard_bound_s": 900,
+  "baselines": [
+    {
+      "part": "RQ2",
+      "point": "cold-start-criu",
+      "scene": "cold-start-criu",
+      "model": "0.6b",
+      "commit": "4fcf6e317aeb991eeadc7a9a6862e0f43df5169e",
+      "job": "/workspaces/modelos/jobs/bench-cold-start-criu-1794495212022526566",
+      "source": "/workspaces/modelos/jobs/bench-cold-start-criu-1794495212022526566/perf-done.json",
+      "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+      "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+      "replay": null,
+      "partial": false,
+      "metrics": {
+        "qemu_to_first_s": {
+          "median": 28.539123161,
+          "p50": 28.539123161,
+          "p99": 31.46984391,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-criu-1794495212022526566/cold-start.json"
+        },
+        "guest_resume_to_first_s": {
+          "median": 24.466432613,
+          "p50": 24.466432613,
+          "p99": 27.428161957,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-criu-1794495212022526566/cold-start.json"
+        },
+        "qemu_initialization_s": {
+          "median": 4.099692487,
+          "p50": 4.099692487,
+          "p99": 4.114015526,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-criu-1794495212022526566/cold-start.json"
+        },
+        "qemu_to_complete_s": {
+          "median": 28.54636996,
+          "p50": 28.54636996,
+          "p99": 31.477430485,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-criu-1794495212022526566/cold-start.json"
+        }
+      },
+      "requests": {
+        "offered": null,
+        "complete": null
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "qemu_to_first_s": 5,
+        "guest_resume_to_first_s": 5,
+        "qemu_initialization_s": 5,
+        "qemu_to_complete_s": 5
+      }
+    },
+    {
+      "part": "RQ2",
+      "point": "cold-start-sglang",
+      "scene": "cold-start-sglang",
+      "model": "0.6b",
+      "commit": "8db1a6639de68e1a2691d7517d601990e1d54c0d",
+      "job": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794492312450605268",
+      "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794492312450605268/perf-done.json",
+      "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+      "corpus": "bench/corpora/eval-corpus/cases.jsonl",
+      "replay": null,
+      "partial": false,
+      "metrics": {
+        "qemu_to_first_s": {
+          "median": 87.935956781,
+          "p50": 87.935956781,
+          "p99": 90.764584784,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794492312450605268/cold-start.json"
+        },
+        "guest_resume_to_first_s": {
+          "median": 84.1645775,
+          "p50": 84.1645775,
+          "p99": 87.055542176,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794492312450605268/cold-start.json"
+        },
+        "qemu_initialization_s": {
+          "median": 3.742387904,
+          "p50": 3.742387904,
+          "p99": 3.771379281,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794492312450605268/cold-start.json"
+        },
+        "qemu_to_complete_s": {
+          "median": 87.945597676,
+          "p50": 87.945597676,
+          "p99": 90.772575931,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794492312450605268/cold-start.json"
+        }
+      },
+      "requests": {
+        "offered": null,
+        "complete": null
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "qemu_to_first_s": 5,
+        "guest_resume_to_first_s": 5,
+        "qemu_initialization_s": 5,
+        "qemu_to_complete_s": 5
+      }
+    },
+    {
+      "part": "RQ2",
+      "point": "cold-start-sglang",
+      "scene": "cold-start-sglang",
+      "model": "0.6b",
+      "commit": "8b9273c4282815a0820fa6237de26a0070c0a2ea",
+      "job": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794492983412119869",
+      "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794492983412119869/perf-done.json",
+      "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+      "corpus": "bench/corpora/eval-corpus/cases.jsonl",
+      "replay": null,
+      "partial": false,
+      "metrics": {
+        "qemu_to_first_s": {
+          "median": 59.3635744,
+          "p50": 59.3635744,
+          "p99": 59.633286046,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794492983412119869/cold-start.json"
+        },
+        "guest_resume_to_first_s": {
+          "median": 55.449788993,
+          "p50": 55.449788993,
+          "p99": 55.742210986,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794492983412119869/cold-start.json"
+        },
+        "qemu_initialization_s": {
+          "median": 3.936586777,
+          "p50": 3.936586777,
+          "p99": 3.945629412,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794492983412119869/cold-start.json"
+        },
+        "qemu_to_complete_s": {
+          "median": 59.371769182,
+          "p50": 59.371769182,
+          "p99": 59.640055633,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794492983412119869/cold-start.json"
+        }
+      },
+      "requests": {
+        "offered": null,
+        "complete": null
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "qemu_to_first_s": 5,
+        "guest_resume_to_first_s": 5,
+        "qemu_initialization_s": 5,
+        "qemu_to_complete_s": 5
+      }
+    },
+    {
+      "part": "RQ2",
+      "point": "cold-start-sglang",
+      "scene": "cold-start-sglang",
+      "model": "0.6b",
+      "commit": "a6a0f0b1d0a3f91341a67945f8917e708cd7b48b",
+      "job": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794495766669804514",
+      "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794495766669804514/perf-done.json",
+      "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+      "corpus": "bench/corpora/eval-corpus/cases.jsonl",
+      "replay": null,
+      "partial": false,
+      "metrics": {
+        "qemu_to_first_s": {
+          "median": 58.672715301,
+          "p50": 58.672715301,
+          "p99": 59.254039908,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794495766669804514/cold-start.json"
+        },
+        "guest_resume_to_first_s": {
+          "median": 54.621448492,
+          "p50": 54.621448492,
+          "p99": 55.231830167,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794495766669804514/cold-start.json"
+        },
+        "qemu_initialization_s": {
+          "median": 4.050668565,
+          "p50": 4.050668565,
+          "p99": 4.070427546,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794495766669804514/cold-start.json"
+        },
+        "qemu_to_complete_s": {
+          "median": 58.680163032,
+          "p50": 58.680163032,
+          "p99": 59.260750796,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-sglang-1794495766669804514/cold-start.json"
+        }
+      },
+      "requests": {
+        "offered": null,
+        "complete": null
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "qemu_to_first_s": 5,
+        "guest_resume_to_first_s": 5,
+        "qemu_initialization_s": 5,
+        "qemu_to_complete_s": 5
+      }
+    },
+    {
+      "part": "RQ2",
+      "point": "activation-vllm-sleep1",
+      "scene": "activation-vllm-sleep1",
+      "model": "mixed",
+      "commit": "1842c14fd5a64155759578a20fc7f4f413dbaae9",
+      "job": "/workspaces/modelos/jobs/bench-activation-vllm-sleep1-1794497825108927189",
+      "source": "/workspaces/modelos/jobs/bench-activation-vllm-sleep1-1794497825108927189/perf-done.json",
+      "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. The active model completes a production chat request before trigger; stopping it and target wake/reload/fresh start are reported separately. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation.",
+      "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+      "replay": null,
+      "partial": false,
+      "metrics": {
+        "activate_to_first_token_s": {
+          "median": 1.615871289,
+          "p50": 1.615871289,
+          "p99": 1.77357976,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. The active model completes a production chat request before trigger; stopping it and target wake/reload/fresh start are reported separately. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation.",
+          "source": "/workspaces/modelos/jobs/bench-activation-vllm-sleep1-1794497825108927189/lifecycle/activation.json"
+        },
+        "activate_to_ready_s": {
+          "median": 1.565088277,
+          "p50": 1.565088277,
+          "p99": 1.694533806,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. The active model completes a production chat request before trigger; stopping it and target wake/reload/fresh start are reported separately. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation.",
+          "source": "/workspaces/modelos/jobs/bench-activation-vllm-sleep1-1794497825108927189/lifecycle/activation.json"
+        }
+      },
+      "requests": {
+        "offered": null,
+        "complete": null
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "activate_to_first_token_s": 5,
+        "activate_to_ready_s": 5
+      }
+    },
+    {
+      "part": "RQ2",
+      "point": "activation-strata-fresh",
+      "scene": "activation-strata-fresh",
+      "model": "mixed",
+      "commit": "b3e72e54d7a9ee37764e4f886c08ae86868d7d97",
+      "job": "/workspaces/modelos/jobs/bench-activation-strata-fresh-1794496804120245274",
+      "source": "/workspaces/modelos/jobs/bench-activation-strata-fresh-1794496804120245274/perf-done.json",
+      "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. The active model completes a production chat request before trigger; stopping it and target wake/reload/fresh start are reported separately. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation.",
+      "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+      "replay": null,
+      "partial": false,
+      "metrics": {
+        "activate_to_first_token_s": {
+          "median": 31.947716757,
+          "p50": 31.947716757,
+          "p99": 45.487056861,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. The active model completes a production chat request before trigger; stopping it and target wake/reload/fresh start are reported separately. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation.",
+          "source": "/workspaces/modelos/jobs/bench-activation-strata-fresh-1794496804120245274/lifecycle/activation.json"
+        },
+        "activate_to_ready_s": {
+          "median": 30.936679086,
+          "p50": 30.936679086,
+          "p99": 44.948259932,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. The active model completes a production chat request before trigger; stopping it and target wake/reload/fresh start are reported separately. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation.",
+          "source": "/workspaces/modelos/jobs/bench-activation-strata-fresh-1794496804120245274/lifecycle/activation.json"
+        }
+      },
+      "requests": {
+        "offered": null,
+        "complete": null
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "activate_to_first_token_s": 5,
+        "activate_to_ready_s": 5
+      }
+    },
+    {
+      "part": "RQ2",
+      "point": "activation-strata-fresh",
+      "scene": "activation-strata-fresh",
+      "model": "mixed",
+      "commit": "7f969d3f4c0ceb411a4e2738c4599d73977deeef",
+      "job": "/workspaces/modelos/jobs/bench-activation-strata-fresh-1794498516703628567",
+      "source": "/workspaces/modelos/jobs/bench-activation-strata-fresh-1794498516703628567/perf-done.json",
+      "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. The active model completes a production chat request before trigger; stopping it and target wake/reload/fresh start are reported separately. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation.",
+      "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+      "replay": null,
+      "partial": false,
+      "metrics": {
+        "activate_to_first_token_s": {
+          "median": 31.819788327,
+          "p50": 31.819788327,
+          "p99": 44.308872739,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. The active model completes a production chat request before trigger; stopping it and target wake/reload/fresh start are reported separately. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation.",
+          "source": "/workspaces/modelos/jobs/bench-activation-strata-fresh-1794498516703628567/lifecycle/activation.json"
+        },
+        "activate_to_ready_s": {
+          "median": 31.082129174,
+          "p50": 31.082129174,
+          "p99": 43.896898189,
+          "n": 5,
+          "unit": "s",
+          "boundary": "Canonical tap TCP, 128/1 upstream SGLang HTTP/SSE client. The active model completes a production chat request before trigger; stopping it and target wake/reload/fresh start are reported separately. Includes A stop; no simultaneous-serving SLO or retained-A claim. Each output mismatch is an observation.",
+          "source": "/workspaces/modelos/jobs/bench-activation-strata-fresh-1794498516703628567/lifecycle/activation.json"
+        }
+      },
+      "requests": {
+        "offered": null,
+        "complete": null
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "activate_to_first_token_s": 5,
+        "activate_to_ready_s": 5
+      }
+    },
+    {
+      "part": "RQ2",
+      "point": "cold-start-27b-llamacpp-sample20",
+      "scene": "cold-start-27b-llamacpp-sample20",
+      "model": "27b",
+      "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+      "job": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+      "source": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/perf-done.json",
+      "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+      "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+      "replay": null,
+      "partial": false,
+      "metrics": {
+        "qemu_to_first_s": {
+          "median": 36.241377345,
+          "p50": 36.241377345,
+          "p99": 36.241377345,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/cold-start.json"
+        },
+        "guest_resume_to_first_s": {
+          "median": 31.44545597,
+          "p50": 31.44545597,
+          "p99": 31.44545597,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/cold-start.json"
+        },
+        "qemu_initialization_s": {
+          "median": 4.795921375,
+          "p50": 4.795921375,
+          "p99": 4.795921375,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/cold-start.json"
+        },
+        "qemu_to_complete_s": {
+          "median": 36.241763765,
+          "p50": 36.241763765,
+          "p99": 36.241763765,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111/cold-start.json"
+        }
+      },
+      "requests": {
+        "offered": null,
+        "complete": null
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "qemu_to_first_s": 1,
+        "guest_resume_to_first_s": 1,
+        "qemu_initialization_s": 1,
+        "qemu_to_complete_s": 1
+      }
+    },
+    {
+      "part": "RQ2",
+      "point": "cold-start-flash-llamacpp-sample20",
+      "scene": "cold-start-flash-llamacpp-sample20",
+      "model": "flash",
+      "commit": "82047f3d87fa3b3538b5fceb1e11c878e5bcaf32",
+      "job": "/workspaces/modelos/jobs/bench-cold-start-flash-llamacpp-sample20-1795904296590405891",
+      "source": "/workspaces/modelos/jobs/bench-cold-start-flash-llamacpp-sample20-1795904296590405891/perf-done.json",
+      "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+      "corpus": "bench/corpora/cold-flash-128-llamacpp.jsonl",
+      "replay": null,
+      "partial": false,
+      "metrics": {
+        "qemu_to_first_s": {
+          "median": 50.713741506,
+          "p50": 50.713741506,
+          "p99": 50.713741506,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-flash-llamacpp-sample20-1795904296590405891/cold-start.json"
+        },
+        "guest_resume_to_first_s": {
+          "median": 46.64625325,
+          "p50": 46.64625325,
+          "p99": 46.64625325,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-flash-llamacpp-sample20-1795904296590405891/cold-start.json"
+        },
+        "qemu_initialization_s": {
+          "median": 4.067488256,
+          "p50": 4.067488256,
+          "p99": 4.067488256,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-flash-llamacpp-sample20-1795904296590405891/cold-start.json"
+        },
+        "qemu_to_complete_s": {
+          "median": 50.714657775,
+          "p50": 50.714657775,
+          "p99": 50.714657775,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-flash-llamacpp-sample20-1795904296590405891/cold-start.json"
+        }
+      },
+      "requests": {
+        "offered": null,
+        "complete": null
+      },
+      "weight_load_components_s": [],
+      "run_id": null,
+      "n": {
+        "qemu_to_first_s": 1,
+        "guest_resume_to_first_s": 1,
+        "qemu_initialization_s": 1,
+        "qemu_to_complete_s": 1
+      }
+    }
+  ],
+  "figure_numbers": [
+    {
+      "part": "RQ2",
+      "point": "cold-start-27b-modelos-sample20",
+      "scene": "cold-start-27b-modelos-sample20",
+      "model": "27b",
+      "commit": "c0a1ec7372497889bf1d91b941eb5944d3ddd29e",
+      "job": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796355099537108935",
+      "source": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796355099537108935/perf-done.json",
+      "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+      "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+      "replay": null,
+      "partial": false,
+      "metrics": {
+        "qemu_to_first_s": {
+          "median": 14.177964974,
+          "p50": 14.177964974,
+          "p99": 14.177964974,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796355099537108935/cold-start.json"
+        },
+        "guest_resume_to_first_s": {
+          "median": 9.140368291,
+          "p50": 9.140368291,
+          "p99": 9.140368291,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796355099537108935/cold-start.json"
+        },
+        "qemu_initialization_s": {
+          "median": 5.037596683,
+          "p50": 5.037596683,
+          "p99": 5.037596683,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796355099537108935/cold-start.json"
+        },
+        "qemu_to_complete_s": {
+          "median": 14.179959337,
+          "p50": 14.179959337,
+          "p99": 14.179959337,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "source": "/workspaces/modelos/jobs/bench-cold-start-27b-modelos-sample20-1796355099537108935/cold-start.json"
+        }
+      },
+      "requests": {
+        "offered": null,
+        "complete": null
+      },
+      "weight_load_components_s": [],
+      "run_id": "47259633399",
+      "exitcode": 0,
+      "censored": false,
+      "missing_outputs": [],
+      "strongest_baseline": {
+        "qemu_to_first_s": {
+          "point": "cold-start-27b-llamacpp-sample20",
+          "model": "27b",
+          "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+          "job": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "source": "results/index.jsonl#bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+          "measurement": {
+            "median": 36.241377345,
+            "p50": 36.241377345,
+            "p99": 36.241377345,
+            "n": 1,
+            "unit": "s",
+            "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+            "source": "results/index.jsonl#bench-cold-start-27b-llamacpp-sample20-1795902999743515111"
+          },
+          "selection_statistic": "p50"
+        },
+        "guest_resume_to_first_s": {
+          "point": "cold-start-27b-llamacpp-sample20",
+          "model": "27b",
+          "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+          "job": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "source": "results/index.jsonl#bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+          "measurement": {
+            "median": 31.44545597,
+            "p50": 31.44545597,
+            "p99": 31.44545597,
+            "n": 1,
+            "unit": "s",
+            "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+            "source": "results/index.jsonl#bench-cold-start-27b-llamacpp-sample20-1795902999743515111"
+          },
+          "selection_statistic": "p50"
+        },
+        "qemu_initialization_s": {
+          "point": "cold-start-27b-llamacpp-sample20",
+          "model": "27b",
+          "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+          "job": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "source": "results/index.jsonl#bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+          "measurement": {
+            "median": 4.795921375,
+            "p50": 4.795921375,
+            "p99": 4.795921375,
+            "n": 1,
+            "unit": "s",
+            "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+            "source": "results/index.jsonl#bench-cold-start-27b-llamacpp-sample20-1795902999743515111"
+          },
+          "selection_statistic": "p50"
+        },
+        "qemu_to_complete_s": {
+          "point": "cold-start-27b-llamacpp-sample20",
+          "model": "27b",
+          "commit": "efe643a4c724dc582d6fe45c541d2581ee584346",
+          "job": "/workspaces/modelos/jobs/bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "source": "results/index.jsonl#bench-cold-start-27b-llamacpp-sample20-1795902999743515111",
+          "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+          "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+          "measurement": {
+            "median": 36.241763765,
+            "p50": 36.241763765,
+            "p99": 36.241763765,
+            "n": 1,
+            "unit": "s",
+            "boundary": "Fresh canonical guests; QEMU process start to first observed 128/1 HTTP/SSE token, plus guest-resume-subtracted time. File-page residency and output differences are observations.",
+            "source": "results/index.jsonl#bench-cold-start-27b-llamacpp-sample20-1795902999743515111"
+          },
+          "selection_statistic": "p50"
+        }
+      },
+      "baseline_selection": "Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; model, RQ, point family, corpus basename and SLO scale matched; original timing boundaries retained. Empty means no measured matching baseline."
+    },
+    {
+      "part": "RQ2",
+      "point": "activation-modelos-27b",
+      "scene": "activation-modelos-27b",
+      "model": "27b",
+      "commit": "c0a1ec7372497889bf1d91b941eb5944d3ddd29e",
+      "job": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653",
+      "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/perf-done.json",
+      "boundary": "Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed",
+      "corpus": "bench/corpora/agentx-wake-27b.jsonl",
+      "replay": "/workspaces/modelos/evidence/ci-device/47259633399-1-modelos-lab/suite/RQ2/activation-modelos-27b.jsonl",
+      "partial": false,
+      "metrics": {
+        "activate_to_ready_s": {
+          "median": 0.760837143,
+          "p50": 0.760837143,
+          "p99": 0.760837143,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Control POST to ready and to first observed HTTP token; includes client launch and fresh prefill. No other Model serves between activations. Object bytes are global owner snapshots, not a capacity maximum.",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/perf-done.json"
+        },
+        "activate_to_first_token_s": {
+          "median": 1.04743732,
+          "p50": 1.04743732,
+          "p99": 1.04743732,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Control POST to ready and to first observed HTTP token; includes client launch and fresh prefill. No other Model serves between activations. Object bytes are global owner snapshots, not a capacity maximum.",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/perf-done.json"
+        },
+        "deactivate_to_inactive_s": {
+          "median": 0.059273024,
+          "p50": 0.059273024,
+          "p99": 0.059273024,
+          "n": 1,
+          "unit": "s",
+          "boundary": "Control POST to ready and to first observed HTTP token; includes client launch and fresh prefill. No other Model serves between activations. Object bytes are global owner snapshots, not a capacity maximum.",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/perf-done.json"
+        },
+        "ttft_ms": {
+          "median": 252.059316,
+          "p50": 252.059316,
+          "p99": 252.059316,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/window-0.json"
+        },
+        "tpot_ms": {
+          "median": 13.528679133333332,
+          "p50": 13.528679133333332,
+          "p99": 13.528679133333332,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/window-0.json"
+        },
+        "complete_latency_ms": {
+          "median": null,
+          "p50": 455.038366,
+          "p99": 455.038366,
+          "n": 1,
+          "unit": "ms",
+          "boundary": "scheduled arrival to dispatch, including cross-core queue delay; milliseconds of network connect/receive remain in TTFT",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/window-0.json"
+        },
+        "jobs_per_hour_per_user": {
+          "value": 7911.420814129769,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "jobs/hour",
+          "boundary": "one job is all planned turns of a recorded session; first turn due to last answer, recorded tools included; unfinished or failed sessions are misses",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/window-0.json"
+        },
+        "jobs_per_hour_per_gpu": {
+          "value": 7911.420814129769,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "jobs/hour",
+          "boundary": "one job is all planned turns of a recorded session; first turn due to last answer, recorded tools included; unfinished or failed sessions are misses",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/window-0.json"
+        },
+        "threads": {
+          "value": 20,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "threads",
+          "boundary": "Acknowledged online permanent execution contexts, including parked APs; observed at the two HTTP snapshots, not configured vCPUs or scheduler tasks",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/perf-done.json"
+        },
+        "interrupts": {
+          "value": 0,
+          "median": null,
+          "p50": null,
+          "p99": null,
+          "n": 1,
+          "unit": "interrupts",
+          "boundary": "All cores: delivered wake/timer and spurious external interrupt entries between HTTP snapshots; exceptions excluded",
+          "source": "/workspaces/modelos/jobs/bench-activation-modelos-27b-1796355174160904653/perf-done.json"
+        }
+      },
+      "requests": {
+        "offered": 1,
+        "complete": 1
+      },
+      "jobs": {
+        "offered": 1,
+        "complete": 1,
+        "misses": 0,
+        "measured_span_s": 0.455038366
+      },
+      "weight_load_components_s": [],
+      "run_id": "47259633399",
+      "exitcode": 0,
+      "censored": false,
+      "missing_outputs": [],
+      "strongest_baseline": {},
+      "baseline_selection": "Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; model, RQ, point family, corpus basename and SLO scale matched; original timing boundaries retained. Empty means no measured matching baseline."
+    }
+  ],
+  "elapsed_s": 97.452,
+  "batch_complete": false
+}
