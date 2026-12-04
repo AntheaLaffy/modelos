@@ -58,9 +58,12 @@ is sized and bound by `LocalStorage` and `local_pushbuffer` when the context
 is initialized. Encoding address windows returns their command words directly.
 
 Each charged slot records CPU relocation and successful device upload for
-its materialized source. Rebinding that source uploads only declared argument
-and worker patches. Selecting another source copies its commands once. With no
-descriptor patches, replay submits past the initial COPY/acquire; input copies,
+its materialized source. With an independent RAM descriptor source, rebinding
+compares argument bytes there and uploads only changed argument spans and worker
+patches. Unchanged arguments need no descriptor COPY or its acquire. Device
+descriptors are never read for this comparison. Selecting another source copies
+its commands once. With no descriptor patches, replay submits past the initial
+COPY/acquire; input copies,
 worker dependencies, timing and final release remain in the submitted suffix.
 First use of a range or slot uploads the complete selected descriptor range.
 
@@ -93,7 +96,7 @@ The recorder and native cache use the same `ProgramTemplate`; binding reads its 
 slices to identify the source. Each slot retains that source and its static relocations. Reserving
 it for an unknown successor shape preserves those bytes. Recording discards
 its CPU relocations; separate device storage keeps its fenced commands. Dynamic descriptor
-ports are written and uploaded even after CPU staging was restored. Binding,
+ports are applied again after CPU staging was restored. Binding,
 preparation and post publish no fence; successful Step retirement publishes
 only that range in its slot. Cancellation or failure requires a fresh upload.
 

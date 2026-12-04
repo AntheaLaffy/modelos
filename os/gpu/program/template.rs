@@ -71,18 +71,17 @@ impl<'a> ProgramTemplate<'a> {
     }
 
     /// Bind the retained recording's declared COPY and argument ports.
-    /// Fenced ranges need only dynamic uploads; materialized CPU ranges keep
-    /// their slot relocation even when the preceding Step did not complete.
+    /// Fenced ranges upload only changed arguments. Materialized CPU ranges
+    /// keep their slot relocation even when the preceding Step did not complete.
     pub(crate) fn prepare(
         &self,
         storage: &mut Storage<'_>,
-        patches: (&[CopyOperands], &impl Fn(usize) -> u64),
+        (copies, arguments): (&[CopyOperands], &impl Fn(usize) -> u64),
         uploaded: bool,
         materialized: bool,
         workers: &[CoherentFlag<'_>],
         readback: Option<MappedRange<'_>>,
     ) -> Result<Recording> {
-        let (copies, arguments) = patches;
         let readback = readback.map(|target| target.address());
         let new = SlotAddresses {
             descriptors: storage.descriptors.address(),
@@ -117,6 +116,7 @@ impl<'a> ProgramTemplate<'a> {
                 RelocationSite::Argument { parameter, port, offset, scale } => {
                     let address = if port == 0 { readback.unwrap() } else { arguments(port as usize - 1) } * scale + offset;
                     let bytes = &mut storage.descriptor_bytes[parameter..parameter + 8];
+                    if materialized && new.descriptor_source.is_some() && bytes == address.to_le_bytes() { continue; }
                     bytes.copy_from_slice(&address.to_le_bytes());
                     first = first.min(parameter);
                     end = end.max(parameter + 8);

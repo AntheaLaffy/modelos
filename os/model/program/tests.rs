@@ -132,7 +132,6 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
         &windows, &local, areas.signal.address(), 91, false,
         RelocationSlot::initialize(&mut sites), &[], Some(areas.descriptor_source.unwrap().address()), None,
     );
-
     let input = recorder.copy(areas.rows.address(), areas.descriptors.address() + 4096, 64, None).unwrap();
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank { address: 64, bytes: 0x390 };
@@ -145,6 +144,7 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
     parameters[..8].copy_from_slice(&areas.rows.address().to_le_bytes());
     recorder.kernel(&kernel, &[0; 0x390], &parameters, [1; 3], [256, 1, 1], 0, None, None).unwrap();
     recorder.argument(0, 1, areas.rows.address(), 1);
+    recorder.argument(8, 2, 0, 1);
     let recorded = recorder.finish_template().unwrap();
     let original_words = recorded.push_words.to_vec();
     let mut retained_descriptors = [[0; 2048]; 2];
@@ -173,20 +173,20 @@ fn retained_ranges_upload_once_then_patch_and_cancellation_requires_a_new_fence(
     for (round, (selected, skip, cancel, patch)) in [
         (0, 0, false, 0), (1, 0, false, 0), (0, 0, false, 0),
         (0, 0, false, 64), (1, 0, false, 0), (0, 0, true, 64),
-        (1, 0, false, 0), (0, 0, false, 64), (0, 0, false, 64),
+        (0, 0, false, 0), (0, 0, false, 64), (0, crate::gpu::program::CopySlot::WORDS, false, 64),
     ].into_iter().enumerate() {
         let program = &programs[selected];
         let slot = slots.reserve().unwrap();
         if round == 2 { slot.begin_recording(); storage.descriptor_bytes.fill(0xa5); }
         let bound = unsafe { bind(program, slot, storage,
-            (&[operands], &|port| [areas.rows.address() + patch][port]), &[]) }.unwrap();
+            (&[operands], &|port| [areas.rows.address(), patch][port]), &[]) }.unwrap();
         let Commands::Recording(ref commands, ref image) = bound.commands else { unreachable!() };
         assert_eq!(image.start, skip);
         if skip == 0 {
             let words = &commands.push_words;
             let at = ((u64::from(words[5]) << 32 | u64::from(words[6])) - commands.descriptors.address()) as usize;
             let bytes = words[8] as usize;
-            assert_eq!((at, bytes), if [0, 1, 2, 4, 5, 6, 7].contains(&round) { (0, image.bytes) } else { (0x380, 8) });
+            assert_eq!((at, bytes), if [0, 1, 2, 4, 5, 6].contains(&round) { (0, image.bytes) } else { (0x388, 8) });
             let start = at;
             device[start..start + bytes].copy_from_slice(&commands.descriptor_bytes[at..at + bytes]);
         }
