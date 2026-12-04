@@ -6,7 +6,7 @@ use super::*;
 use crate::flash::{
     expert::CpuExchange,
     native_moe::{DeclaredGroups, GroupTables, GroupWork},
-    vocabulary::{BankGroup, BankGroups, GroupPlan, PlanPlaces, Vocabulary},
+    vocabulary::{BankGroup, BankGroups, GroupPlan, JoinPolicy, PlanPlaces, Vocabulary},
     walk::MAX_LAYERS,
 };
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
@@ -281,6 +281,7 @@ impl<'a> FlashSlot<'a> {
     /// All reset COPY dependencies belong to the same initial Step.
     fn prepare_prompt_program(&mut self, round: &PromptRound<'a>, slot: modelos_core::model::program::SlotLease<'a, 'a>, key: modelos_core::model::graph::TemplateKey) -> Result<os_model::program::BoundProgram<'a, 'a, 'a>> {
         let c = self.composition;
+        let positions = round.inputs.live(crate::flash::vocabulary::NATIVE_WINDOW_STEPS)?.unwrap();
         let copied = c.prelude_copies(|copies| {
             let mut count = 0;
             for group in round.groups.iter().flatten().filter(|group| group.reset) {
@@ -320,7 +321,7 @@ impl<'a> FlashSlot<'a> {
             unsafe { window.prepare_banked_commit(banks, &keeps[..count]) }?;
         }
         let frame = self.native_execution;
-        let preparation = frame.preparation();
+        let preparation = frame.preparation;
         let (mut commands, relocations) = unsafe { preparation.slot_recording_storage(&slot, self.windows, self.local) };
         let model = self.model;
         let layers = model.experts().layers() as usize;
@@ -428,6 +429,7 @@ impl<'a> FlashSlot<'a> {
                     },
                 };
                 let [h, tables, x_ready] = &workers[3*l..3*l+3] else { unreachable!() };
+                let (strategy, targets) = c.join_ranges(l as u32);
                 plans[l].write(GroupPlan {
                     device_plan: round.device_plan,
                     table: c.host(HostBuffer::GroupCounts),
@@ -441,7 +443,7 @@ impl<'a> FlashSlot<'a> {
                         tables,
                         x: x_ready,
                     }),
-                    join: unsafe { c.join_policy(l as u32) },
+                    join: JoinPolicy { strategy, targets },
                 });
             }
             let plans = unsafe {
@@ -539,7 +541,7 @@ impl<'a> FlashSlot<'a> {
                     } else {
                         Vocabulary { model, banks: *banks, operands: round.operands, registry, plans,
                             input: round.inputs.live(crate::flash::vocabulary::PLE_INPUT).map_err(|_| modelos_core::gpu::Error::Invalid)?,
-                            positions: round.window.is_none().then(|| unsafe { round.inputs.coherent_positions() }) }
+                            positions: round.window.is_none().then(|| unsafe { round.inputs.position_rows(positions) }) }
                             .emit(sequence, op, layer, rows, operands, &mut compiled)
                     }
                 },

@@ -186,7 +186,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                     position: position + draft, token: 17, count: 1,
                     handle: modelos_core::Handle { slot: 0 }, request: 1 }, rows + draft, draft) };
             }
-            let lease = native.preparation().slots().reserve().unwrap();
+            let lease = native.preparation.slots().reserve().unwrap();
             let mut round = PromptRound {
                 captured: None,
                 groups: native_batch::tests::groups(&lease, core::array::from_fn(|i| (i == 0).then_some(native_batch::Group {
@@ -221,7 +221,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(template_key(&round), key,
                 "bank selection is binding data, not command geometry");
             round.groups[0].as_mut().unwrap().bank = 0;
-            let installed = unsafe { native.preparation().cached(&key, false) }.unwrap().1 as *const _;
+            let installed = unsafe { native.preparation.cached(&key, false) }.unwrap().1 as *const _;
             if position == 170 { assert_eq!(previous, Some(installed), "reuse the installed five-row Program"); }
             previous = Some(installed);
         }
@@ -240,7 +240,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(),
                 composition.layout().capacity.div_ceil(64) as usize * 2)
                 .fill(CopyOperands { source: 0, destination: 0, bytes: 0 }); }
-            let lease = native.preparation().slots().reserve().unwrap();
+            let lease = native.preparation.slots().reserve().unwrap();
             let mut round = PromptRound {
                 captured: None,
                 groups: native_batch::tests::groups(&lease, core::array::from_fn(|i| (i == 0).then_some(native_batch::Group {
@@ -257,7 +257,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(unsafe { core::slice::from_raw_parts(
                 composition.host_pointer(HostBuffer::MtpCopies).cast::<CopyOperands>(), expected.len()) }, expected);
             let key = template_key(&round);
-            let installed = unsafe { native.preparation().cached(&key, false) }.unwrap().1 as *const _;
+            let installed = unsafe { native.preparation.cached(&key, false) }.unwrap().1 as *const _;
             if let Some(previous) = prompt_installed { assert_eq!(previous, installed); }
             prompt_installed = Some(installed);
         }
@@ -290,7 +290,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             &std::vec![strategy; (bank.layers() * bank.entries()) as usize], bank.entries() as usize, 256, 32) }.unwrap();
         publish(1);
         let mut step = Step::open(u64::MAX - 1, &prefill);
-        let mut lease = native.preparation().slots().reserve().unwrap();
+        let mut lease = native.preparation.slots().reserve().unwrap();
         slot.prepare_program_step(Phase::Prefill, &prefill, intent, &mut lease).unwrap();
         let bound = slot.seal_round(&mut step, lease, &mut || unsafe { pool.take(false) }).unwrap();
         let round = slot.native.as_ref().unwrap();
@@ -340,7 +340,7 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &costs },
                 TokenBudget { round: StepRound::Window, useful_tokens: 1, passes: &limits, batch_slots: 1 }).unwrap();
             let step = Step::open(100 + i as u64, batch);
-            let mut lease = native.preparation().slots().reserve().unwrap();
+            let mut lease = native.preparation.slots().reserve().unwrap();
             publish(0);
             slot.prepare_program_step(Phase::Decode, batch, intent, &mut lease).unwrap();
             publish(1);
@@ -355,15 +355,15 @@ fn native_mtp_preparation_binds_fixed_copies_without_prefill_patch_values() {
             assert_eq!(round.native_tail.as_ref().unwrap().generated, drafts, "position={position}");
             assert!(slot.device.as_ref().unwrap().prepared().is_some());
             assert_eq!(slot.copy_lease.is_some(), drafts != 0, "only declared Moves retain COPY");
-            let mut successor = native.preparation().slots().reserve().unwrap();
+            let mut successor = native.preparation.slots().reserve().unwrap();
             let before = (round.inputs.tokens().to_vec(), round.groups[0].unwrap().work.position);
             let future = [Work { position: position + 1, count: 1, ..batch[0] }];
             slot.prepare_program_step(Phase::Decode, &future, intent, &mut successor).unwrap();
             assert_eq!((slot.native.as_ref().unwrap().inputs.tokens().to_vec(), slot.native.as_ref().unwrap().groups[0].unwrap().work.position), before);
-            assert!(native.preparation().slots().reserve().is_none(), "the Step and its successor own both binding slots");
+            assert!(native.preparation.slots().reserve().is_none(), "the Step and its successor own both binding slots");
             drop(prepared);
             slot.device.as_mut().unwrap().clear_prepared();
-            assert!(native.preparation().slots().reserve().is_some(), "an unposted ticket returns its slot");
+            assert!(native.preparation.slots().reserve().is_some(), "an unposted ticket returns its slot");
             slot.native = None;
             unsafe { filler.finish_prompt_inputs() }.unwrap();
             slot.release_copy().unwrap();
@@ -464,7 +464,7 @@ fn empty_and_nonempty_preludes_bind_and_reuse_the_same_copy_dependency() {
                 destination: 0x200000 + i as u64 * 4096,
                 bytes: (1 + i as u32 % 4) * 256,
             });
-            let preparation = native.preparation();
+            let preparation = native.preparation;
             let slots = preparation.slots();
             let lease = slots.reserve().unwrap();
             let _successor = slots.reserve().unwrap();

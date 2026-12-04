@@ -337,18 +337,6 @@ impl<'a> Composition<'a> {
             )
         }
     }
-    /// Borrow the actual CPU aliases of the declared policy ports for recording.
-    /// # Safety
-    /// Policy publication and route completion fenced, and no writer can change
-    /// these views during recording. Existing derived GPU/CPU rows remain pinned.
-    pub unsafe fn join_policy(
-        &self, layer: u32,
-    ) -> super::super::vocabulary::JoinPolicy<'a> {
-        let (strategy, targets) = self.join_ranges(layer);
-        super::super::vocabulary::JoinPolicy {
-            strategy, targets,
-        }
-    }
     pub fn device(&self, id: DeviceBuffer) -> MappedRange<'a> {
         let span = self.frame.layout.device(id);
         self.arena.sub(span.offset, span.bytes)

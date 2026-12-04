@@ -215,7 +215,7 @@ pub struct NativeExecutionFrame<'a> {
     cpu: &'a [UnsafeCell<u8>],
     pub(super) host: MappedRange<'a>,
     pub(super) workspace: MappedRange<'a>,
-    preparation: &'a Preparation<'a>,
+    pub(super) preparation: &'a Preparation<'a>,
     /// Actual coherent CPU aliases, bound once with the retained Live ports.
     pub(crate) flags: core::cell::Cell<[*mut core::sync::atomic::AtomicU32; 4]>,
     /// PLE output, device error and residency in their retained CPU backing.
@@ -406,10 +406,6 @@ impl<'a> NativeExecutionFrame<'a> {
                     self.workspace.sub(self.layout.mtp_device.offset, self.layout.mtp_device.bytes),
                 )
             })
-    }
-    /// The common preparation owner lives at its stable charged address.
-    pub(super) fn preparation(&self) -> &'a Preparation<'a> {
-        self.preparation
     }
 
 }

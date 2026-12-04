@@ -90,10 +90,10 @@ with patch.object(flash_image,'directory',configured):
         let (composition,frame)=arguments.finish(graph,full(&device), &preparation).unwrap();
         let frame_owner = std::boxed::Box::into_raw(std::boxed::Box::new(frame));
         let frame = unsafe { &*frame_owner };
-        let leases = core::array::from_fn::<_, 2, _>(|_| frame.preparation().slots().reserve().unwrap());
-        assert!(frame.preparation().slots().reserve().is_none());
+        let leases = core::array::from_fn::<_, 2, _>(|_| frame.preparation.slots().reserve().unwrap());
+        assert!(frame.preparation.slots().reserve().is_none());
         for lease in &leases {
-            let (storage, _) = unsafe { frame.preparation().slot_recording_storage(lease,
+            let (storage, _) = unsafe { frame.preparation.slot_recording_storage(lease,
                 gpu::entry::DriverWindows { shared: 0x5000000000, local: 0x5800000000 },
                 gpu::launch::LocalStorage { address: 0, bytes: 0, bytes_per_thread: 0, tpc_slots: 0 }) };
             let timing = storage.timing.unwrap();

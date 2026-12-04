@@ -70,7 +70,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
         request: 10 + mode as u32, position: u32::from(mode >= 2), count: 2, ..works[0]
     }]);
     let mut slot = FlashSlot::device_less(model, composition, native, filler);
-    let lease = native.preparation().slots().reserve().unwrap();
+    let lease = native.preparation.slots().reserve().unwrap();
     let mut bindings = [None; MAX_REQUESTS];
     bindings[0] = Some(&banks[0]);
     bindings[1] = Some(&banks[1]);

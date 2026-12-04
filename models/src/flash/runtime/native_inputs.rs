@@ -254,11 +254,8 @@ impl<'a> NativeInputFrame<'a> {
         Ok(self.position_rows(self.buffer(arch::window_input::STEPS)?))
     }
     /// # Safety
-    /// These coherent records are immutable through the prompt Program.
-    pub unsafe fn coherent_positions(&self) -> PositionRows<'a> {
-        self.position_rows(self.host.sub(self.shape.layout.steps.offset, self.shape.layout.steps.bytes))
-    }
-    unsafe fn position_rows(&self, range: MappedRange<'a>) -> PositionRows<'a> {
+    /// These records and their CPU aliases remain immutable through every reader.
+    pub(super) unsafe fn position_rows(&self, range: MappedRange<'a>) -> PositionRows<'a> {
         let words = core::slice::from_raw_parts(
             self.cpu
                 .as_ptr()

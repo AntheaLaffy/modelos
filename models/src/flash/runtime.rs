@@ -603,7 +603,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// Each bank group carries its own known prompt or sampled decode input.
     fn mixed(&self) -> bool { true }
     fn program_slots(&self) -> &'a os_model::program::BindingSlots<'a> {
-        self.native_execution.preparation().slots()
+        self.native_execution.preparation.slots()
     }
     fn prepare_program_step(
         &mut self, _phase: Phase, batch: &[Work], intent: modelos_core::engine::policy::batch::BatchIntent<'_>,

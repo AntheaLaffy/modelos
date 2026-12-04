@@ -443,7 +443,7 @@ pub(super) fn exercise(
                 windows, local: LocalStorage { address: local.virtual_address(), bytes: local.bytes(),
                     bytes_per_thread: max_local, tpc_slots: 512 }, timing: None, initialize_context: true,
             };
-            let preparation = native.preparation();
+            let preparation = native.preparation;
             let key = modelos_core::model::graph::TemplateKey {
                 shape: arch::EXECUTION_CLASS, mask: u32::MAX,
                 dimensions: core::array::from_fn(|i| match i { 0 => 3, 1 => u64::from(part), _ => 0 }),

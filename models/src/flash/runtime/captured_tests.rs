@@ -164,7 +164,7 @@ with tempfile.TemporaryDirectory() as d:
             modelos_core::model::Cache { va: plan.cache_base, blob: plan.cache_blob, slots: 0 }, 0, &[]) }.unwrap();
         unsafe { modelos_core::platform::objects::with_memory(|memory|
             core::mem::swap(memory, &mut owner.memory)) };
-        let preparation = frame.preparation();
+        let preparation = frame.preparation;
         let original = model.image().graphs.get(index).unwrap().qmd(0).words;
         for rows in [1usize, 2, 4, 5, 6] {
             let tokens: Vec<_> = (0..rows).map(|i| 17+i as u32).collect();
