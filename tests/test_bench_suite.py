@@ -14,7 +14,7 @@ from eval.bench import suite
 
 
 class HourlySuite(unittest.TestCase):
-    def batch(self, *, dry=False, failure=None, elapsed=False, part='RQ2'):
+    def batch(self, *, dry=False, failure=None, elapsed=False, part='RQ2', caps=None):
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             root = Path(directory)
             evidence = root/'eval/bench/evidence'
@@ -25,6 +25,9 @@ class HourlySuite(unittest.TestCase):
             jobs = [dict(names=[name], limit_s=60, window_s=None,
                          vendor=name.startswith('baseline'), timing=dict(setup_s=None))
                     for name in ('independent-a', 'independent-b', 'baseline-a', 'baseline-b')]
+            if caps:
+                for item, cap in zip(jobs, caps):
+                    item['limit_s'] = cap
             launched = []
 
             def run(item, cfg, out, deadline, build):
@@ -107,10 +110,19 @@ class HourlySuite(unittest.TestCase):
     def test_rotating_small_points_run_independently(self):
         report, launched = self.batch(part='RQ1-small', failure='independent')
         jobs = report['parts']['RQ1']['planned_jobs']
-        self.assertEqual([j['names'] for j in jobs[-2:]], [['independent-a'], ['independent-b']])
-        self.assertEqual(launched[-2:], ['independent-a', 'independent-b'])
-        self.assertTrue(report['parts']['RQ1']['jobs'][-2]['error'])
+        self.assertEqual([j['names'][0] for j in jobs], ['independent-a', 'baseline-a', 'independent-b'])
+        self.assertEqual(launched, ['independent-a', 'baseline-a', 'independent-b'])
+        self.assertTrue(report['parts']['RQ1']['jobs'][0]['error'])
         self.assertEqual(report['parts']['RQ1']['jobs'][-1]['exitcode'], 0)
+        self.assertEqual([j['names'] for j in report['parts']['RQ1']['deferred_jobs']], [['baseline-b']])
+
+    def test_rq1_reserves_full_modelos_and_one_baseline_caps(self):
+        report, launched = self.batch(part='RQ1-small', caps=[510, 690, 1200, 1200])
+        part = report['parts']['RQ1']
+        self.assertEqual(launched, ['independent-a', 'baseline-a'])
+        self.assertEqual([j['limit_s'] for j in part['planned_jobs']], [484, 1200])
+        self.assertEqual([j['names'][0] for j in part['deferred_jobs']], ['independent-b', 'baseline-b'])
+        self.assertLessEqual(part['sum_job_caps_s'] + 60, part['hard_bound_s'])
 
     def test_exhausted_window_never_submits_a_guest(self):
         report, launched = self.batch(elapsed=True)

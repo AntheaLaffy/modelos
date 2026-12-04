@@ -36,7 +36,7 @@ class ExternalModelGuest(unittest.TestCase):
         class Prepared(Exception):pass
         with tempfile.TemporaryDirectory() as directory:
             job=Path(directory)
-            cfg=dict(engine='vllm',lifecycle=dict(models=[dict(path='/local-nvme/assets/original-worker')]),artifacts=[])
+            cfg=dict(engine='vllm',python='/usr/bin/python3',lifecycle=dict(models=[dict(path='/local-nvme/assets/original-worker')]),artifacts=[])
             with patch.object(controller,'verify'),patch('eval.stock.prepare',side_effect=Prepared) as prepare:
                 with self.assertRaises(Prepared):controller.measurements(job,dict(perf=cfg))
             self.assertIn('/local-nvme/assets/original-worker',prepare.call_args.kwargs['external_roots'])

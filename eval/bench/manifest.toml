@@ -1065,6 +1065,7 @@ backs = "docs/osdi/experiments.md RQ3 priority row, quote445"
 baseline = "XSchedv1.2.0 HPF/Lv1, ShareGPT0.6B priority1 beside full-context27B AgentX priority0; CUDA graphs unchanged. Installed build; realpriority1queues created butvLLM0.32 segfaults atgraphcapture underr2preloadandr3documentedCUDAalias. No functioningpair/RQ3 result; receipt eval/bench/evidence/xsched-function-r3.json. Arrival-only control still lacks closed-session tool-gap enforcement."
 
 [experiment.rq1-count-2-aegaeon]
+baseline_campaign = "startup-fix-20261204"
 baseline_part = "RQ1"
 claim = "RQ1 baselines on the unchanged count-2 workload"
 kind = "perf"
@@ -1088,6 +1089,7 @@ baseline = "rq1-count-2-modelos"
 note = "Prepared only; no replay or SLO result. production client fields CPU-checked; runtime SLO outcomes unmeasured. Resident/time-slice names the same private-process fixed-share deployment."
 
 [experiment.rq1-count-2-resident-timeslice]
+baseline_campaign = "startup-fix-20261204"
 baseline_part = "RQ1"
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
 claim = "RQ1 baselines on the unchanged count-2 workload"
@@ -1100,6 +1102,7 @@ baseline = "rq1-count-2-modelos"
 note = "Prepared only; no replay or SLO result. production client fields CPU-checked; runtime SLO outcomes unmeasured. Resident/time-slice names the same private-process fixed-share deployment."
 
 [experiment.rq1-count-2-mps]
+baseline_campaign = "startup-fix-20261204"
 baseline_part = "RQ1"
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
 claim = "RQ1 baselines on the unchanged count-2 workload"
@@ -1112,6 +1115,7 @@ baseline = "rq1-count-2-modelos"
 note = "Prepared only; no replay or SLO result. production client fields CPU-checked; runtime SLO outcomes unmeasured. Resident/time-slice names the same private-process fixed-share deployment."
 
 [experiment.rq1-count-2-sleep1]
+baseline_campaign = "startup-fix-20261204"
 baseline_part = "RQ1"
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
 claim = "RQ1 baselines on the unchanged count-2 workload"
@@ -1124,6 +1128,7 @@ baseline = "rq1-count-2-modelos"
 note = "Prepared only; no replay or SLO result. production client fields CPU-checked; runtime SLO outcomes unmeasured. Resident/time-slice names the same private-process fixed-share deployment."
 
 [experiment.rq1-count-2-sleep2]
+baseline_campaign = "startup-fix-20261204"
 baseline_part = "RQ1"
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
 claim = "RQ1 baselines on the unchanged count-2 workload"
@@ -1708,6 +1713,7 @@ baseline = "rq1-count-16-modelos"
 note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-count-2-sllm-native]
+baseline_campaign = "startup-fix-20261204"
 baseline_part = "RQ1"
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
 claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
@@ -1983,7 +1989,7 @@ backs = "docs/osdi/experiments.md; operator quotes 470, 473 and 485"
 note = "5 fresh guests; 128/1 cold boundary on Flash; ModelOS twin of cold-start-flash-llamacpp-sample20, the Image carries Qwen3-0.6B beside Flash."
 
 [experiment.cold-start-27b-sglang-sample20]
-baseline_campaign = "rq2-wiring-20261204"
+baseline_campaign = "startup-fix-20261204"
 baseline_runner = "modelos-lab"
 baseline_part = "RQ2"
 claim = "RQ2: 27B cold start"

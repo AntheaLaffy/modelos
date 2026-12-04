@@ -41,14 +41,16 @@ class ModelProcess:
         finally:
             child.close()
         try:
-            frame=self._receive()
+            # Initial loading includes native JIT and graph capture; the RPC
+            # deadline applies to calls after this worker has become ready.
+            frame=self._receive(timeout=1200)
             if frame['event']!='ready':raise RuntimeError(str(frame))
             self.initial_state=frame['state']
         except Exception:
             self._terminate();raise
 
-    def _receive(self):
-        if not self.connection.poll(self.timeout):
+    def _receive(self, timeout=None):
+        if not self.connection.poll(self.timeout if timeout is None else timeout):
             raise TimeoutError('Model worker response did not arrive')
         frame=json.loads(self.connection.recv_bytes())
         if frame['event']=='error':raise RuntimeError(frame['error'])

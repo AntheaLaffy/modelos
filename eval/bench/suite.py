@@ -1021,7 +1021,7 @@ def main():
                     remaining -= cost
                 else:
                     deferred.extend(group)
-        items = items + pending if part == 'RQ3' else pending + items
+        items = items + pending if part in ('RQ1', 'RQ3') else pending + items
         if part == 'RQ3' and os.environ.get('RUNNER_NAME') != 'modelos-lab' and items:
             items[0]['deferred_jobs'] = deferred
         jobs, selected = {part: items}, {part: seconds}
@@ -1039,6 +1039,22 @@ def main():
             if item['window_s'] is not None and part != 'RQ3':
                 item['window_s'] *= scale
     if args.part:
+        if part == 'RQ1' and pending:
+            # Preserve the rotating ModelOS point's full cap, then one missing
+            # baseline's full cap. Controls and other baselines remain pending
+            # for later batches instead of consuming this point's window.
+            native = [j for j in jobs[part] if not j.get('vendor')]
+            items, deferred, remaining = native[:1], [], 1740-sum(j['limit_s'] for j in native[:1])
+            for item in [*pending[:1], *native[1:]]:
+                if item['limit_s'] > remaining:
+                    deferred.append(item)
+                else:
+                    items.append(item)
+                    remaining -= item['limit_s']
+            deferred.extend(pending[1:])
+            if items:
+                items[0]['deferred_jobs'] = deferred
+            jobs[part] = items
         selected = {part: 1800 for part in selected}
     report = dict(dry_run=args.dry_run, gpu_started=False, reused=reused, parts={}, missing_outputs=[],
                   margin_s=0 if args.part else 300, complete=False,

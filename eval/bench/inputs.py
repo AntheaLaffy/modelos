@@ -12,12 +12,24 @@ class Listing(HTMLParser):
     def __init__(self, text):
         super().__init__()
         self.members = []
+        self.title = False
+        self.directory = False
         self.feed(text)
 
     def handle_starttag(self, tag, attrs):
+        if tag == 'title':
+            self.title = True
         href = dict(attrs).get('href', '')
         if tag == 'a' and href and '/' not in href.rstrip('/') and href not in ('../', './'):
             self.members.append(unquote(href))
+
+    def handle_endtag(self, tag):
+        if tag == 'title':
+            self.title = False
+
+    def handle_data(self, data):
+        if self.title and data.startswith('Directory listing for '):
+            self.directory = True
 
 
 def provision(root, configs, out, fetch=False):
@@ -41,11 +53,13 @@ def provision(root, configs, out, fetch=False):
                 path.symlink_to(target)
             return
         with urlopen(url, timeout=30) as response:
-            if response.headers.get_content_type() == 'text/html' and response.url.endswith('/'):
+            body = response.read() if response.headers.get_content_type() == 'text/html' else None
+            listing = Listing(body.decode(errors='replace')) if body is not None else None
+            if listing is not None and listing.directory:
                 path.mkdir(parents=True, exist_ok=True)
                 pending = path.with_name(path.name+'.download')
                 pending.touch()
-                for member in Listing(response.read().decode()).members:
+                for member in listing.members:
                     transfer(path/member.rstrip('/'), response.url+quote(member))
                 pending.unlink()
             elif not path.exists():
@@ -53,7 +67,10 @@ def provision(root, configs, out, fetch=False):
                 temporary = path.with_name(path.name+'.download')
                 try:
                     with temporary.open('wb') as target:
-                        shutil.copyfileobj(response, target)
+                        if body is None:
+                            shutil.copyfileobj(response, target)
+                        else:
+                            target.write(body)
                     expected = response.headers.get('Content-Length')
                     if expected and temporary.stat().st_size != int(expected):
                         raise OSError('incomplete transfer: '+str(path))
@@ -136,12 +153,17 @@ def provision(root, configs, out, fetch=False):
                 require(value, owner)
 
     for owner, config in configs:
-        if config.get('source_control'):
-            from eval.source_control import INPUTS
-            if fetch and any(not path.exists() or path.with_name(path.name+'.download').exists() for path in INPUTS):
+        stock_guest = config.get('engine') not in (None, 'modelos') and not config.get('payload')
+        if config.get('source_control') or stock_guest:
+            from tools.paths import paths
+            inputs = (paths['stock_init'], paths['stock_root'], paths['stock_kernel'])
+            if config.get('source_control'):
+                from eval.source_control import TOKENIZERS
+                inputs += (TOKENIZERS,)
+            if fetch and not links and any(not path.exists() or path.with_name(path.name+'.download').exists() for path in inputs):
                 with urlopen(endpoint+'/coordinator/source-control-links.json', timeout=30) as response:
                     links.update(json.load(response))
-            for path in INPUTS:
+            for path in inputs:
                 require(str(path), owner)
         visit(config, owner)
     result = dict(inputs=list(inventory.values()), missing=[dict(path=p, error=e) for p, e in errors.items()])

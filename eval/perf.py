@@ -944,10 +944,11 @@ def guest(job):
                     if cfg["cold_sample"].get("process_marker"):
                         watched["server_process_start"] = cfg["cold_sample"]["process_marker"]
                     markers = watch_markers(vm.run_dir / "eval-boot.log", markers=watched)
-                # A scene may need longer than the default to reach readiness:
-                # several servers loading in turn, or a model whose JIT build is
-                # slow. `ready_timeout_s` is the same key lifecycle scenes use.
-                deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
+                # A lifecycle frontend waits for serial model loading and JIT.
+                # Honor Backend.start's existing setup allowance rather than
+                # cutting it short at the ordinary HTTP readiness deadline.
+                # The suite's whole-job cap still includes setup and traffic.
+                deadline = time.monotonic() + max(cfg.get('ready_timeout_s', 600), 1200 if cfg.get('lifecycle') else 0)
                 while True:
                     try:
                         if cfg["engine"].startswith("sglang") and not (cfg.get("cold_sample") or cfg.get("lifecycle")) and (

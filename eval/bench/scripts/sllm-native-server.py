@@ -117,11 +117,13 @@ class Cluster:
         # Named Ray actors still need an owning handle after start returns.
         self.controller = controller
         ray.get(controller.start.remote())
+        # Every native instance owns one GPU. Use its explicit local device
+        # map instead of the store's obsolete Transformers auto-map API.
         for model in self.cfg['cluster_models']:
             ray.get(controller.register.remote({
                 'model': model['name'], 'backend': 'transformers', 'num_gpus': 1,
                 'backend_config': {'pretrained_model_name_or_path': model['path'],
-                                   'device_map': 'auto', 'torch_dtype': 'bfloat16',
+                                   'device_map': {'': 0}, 'torch_dtype': 'bfloat16',
                                    'hf_model_class': 'AutoModelForCausalLM'},
                 'auto_scaling_config': {'metric': 'concurrency', 'target': 1,
                                        'min_instances': 0, 'max_instances': 1, 'keep_alive': 0}}))
