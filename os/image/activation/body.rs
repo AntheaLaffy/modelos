@@ -304,7 +304,7 @@ impl Body {
     /// An original disk Move still owns accepted DMA. Observation only;
     /// it grants no access to a source that has not passed its own disk fence.
     pub fn disk_in_flight(&self) -> bool {
-        self.disk.in_flight()
+        self.disk.devices.iter().any(|device| device.in_flight())
     }
     /// Declared count, without granting access to any unwritten source bytes.
     pub fn piece_count(&self, bank: u32) -> usize {
@@ -441,9 +441,7 @@ impl Body {
         self.step = None;
         self.read_lanes = [None, None];
         if let Some(reader) = self.retained.as_mut() {
-            if !reader.retire()? {
-                return Ok(false);
-            }
+            reader.retire()?;
             self.retained = None;
         }
         if let Some(model) = self.model {
@@ -457,9 +455,7 @@ impl Body {
             }
         }
         if let Some(disk) = self.weight_disk.as_mut() {
-            if !disk.retire()? {
-                return Ok(false);
-            }
+            disk.retire()?;
             self.weight_disk = None;
         }
         if self.prepared != 0 {
@@ -962,7 +958,7 @@ impl Body {
             }
             let disk = usize::from(read.weight);
             if self.read_lanes[disk].is_none() {
-                let count = if read.weight { self.weight_disk.as_ref().ok_or(Error::State)?.lanes } else { 1 };
+                let count = if read.weight { self.weight_disk.as_ref().ok_or(Error::State)?.devices.len() } else { 1 };
                 self.read_lanes[disk] = Some(ReadLanes::new(count, disk));
             }
             let (source, offset) = if read.buffer.is_some() {
@@ -987,14 +983,14 @@ impl Body {
     /// the body's pass before their buffers can be reused.
     pub(crate) unsafe fn step_pass(&mut self) -> Result<()> {
         let step = self.step.as_mut().ok_or(Error::State)?;
-        let image = self.disk.lane(0)?;
+        let image = &mut self.disk.devices[0];
         let mut ports: [MaybeUninit<&mut dyn Device>; 6] =
             [const { MaybeUninit::uninit() }; 6];
         ports[0].write(image);
         let mut count = 1;
         if let Some(weights) = self.weight_disk.as_mut() {
-            for lane in &mut weights.devices[..weights.lanes] {
-                ports[count].write(lane.as_mut().unwrap());
+            for lane in &mut weights.devices {
+                ports[count].write(lane);
                 count += 1;
             }
         }
@@ -1026,7 +1022,7 @@ impl Body {
     }
     /// One of Upload's Moves, a node of this Step on the copy engine.
     pub(crate) fn append_gpu(&mut self, plan: &'static Move) -> Result<u16> {
-        let device = 1 + self.weight_disk.as_ref().map_or(0, |d| d.lanes);
+        let device = 1 + self.weight_disk.as_ref().map_or(0, |d| d.devices.len());
         self.step.as_mut().ok_or(Error::State)?.step.append(Node {
             device,
             op: Op::Move { plan },
@@ -1121,7 +1117,7 @@ impl Body {
     ) -> Result<bool> {
         let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
         if self.read_lanes[1].is_none() {
-            self.read_lanes[1] = Some(ReadLanes::new(disk.lanes, 1));
+            self.read_lanes[1] = Some(ReadLanes::new(disk.devices.len(), 1));
         }
         let model = self.model.ok_or(Error::State)?;
         let mut reads = Fill {

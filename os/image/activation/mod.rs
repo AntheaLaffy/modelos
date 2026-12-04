@@ -308,7 +308,7 @@ impl Activation {
     unsafe fn advance(&mut self) -> Result<bool> {
         let state = &mut *self.state;
         let step = self.step.as_mut().ok_or(Error::State)?;
-        let disk = state.disk.as_mut().ok_or(Error::State)?.lane(0)?;
+        let disk = &mut state.disk.as_mut().ok_or(Error::State)?.devices[0];
         if let Some(completion) = disk.poll()? {
             step.complete(0, completion)?;
         }

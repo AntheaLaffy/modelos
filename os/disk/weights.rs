@@ -39,8 +39,7 @@ pub struct SourceDisk {
     /// a weight disk has one a negotiated queue, so a Step's reads run one
     /// a lane at once; an Image's own disk has one over every queue, so its
     /// one read spreads its commands across all of them.
-    pub(crate) devices: [Option<crate::disk::DiskDevice<SourceQueue>>; LANES],
-    pub(crate) lanes: usize,
+    pub(crate) devices: Vec<crate::disk::DiskDevice<SourceQueue>>,
     /// That object's current pin, borrowed by every plan it sources.
     pub(crate) _pin: Option<crate::memory::Lease>,
     pub(crate) capacity: u64,
@@ -63,18 +62,15 @@ impl SourceDisk {
         extents: &'static [crate::resources::SourceExtent],
         capacity: u64,
     ) -> Result<Self> {
-        let mut devices = [const { None }; LANES];
-        let mut lanes = 0;
-        for (cell, port) in devices.iter_mut().zip(ports) {
+        let mut devices = Vec::with_capacity(LANES);
+        for port in ports.take(LANES) {
             let queue = crate::disk::ExtentQueue::try_new(Box::new(port) as Box<dyn crate::disk::BlockQueue>, extents, capacity)
                 .map_err(|(error, _)| error)?;
-            *cell = Some(crate::disk::DiskDevice::new(queue, u32::MAX));
-            lanes += 1;
+            devices.push(crate::disk::DiskDevice::new(queue, u32::MAX));
         }
         Ok(Self {
             _extents: None,
             devices,
-            lanes,
             _pin: None,
             capacity,
         })
@@ -111,28 +107,10 @@ impl SourceDisk {
     ) -> Result<Self> {
         Self::over(core::iter::once(reader.fork()), extents, capacity)
     }
-    /// Lane `lane`'s device.
-    pub(crate) fn lane(
-        &mut self,
-        lane: usize,
-    ) -> Result<&mut crate::disk::DiskDevice<SourceQueue>> {
-        self.devices
-            .get_mut(lane)
-            .and_then(Option::as_mut)
-            .ok_or(Error::State)
-    }
-    /// Whether any lane holds an accepted read.
-    pub(crate) fn in_flight(&self) -> bool {
-        self.devices
-            .iter()
-            .flatten()
-            .any(|device| device.in_flight())
-    }
     /// `(remaining, in flight)` over every lane's active transfer.
     pub(crate) fn progress(&self) -> (u64, usize) {
         self.devices
             .iter()
-            .flatten()
             .fold((0, 0), |(bytes, flight), device| {
                 let (remaining, held) = device.progress();
                 (bytes.saturating_add(remaining), flight + held)
@@ -189,15 +167,12 @@ impl SourceDisk {
         disk._extents = Some(table);
         Ok(disk)
     }
-    pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
-        for device in &mut self.devices {
-            *device = None;
-        }
+    pub(crate) unsafe fn retire(&mut self) -> Result<()> {
+        self.devices.clear();
         if let Some(pin) = self._pin.take() {
             objects::with_memory(|m| m.unpin(pin));
         }
-        MemoryRegion::retire_slot(&mut self._extents)?;
-        Ok(true)
+        Ok(MemoryRegion::retire_slot(&mut self._extents)?)
     }
 }
 
@@ -257,7 +232,7 @@ impl WeightReader {
         self.lanes.free() && self.step.as_ref().is_none_or(|step|
             step.step.node_count() <= usize::from(u16::MAX))
     }
-    pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
+    pub(crate) unsafe fn retire(&mut self) -> Result<()> {
         self.lanes.slots.clear();
         self.disk.retire()
     }
@@ -293,10 +268,10 @@ impl WeightReader {
     pub unsafe fn poll(&mut self) -> Result<Option<u32>> {
         let Some(step) = self.step.as_mut() else { return Ok(None) };
         let mut ports = [const { core::mem::MaybeUninit::<&mut dyn Device>::uninit() }; LANES];
-        for (port, device) in ports.iter_mut().zip(&mut self.disk.devices[..self.disk.lanes]) {
-            port.write(device.as_mut().unwrap());
+        for (port, device) in ports.iter_mut().zip(&mut self.disk.devices) {
+            port.write(device);
         }
-        let devices = core::slice::from_raw_parts_mut(ports.as_mut_ptr().cast(), self.disk.lanes);
+        let devices = core::slice::from_raw_parts_mut(ports.as_mut_ptr().cast(), self.disk.devices.len());
         let before = step.busy().copy_ns;
         let result = step.poll(devices);
         self.timing.busy_ns_sum = self.timing.busy_ns_sum.saturating_add(step.busy().copy_ns - before);
@@ -351,40 +326,15 @@ impl Plan {
 /// A direct sector read owns its saved neighbours until the same node fences.
 struct ReadCompletion {
     node: u16,
+    tag: u32,
     geometry: Plan,
     to: *mut u8,
     padding: [u8; 1024],
 }
-impl ReadCompletion {
-    /// `to` is the transfer start. Private backing uses its whole transfer
-    /// as payload, so no neighbouring bytes need saving.
-    /// # Safety
-    /// Owner core, before posting; the destination stays live until completion.
-    unsafe fn new(node: u16, geometry: Plan, to: *mut u8) -> Self {
-        let mut read = Self { node, geometry, to, padding: [0; 1024] };
-        let end = geometry.leading + geometry.logical;
-        ptr::copy_nonoverlapping(to, read.padding.as_mut_ptr(), geometry.leading);
-        ptr::copy_nonoverlapping(to.add(end), read.padding.as_mut_ptr().add(512),
-            geometry.transfer as usize - end);
-        read
-    }
-    /// Finish only this read's fenced node. Its owner removes this completion
-    /// before reusing either buffer or publishing its tag/payload.
-    unsafe fn landed(&self, step: &Step<'_>) -> bool {
-        if step.completed_node(self.node).is_err() { return false; }
-        let Plan { leading, logical, transfer } = self.geometry;
-        let end = leading + logical;
-        ptr::copy_nonoverlapping(self.padding.as_ptr(), self.to, leading);
-        ptr::copy_nonoverlapping(self.padding.as_ptr().add(512), self.to.add(end),
-            transfer as usize - end);
-        true
-    }
-}
-
 /// A stable Move cell and its fenced completion, retained until tag delivery.
 struct ReaderLane {
     plan: Box<MaybeUninit<Move>>,
-    pending: Option<(ReadCompletion, u32)>,
+    pending: Option<ReadCompletion>,
 }
 /// The lanes every Body, cache fill and runtime read goes through, whoever
 /// owns the Step (`read` and `landed`, nodes of that same Step, lane
@@ -436,7 +386,7 @@ impl ReadLanes {
         let start = to.pointer().add(offset as usize).sub(planned.leading);
         // Saved padding must include every earlier overlapping payload. Retry
         // after its tag is collected, even if another hardware lane is free.
-        if self.slots.iter().filter_map(|s| s.pending.as_ref()).any(|(read, _)| {
+        if self.slots.iter().filter_map(|s| s.pending.as_ref()).any(|read| {
             (start as usize) < read.to as usize + read.geometry.transfer as usize
                 && (read.to as usize) < start as usize + planned.transfer as usize
         }) { return Ok(false); }
@@ -451,7 +401,12 @@ impl ReadLanes {
             op: Op::Move { plan },
             after: 0,
         })?;
-        slot.pending = Some((ReadCompletion::new(node, planned, start), tag));
+        let mut read = ReadCompletion { node, tag, geometry: planned, to: start, padding: [0; 1024] };
+        let end = planned.leading + planned.logical;
+        ptr::copy_nonoverlapping(start, read.padding.as_mut_ptr(), planned.leading);
+        ptr::copy_nonoverlapping(start.add(end), read.padding.as_mut_ptr().add(512),
+            planned.transfer as usize - end);
+        slot.pending = Some(read);
         Ok(true)
     }
     /// The tag and byte count of a fenced read whose sector neighbours are restored.
@@ -464,10 +419,15 @@ impl ReadLanes {
     ) -> Result<Option<(u32, u64)>> {
         if let Some(error) = step.failure() { return Err(error); }
         for slot in self.slots.iter_mut() {
-            if slot.pending.as_ref().is_some_and(|(read, _)| read.landed(step)) {
-                let (read, tag) = slot.pending.take().unwrap();
-                return Ok(Some((tag, read.geometry.logical as u64)));
-            }
+            let Some(read) = slot.pending.as_ref() else { continue };
+            if step.completed_node(read.node).is_err() { continue; }
+            let read = slot.pending.take().unwrap();
+            let Plan { leading, logical, transfer } = read.geometry;
+            let end = leading + logical;
+            ptr::copy_nonoverlapping(read.padding.as_ptr(), read.to, leading);
+            ptr::copy_nonoverlapping(read.padding.as_ptr().add(512), read.to.add(end),
+                transfer as usize - end);
+            return Ok(Some((read.tag, logical as u64)));
         }
         Ok(None)
     }
@@ -481,8 +441,7 @@ mod tests {
         pub(crate) fn without_io_fixture(capacity: u64) -> Self {
             Self {
                 _extents: None,
-                devices: [const { None }; LANES],
-                lanes: 0,
+                devices: Vec::new(),
                 _pin: None,
                 capacity,
             }

@@ -235,7 +235,7 @@ impl BlockQueue for ModelDisk<'_> {
         self.queues.len()
     }
     fn read_lane_capacity(&self, lane: usize) -> usize {
-        self.queues.get(lane).map_or(0, BlockQueue::max_in_flight)
+        self.queues[lane].max_in_flight()
     }
     fn post_read_lane(
         &mut self,
@@ -249,12 +249,8 @@ impl BlockQueue for ModelDisk<'_> {
     fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> {
         self.queues[lane].poll()
     }
-    fn max_bytes(&self, source: u64, destination: Location, bytes: u32) -> u32 {
-        self.queues
-            .iter()
-            .map(|q| q.max_bytes(source, destination, bytes))
-            .min()
-            .unwrap_or(0)
+    fn max_bytes(&self, _source: u64, _destination: Location, bytes: u32) -> u32 {
+        bytes.min(REQUEST_BYTES)
     }
     fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
         self.rotate(|q| q.post(source, destination, bytes))

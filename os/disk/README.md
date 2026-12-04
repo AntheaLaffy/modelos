@@ -280,3 +280,12 @@ still validated by Queue before completion, and that record remains occupied
 until the peer visibility fence completes. ReadLanes allocates just its live
 lanes; construction is infallible and drained lane storage retires with its
 owner, without a separate per-lane retirement state machine.
+
+SourceDisk stores only its live lane devices in one vector; readers, Body loads
+and GPU device numbering use that vector's length. There is no separate lane
+count or empty-device state. Drained reader retirement has no pending outcome;
+Body retirement still drains model work and retires its retained backings. ReadLanes itself saves
+and restores sector neighbours at its original node's completion, before tag
+delivery. ModelDisk uses the shared per-request byte limit directly instead of
+asking every identical ring for it. External extent bounds and device completion
+checks, including NVMe peer visibility, keep their existing admission paths.

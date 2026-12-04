@@ -141,7 +141,7 @@ fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payloa
             read.arena = 1;
             if weight {
                 let mut disk = SourceDisk::without_io_fixture(4096);
-                disk.lanes = 3;
+                body.read_lanes[1] = Some(ReadLanes::new(3, 1));
                 disk._pin = Some(objects::with_memory(|m| m.pin(source.object())).unwrap());
                 body.weight_disk = Some(disk);
             }

@@ -1296,7 +1296,7 @@ impl Owner {
                                         Some(reader) => reader,
                                         None => {
                                             let disk = body.weight_disk.take().unwrap();
-                                            let lanes = disk.lanes;
+                                            let lanes = disk.devices.len();
                                             crate::WeightReader::new(disk, body.next + (1 << 32), lanes)
                                         }
                                     };
