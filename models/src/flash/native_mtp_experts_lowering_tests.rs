@@ -4,7 +4,7 @@ use super::*;
 use crate::flash::{
     self,
     native_moe::GroupTables,
-    program::Call,
+    program::Command,
     Model,
 };
 use modelos_core::{gpu::page_tables::Mapping, memory::state::transfer::MappedRange};
@@ -88,7 +88,8 @@ print(json.dumps(out))
                     let mut calls = Vec::new();
                     model
                         .native_mtp_experts_calls(registry, &p, &maps, &mut |c| {
-                            assert!(c.cluster.is_none());
+            let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = c else { panic!("kernel") };
+                            assert!(cluster.is_none());
                             calls.push(observe(&model, c));
                             Ok(())
                         })

@@ -487,7 +487,7 @@ def program(g, window):
 
 
 def launch_recipe(g, chunk, scale):
-    """Original prompt PLE and GDN launches as MOSRCP01 Image data."""
+    """Original ordinary GPU launches as MOSRCP01 Image data."""
     n, hc = g['n'], g['hc']
     d = n * hc
     frames, entries, launches = [], [], []
@@ -513,13 +513,14 @@ def launch_recipe(g, chunk, scale):
                 return len(args) + constants.index(value)
             a, b = reg(value[1]), reg(value[2])
             result = len(args) + len(constants) + len(ops)
-            ops.append([{'mul': 2, 'ceil': 3}[value[0]], result, a, b, a])
+            ops.append([{'add': 0, 'mul': 2, 'ceil': 3}[value[0]], result, a, b, a])
             return result
         fields = [(at, width, reg(v)) for at, width, v in fields]
         grids = [reg(v) for v in grid]
         blocks = [reg(v) for v in (block if isinstance(block, list) else [block, 1, 1])]
+        shared_reg = reg(shared)
         w = [0, size, len(args), 0, len(constants), len(ops), len(fields), len(pointers), 0,
-             *grids, *blocks, reg(shared), 0xffffffff, 0xffffffff]
+             *grids, *blocks, shared_reg, 0xffffffff, 0xffffffff]
         for value in constants:
             w.extend(struct.unpack('<2I', struct.pack('<q', value)))
         w += [v for instruction in ops for v in instruction]
@@ -536,27 +537,30 @@ def launch_recipe(g, chunk, scale):
     linear = lambda factor: ('mul', 'rows', factor)
     grid = lambda factor: [('ceil', linear(factor), 256), 1, 1]
     convert = frame(18, 32, [(24, 8, linear(n))], [(0, 0), (1, 8), (2, 16)], grid(n))
-    matrices = {}
-    for columns in (d, n):
-        for accumulate in (False, True):
-            seed = bytearray(360)
-            tiles = (columns + 127) // 128
-            log = 3 if tiles >= 6 else 2 if tiles >= 3 else 1 if tiles >= 2 else 0
-            swizzle = 1 << log
-            for at, value in [(4, columns), (8, n), (16, tiles), (20, 1), (24, log),
-                              (32, 1), (36, (n + 63) // 64 * 64), (248, 0x3f800000),
-                              (252, 0x3f800000 if accumulate else 0), (256, 0xffffffff)]:
-                struct.pack_into('<I', seed, at, value)
-            for at, value in [(56, n), (64, 8*n), (72, 128-24*n), (80, 128),
-                              (88, n), (96, 8*n), (104, 128-56*n), (112, 128)]:
-                struct.pack_into('<q', seed, at, value)
-            for i, stride in enumerate((4, 8, -4, -4, 32, 128, 256, 64)):
-                for at in (120 + 8*i, 184 + 8*i):
-                    struct.pack_into('<q', seed, at, stride * columns)
-            matrices[columns, accumulate] = frame(44, 360,
-                [(0, 4, 'rows'), (12, 4, ('ceil', 'rows', 64))],
-                [(0, 280), (1, 288), (2, 296), (2, 304)],
-                [('mul', ('ceil', 'rows', 64), swizzle), (tiles + swizzle - 1)//swizzle, 1], 128, seed, 73728)
+    def matrix_frame(columns, depth, stride=None, accumulate=False):
+        stride = columns if stride is None else stride
+        narrow = columns % 128 != 0
+        tile, bsteps, shared = (64, 24, 98304) if narrow else (128, 56, 73728)
+        seed = bytearray(360)
+        tiles = (columns + tile - 1) // tile
+        log = 3 if tiles >= 6 else 2 if tiles >= 3 else 1 if tiles >= 2 else 0
+        swizzle = 1 << log
+        for at, value in [(4, columns), (8, depth), (16, tiles), (20, 1), (24, log),
+                          (32, 1), (36, (depth + 63) // 64 * 64), (248, 0x3f800000),
+                          (252, 0x3f800000 if accumulate else 0), (256, 0xffffffff)]:
+            struct.pack_into('<I', seed, at, value)
+        for at, value in [(56, depth), (64, 8*depth), (72, 128-24*depth), (80, 128),
+                          (88, depth), (96, 8*depth), (104, 128-bsteps*depth), (112, 128)]:
+            struct.pack_into('<q', seed, at, value)
+        for i, factor in enumerate((4, 8, -4, -4, 32, 128, 256, 64)):
+            for at in (120 + 8*i, 184 + 8*i):
+                struct.pack_into('<q', seed, at, factor * stride)
+        return frame(46 if narrow else 44, 360,
+            [(0, 4, 'rows'), (12, 4, ('ceil', 'rows', 64))],
+            [(0, 280), (1, 288), (2, 296), (2, 304)],
+            [('mul', ('ceil', 'rows', 64), swizzle), (tiles + swizzle - 1)//swizzle, 1], 128, seed, shared)
+    matrices = {(columns, accumulate): matrix_frame(columns, n, accumulate=accumulate)
+                for columns in (d, n) for accumulate in (False, True)}
     norm = frame(26, 24, [], [(0, 0), (1, 8), (2, 16)], [linear(hc), 1, 1], 1024)
     gate = frame(27, 28, [], [(0, 0), (1, 8), (2, 16)], [linear(hc), 1, 1], 512,
                  struct.pack('<7I', *([0]*6), scale))
@@ -663,6 +667,121 @@ def launch_recipe(g, chunk, scale):
     stage += text(b'rows') + text(b'eps') + text(b'gdn')[1:]
     stage[0] = len(stage)
     stages.append(stage)
+    def ordinary(name, inputs, operands, calls):
+        # Stage registers: named scalar inputs, operands, constants, arithmetic.
+        constants, ops = [], []
+        def collect(v):
+            if isinstance(v, tuple):
+                if v[0] != 'o':
+                    for child in v[1:]: collect(child)
+            elif v not in inputs and v not in constants:
+                constants.append(v)
+        for index, args, addresses, when in calls:
+            for v in [1, index, when, *args, *addresses]: collect(v)
+        base = len(inputs) + operands
+        def reg(v):
+            if v in inputs: return inputs.index(v)
+            if not isinstance(v, tuple): return base + constants.index(v)
+            if v[0] == 'o': return len(inputs) + v[1]
+            a, b = reg(v[1]), reg(v[2])
+            dst = base + len(constants) + len(ops)
+            ops.append([{'add': 0, 'mul': 2, 'ceil': 3, 'lt': 12, 'eq': 14}[v[0]], dst, a, b, a])
+            return dst
+        launches = []
+        for index, args, addresses, when in calls:
+            body = [0, 0, reg(when), reg(index), 0, len(args), len(addresses), 0,
+                    *map(reg, args), *map(reg, addresses), 0]
+            body[0] = len(body)
+            launches.append(body)
+        stage = [0, len(name), len(inputs), operands, len(constants), len(ops), len(launches)]
+        for v in constants: stage.extend(struct.unpack('<2I', struct.pack('<q', v)))
+        stage += [v for op in ops for v in op]
+        stage += [v for launch in launches for v in launch]
+        for v in inputs: stage += text(v.encode())
+        stage += text(name.encode())[1:]
+        stage[0] = len(stage)
+        stages.append(stage)
+
+    o = lambda i: ('o', i)
+    embed = frame(75, 48, [(0, 4, 'kind'), (16, 8, 'row_bytes'), (32, 8, n)],
+                  [(0, 8), (1, 24), (2, 40)], [n//256, 'rows', 1], 32,
+                  args=('rows', 'kind', 'row_bytes'))
+    broadcast = frame(76, 28, [(16, 8, n), (24, 4, hc)], [(0, 0), (1, 8)],
+                      [(d+255)//256, 'rows', 1])
+    for name in ('native_embedding', 'embedding'):
+        ordinary(name, ('rows', 'kind', 'row_bytes'), 4,
+                 [(embed, ['rows', 'kind', 'row_bytes'], [o(0), o(1), o(2)], 1)] +
+                 ([(broadcast, ['rows'], [o(2), o(3)], 1)] if name == 'embedding' else []))
+    ordinary('broadcast_streams', ('rows',), 2, [(broadcast, ['rows'], [o(0), o(1)], 1)])
+    for name, role, size, fields, pointers, launch_grid, block, inputs in [
+        ('mapped_i32', 71, 20, [(16, 4, 'elements')], [(0, 8), (1, 0)], [1,1,1], 128, ('rows','elements')),
+        ('mtp_identity', 77, 16, [(8, 8, 'count')], [(0, 0)], [('ceil','count',256),1,1], 256, ('rows','count')),
+        ('mtp_add', 78, 36, [(24,8,n),(32,4,hc)], [(0,0),(1,8),(2,16)], [(d+255)//256,'rows',1], 256, ('rows',)),
+        ('native_hc_write', 286, 44, [(32,4,n),(36,4,hc),(40,4,0x3e800000)], [(0,0),(1,8),(2,16),(0,24)], [(d+255)//256,'rows',1], 256, ('rows',)),
+    ]:
+        index = frame(role, size, fields, pointers, launch_grid, block, args=inputs)
+        ordinary(name, inputs, max(i for i, _ in pointers) + 1,
+                 [(index, list(inputs), [o(i) for i in range(max(i for i, _ in pointers) + 1)], 1)])
+
+    inputs = ('rows', 'columns', 'factor', 'groups', 'eps')
+    rms = frame(33, 36, [(16,8,'columns'),(24,8,'columns'),(32,4,'eps')],
+                [(0,0),(1,8)], [('mul','rows','factor'),1,1], args=inputs)
+    grouped = frame(79, 36, [(24,4,'columns'),(28,4,'groups'),(32,4,'eps')],
+                    [(0,0),(1,8),(0,16)], [('mul','rows','factor'),1,1], 1024, args=inputs)
+    ordinary('mtp_rms', inputs, 2, [
+        (rms, list(inputs), [o(0),o(1)], ('eq',('lt',1,'groups'),0)),
+        (grouped, list(inputs), [o(0),o(1)], ('lt',1,'groups'))])
+
+    # Prompt and E-9 HC share norm/down/activation/mix; wide rows fuse up/mix.
+    inputs = ('rows', 'eps', 'normalized', 'injected', 'separate')
+    norm = frame(1, 60, [(16,4,'eps'),(48,8,d)], [(0,0),(1,8),(2,24),(3,32)],
+                 [linear(hc),1,1], args=inputs)
+    silu = frame(2, 32, [(24,8,linear(g['lr']))], [(0,0),(1,8)], grid(g['lr']), args=inputs)
+    mix = frame(3, 72, [(48,8,'rows')],
+                [(0,0),(1,8),(2,16),(3,24),(4,32),(5,40),(6,56),(7,64)], grid(n), args=inputs)
+    fused = frame(14, 80, [(72,8,'rows')], [(i,8*i) for i in range(9)],
+                  [n//32,('ceil','rows',128),1], args=inputs)
+    down = matrix_frame(g['lr'], d)
+    up = matrix_frame(d, g['lr'])
+    inject = matrix_frame(hc, d, 8)
+    small = ('add',('lt','rows',33),'separate')
+    ordinary('hc_read', inputs, 15, [
+        (norm, list(inputs), [o(0),o(11),o(1),o(2)], ('eq','normalized',0)),
+        (down, ['rows'], [o(2),o(12),o(3)], 1),
+        (silu, list(inputs), [o(3),o(4)], 1),
+        (up, ['rows'], [o(4),o(13),o(5)], small),
+        (mix, list(inputs), [o(i) for i in (0,1,11,5,6,7,8,9)], small),
+        (fused, list(inputs), [o(i) for i in (4,13,0,1,11,6,7,8,9)], ('eq',small,0)),
+        (inject, ['rows'], [o(2),o(14),o(10)], 'injected')])
+
+    # Original GrMulti is eight padded 168-byte rows and its 32-byte tail.
+    args = ('rows', 'previous', 'residual', 'low', 'scales', 'injection',
+            'mixed', 'scratch', 'previous_output', 'previous_injection',
+            'norm', 'down', 'up', 'inject')
+    calls = []
+    for rows in range(1, 9):
+        fields = []
+        for row in range(rows):
+            add = lambda name, stride: ('add', name, row * stride)
+            fields += [(168*row+at, width, v) for at, width, v in [
+                (0,8,add('residual',d*4)), (8,8,add('residual',d*4)), (16,1,'previous'),
+                (24,8,('mul', 'previous', add('previous_output',n*4))),
+                (32,8,('mul', 'previous', add('previous_injection',hc*4))),
+                (40,8,'norm'), (48,8,'down'), (56,8,'up'), (64,8,'inject'),
+                (72,4,'eps'), (80,8,add('low',g['lr']*4)), (88,8,add('scales',hc*4)),
+                (96,8,('mul','injected',add('injection',hc*4))), (104,8,add('mixed',n*4)),
+            ]]
+        partial = rows * hc * 2 * (g['lr'] + hc) * 4
+        fields += [(1344,8,'scratch'),(1352,4,'rows'),(1360,8,'scratch'),
+                   (1368,8,('add','scratch',partial))]
+        for up in (0, 1):
+            index = frame(80 + (min(rows,7)-1)*2 + up, 1376, fields, [],
+                          [n//16,1,1] if up else [g['lr']//16+1,hc,1],
+                          shared=0 if up else rows*n*4, args=(*args,'eps','injected'))
+            calls.append((index, list(args)+['eps','injected'], [], ('eq','rows',rows)))
+    ordinary('native_hc', ('rows','previous','eps','injected'), 12,
+             [(index, ['rows','previous',*[o(i) for i in range(12)],'eps','injected'], [], when)
+              for index, _, _, when in calls])
     out = [0x52534f4d, 0x31305043, len(frames), len(entries), 0, 0, 0]
     out += [v for frame in frames for v in frame]
     out[5] = len(out)

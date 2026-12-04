@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Native decode ABI comparison; no kernel upload or GPU arithmetic.
 extern crate std;
-use super::*;
+use crate::flash::Model;
+use modelos_core::gpu::page_tables::Mapping;
 use crate::flash;
 use core::cell::RefCell;
 use modelos_core::model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS};
@@ -19,48 +20,13 @@ struct Probe<'a, 'image> {
 }
 impl Probe<'_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, operands: &[Resolved]) -> modelos_core::Result<()> {
-        let registry = self.registry;
-        let range = |i: usize| {
-            modelos_core::image::retained_range(self.operands, operands[i].value, operands[i].bytes).unwrap()
-        };
-        let mut sink = |call: Call<'_>| {
-            self.calls.borrow_mut().push((
-                crate::flash::runtime::tests::call_index(self.model, &call),
-                call.parameters.to_vec(),
-                call.grid,
-                call.block,
-                call.shared,
-            ));
-            Ok(())
-        };
-        match op {
-            // Input-copy launches have their separate captured-Program test.
-            "mapped_i32" => Ok(()),
-            "native_embedding" => self
-                .model
-                .native_embedding_calls(&NativeEmbedding {
-                        rows,
-                        tokens: range(0),
-                        embeddings: range(1),
-                    },
-                    self.model.entry(registry, NATIVE_EMBEDDING).unwrap(),
-                    self.operands,
-                    &mut sink,
-                )
-                .map_err(|_| modelos_core::Error::Invalid),
-            "broadcast_streams" => self
-                .model
-                .broadcast_calls(&Broadcast {
-                        rows,
-                        embeddings: range(0),
-                        residual: range(1),
-                    },
-                    self.model.entry(registry, BROADCAST_STREAMS).unwrap(),
-                    &mut sink,
-                )
-                .map_err(|_| modelos_core::Error::Invalid),
-            _ => panic!("unexpected prelude operation {op}"),
-        }
+        if op == "mapped_i32" { return Ok(()); }
+        self.model.ordinary_calls(self.registry, op, 0, rows,
+            &operands.iter().map(|o| o.value).collect::<Vec<_>>(), self.operands, &mut |call| {
+                let c = crate::flash::runtime::tests::observe_call(self.model, call);
+                self.calls.borrow_mut().push((c.role, c.bytes, c.grid, c.block, c.shared));
+                Ok(())
+            }).map_err(|_| modelos_core::Error::Invalid)
     }
 }
 struct Ports<'a>(&'a Model<'a>);
@@ -188,7 +154,7 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
                         assert_eq!(
                             calls[i],
                             (
-                                [NATIVE_EMBEDDING, BROADCAST_STREAMS][i],
+                                [75, 76][i],
                                 expected,
                                 [w[39], w[40] & 65535, w[41] & 65535],
                                 [w[34] & 65535, w[34] >> 16, w[35] & 255],

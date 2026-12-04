@@ -168,8 +168,9 @@ fn mtp_attention_keeps_original_dense_source_operands() {
                 let mut calls = Vec::new();
                 model
                     .native_mtp_attention_calls(registry, &p, &maps, &mut |c| {
-                        assert!(c.cluster.is_none());
-                        assert_eq!(c.shared, 0);
+            let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = c else { panic!("kernel") };
+                        assert!(cluster.is_none());
+                        assert_eq!(shared, 0);
                         calls.push(observe(&model, c));
                         Ok(())
                     })

@@ -4,7 +4,7 @@
 use modelos_core::gpu::program::{Launch, Recipe};
 use super::{
     linear::WeightId,
-    program::Call,
+    program::Command,
     Model, PromptNativeMmvq,
 };
 use modelos_core::{
@@ -139,7 +139,7 @@ impl Model<'_> {
         &self,
         p: &QuantizeInput<'_>,
         role: &crate::flash::program::Entry<'_>,
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let elements = shape(p.inputs, p.rows)?;
         let input = p.input.head(u64::from(elements) * 4);
@@ -151,14 +151,14 @@ impl Model<'_> {
             elements,
         }
         .parameters();
-        sink(Call::new(&args, role, [elements.div_ceil(256), 1, 1]))
+        sink(Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 })
     }
     pub(in crate::flash) fn native_mmvq_calls(
         &self,
         registry: crate::flash::program::Registry<'_>,
         p: &Projection<'_>,
         operands: &[&Mapping],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
         let w = match p.weight {
@@ -202,7 +202,7 @@ impl Model<'_> {
             interleave.as_ref(),
         )?;
         sink(
-            Call::with(&parameters, role, selection.grid, selection.block, 0),
+            Command::Kernel { role: (role, None, &[], &[]), parameters: parameters.bytes(), grid: selection.grid, block: selection.block, shared: 0 },
         )
     }
 }

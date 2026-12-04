@@ -12,7 +12,7 @@ use modelos_core::gpu::program::{Launch, Recipe};
 use crate::flash::{
     linear::WeightId,
     native_mmvf,
-    program::Call,
+    program::Command,
     Model,
 };
 use modelos_core::{
@@ -123,7 +123,7 @@ impl<'image> Model<'image> {
         p: &Buffers<'_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         operands: &[&Mapping],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let w = self.prompt().weights();
         let g = self.prompt().weights().geometry();
@@ -168,7 +168,7 @@ impl<'image> Model<'image> {
             )?;
         }
         let emit_norm =
-            |input: u64, gamma: u64, output: u64, sink: &mut dyn FnMut(Call<'_>) -> Result<()>| {
+            |input: u64, gamma: u64, output: u64, sink: &mut dyn FnMut(Command<'_>) -> Result<()>| {
                 let a = Norm {
                     input,
                     gamma,
@@ -177,7 +177,7 @@ impl<'image> Model<'image> {
                     epsilon: g.eps.to_bits(),
                 }
                 .parameters();
-                sink(Call::with(&a, roles[0], [g.hc, 1, 1], [1024, 1, 1], 0))
+                sink(Command::Kernel { role: (roles[0], None, &[], &[]), parameters: a.bytes(), grid: [g.hc, 1, 1], block: [1024, 1, 1], shared: 0 })
             };
         for row in 0..rows {
             let bank = groups.row(row as u32).bank;
@@ -197,14 +197,14 @@ impl<'image> Model<'image> {
                 scale: g.ple_scale,
             }
             .parameters();
-            sink(Call::with(&a, roles[1], [g.hc, 1, 1], [512, 1, 1], 0))?;
+            sink(Command::Kernel { role: (roles[1], None, &[], &[]), parameters: a.bytes(), grid: [g.hc, 1, 1], block: [512, 1, 1], shared: 0 })?;
             let a = Broadcast {
                 value: p.value.address() + row * n * 4,
                 gate: p.gate.address(),
                 output: p.gated.address(),
             }
             .parameters();
-            sink(Call::with(&a, roles[2], [(d / 256) as u32, 1, 1], [256, 1, 1], 0))?;
+            sink(Command::Kernel { role: (roles[2], None, &[], &[]), parameters: a.bytes(), grid: [(d / 256) as u32, 1, 1], block: [256, 1, 1], shared: 0 })?;
             emit_norm(
                 p.gated.address(),
                 norms[2].address(),
@@ -221,25 +221,20 @@ impl<'image> Model<'image> {
                 result: hidden,
             }
             .parameters();
-            sink(Call::with(&a, roles[3], [(d / 256) as u32, 1, 1], [256, 1, 1], 0).state(&[(bank, row as u32, 0, &[0])]))?;
+            sink(Command::Kernel { role: (roles[3], None, &[(bank, row as u32, 0, &[0])], &[]), parameters: a.bytes(), grid: [(d / 256) as u32, 1, 1], block: [256, 1, 1], shared: 0 })?;
             let a = Advance {
                 history: history.address(),
                 normalized: p.normalized.address(),
             }
             .parameters();
-            sink(Call::with(&a, roles[4], [(d / 256) as u32, 1, 1], [256, 1, 1], 0).state(&[(bank, row as u32, 0, &[0])]))?;
+            sink(Command::Kernel { role: (roles[4], None, &[(bank, row as u32, 0, &[0])], &[]), parameters: a.bytes(), grid: [(d / 256) as u32, 1, 1], block: [256, 1, 1], shared: 0 })?;
             let a = crate::flash::native_qsa::Snapshot {
                 output: p.snapshots.address() + row * history_bytes,
                 input: history.address(),
                 vectors: history_bytes / 16,
             }
             .parameters();
-            sink(Call::with(&a,
-                roles[5],
-                [(history_bytes / 16).div_ceil(256).min(64) as u32, 1, 1],
-                [256, 1, 1],
-                0,
-            ).state(&[(bank, row as u32, 0, &[8])]))?;
+            sink(Command::Kernel { role: (roles[5], None, &[(bank, row as u32, 0, &[8])], &[]), parameters: a.bytes(), grid: [(history_bytes / 16).div_ceil(256).min(64) as u32, 1, 1], block: [256, 1, 1], shared: 0 })?;
         }
         Ok(())
     }

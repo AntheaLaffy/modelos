@@ -12,12 +12,11 @@ use modelos_core::gpu::program::Recipe;
 use alloc::vec::Vec;
 use super::{
     expert::CpuExchange,
-    hc::{Buffers as HcBuffers, Half, Next, ReadWeights, Write},
-    linear::{Input, Matrix, Precision, Projection, WeightId},
+    hc::{Half, Next, Write},
+    linear::{Input, Projection, WeightId},
     mmq::{Dense, ProductBuffers},
     mtp,
-    prelude::{self, Broadcast, NativeEmbedding},
-    program::{copy_range, Call, Registry},
+    program::{copy_range, Command, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     product, Model,
 };
@@ -352,8 +351,13 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
             if !p.device_plan { sequence.wait_external(cpu.tables)?; }
         }
-        let mut sink = |call: Call<'_>| {
-            let Call { entry, parameters, grid, block, shared, cluster, state, patches } = call;
+        if matches!(op, "native_combine" | "combine") {
+            if let Some(cpu) = &exchange { sequence.wait_external(cpu.x)?; }
+        }
+        let mut sink = |call: Command<'_>| {
+            let Command::Kernel { role: (entry, cluster, state, patches), parameters, grid, block, shared } = call else {
+                return Err(gpu::Error::Invalid);
+            };
             sequence.kernel(entry.resources(), entry.template(), parameters, grid, block, shared, cluster, entry.vendor)?;
             for &(bank, first, i, offsets) in state {
                 let schema = self.model.slot_schema(bank.selected());
@@ -369,34 +373,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             Ok(())
         };
         match op {
-            "native_mtp_hc" => {
-                use mtp::tensor as W;
-                let (norm, down, up, inject) = match scalar(0) {
-                    0 => (W::HC_NORM, W::HC_DOWN, W::HC_UP, Some(W::ATTENTION_INJECT)),
-                    1 => (W::FFN_NORM, W::FFN_DOWN, W::FFN_UP, Some(W::FFN_INJECT)),
-                    2 => (W::MIXER_NORM, W::MIXER_DOWN, W::MIXER_UP, None),
-                    _ => return Err(gpu::Error::Invalid),
-                };
-                let tensor = |r| self.model.prompt().weights().draft_tensor(r).map_err(|_| gpu::Error::Invalid);
-                self.model.native_hc_bound_calls(&super::native_hc::ReadBuffers {
-                        rows,
-                        residual: range(2)?,
-                        low: range(3)?,
-                        scales: range(4)?,
-                        injection: if inject.is_some() { Some(range(5)?) } else { None },
-                        mixed: range(6)?,
-                        scratch: range(7)?,
-                        previous: if scalar(1) != 0 { Some((range(8)?, range(9)?)) } else { None },
-                    },
-                    super::native_hc::Tensors {
-                        norm: tensor(norm)?, down: tensor(down)?, up: tensor(up)?,
-                        inject: inject.map(tensor).transpose()?,
-                    },
-                    [role(super::native_hc::down_key(rows)?)?, role(super::native_hc::up_key(rows)?)?],
-                    self.operands,
-                    &mut sink,
-                )
-            }
             "native_mtp_cache" => {
                 use super::native_qsa as qsa;
                 let w = self.model.prompt().weights();
@@ -463,16 +439,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
-            "native_hc_write" => {
-                let g = self.model.prompt().weights().geometry();
-                let residual = range(0)?.address();
-                let args = super::native_hc::Post {
-                    residual, value: range(1)?.address(), injection: range(2)?.address(),
-                    output: residual, width: g.n, streams: g.hc, scale: 0.25f32.to_bits(),
-                }.parameters();
-                sink(Call::new(&args, role(super::native_hc::POST_KEY)?,
-                    [(g.n * g.hc).div_ceil(256), rows, 1]))
-            }
             "native_combine" => {
                 let p = super::native_moe::CombineInput {
                     rows,
@@ -481,12 +447,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     shared: range(2)?,
                     output: range(3)?,
                 };
-                if let Some(cpu) = &exchange {
-                    sequence.wait_external(cpu.x)?;
-                }
-                self.model.native_combine_calls(self.registry, &p, &mut |call| {
-                    sequence.kernel(call.entry.resources(), call.entry.template(), call.parameters, call.grid, call.block, call.shared, call.cluster, call.entry.vendor)
-                })
+                self.model.native_combine_calls(self.registry, &p, &mut sink)
             }
             "native_quantize" => self.model.native_quantize_calls(&super::native_mmvq::QuantizeInput {
                     inputs: scalar(2),
@@ -503,10 +464,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let i = super::native_mmvq::Interleave::new(
                     range(0)?.address(), range(1)?.address(), scalar(2), rows,
                 )?;
-                sink(Call::new(&i.parameters(),
-                    role(super::native_mmvq::INTERLEAVE_KEY)?,
-                    [i.elements.div_ceil(256), 1, 1],
-                ))
+                sink(Command::Kernel { role: (role(super::native_mmvq::INTERLEAVE_KEY)?, None, &[], &[]), parameters: (i.parameters()).bytes(), grid: [i.elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 })
             }
             "native_mmvq" => self.model.native_mmvq_calls(self.registry,
                 &super::native_mmvq::Projection {
@@ -539,75 +497,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
-            "native_head_mix" => {
-                let weights = self.model.prompt().weights();
-                let tensor = |role| weights.global(role).map_err(|_| gpu::Error::Invalid);
-                self.model.native_hc_bound_calls(&super::native_hc::ReadBuffers {
-                        rows,
-                        residual: range(0)?,
-                        low: range(1)?,
-                        scales: range(2)?,
-                        mixed: range(3)?,
-                        scratch: range(4)?,
-                        injection: None,
-                        previous: None,
-                    },
-                    super::native_hc::Tensors {
-                        norm: tensor(1)?,
-                        down: tensor(2)?,
-                        up: tensor(3)?,
-                        inject: None,
-                    },
-                    [
-                        role(super::native_hc::down_key(rows)?)?,
-                        role(super::native_hc::up_key(rows)?)?,
-                    ],
-                    self.operands,
-                    &mut sink,
-                )
-            }
-            "native_hc" => {
-                let previous = match scalar(1) {
-                    0 => None,
-                    1 => Some((range(8)?, range(9)?)),
-                    _ => return Err(gpu::Error::Invalid),
-                };
-                let base = scalar(0) * 4;
-                let weights = self.model.prompt().weights();
-                let tensor = |role| {
-                    weights
-                        .tensor(layer, base + role)
-                        .map_err(|_| gpu::Error::Invalid)
-                };
-                self.model.native_hc_bound_calls(&super::native_hc::ReadBuffers {
-                        rows,
-                        residual: range(2)?,
-                        low: range(3)?,
-                        scales: range(4)?,
-                        injection: Some(range(5)?),
-                        mixed: range(6)?,
-                        scratch: range(7)?,
-                        previous,
-                    },
-                    super::native_hc::Tensors {
-                        norm: tensor(0)?,
-                        down: tensor(1)?,
-                        up: tensor(2)?,
-                        inject: Some(tensor(3)?),
-                    },
-                    [
-                        role(super::native_hc::down_key(rows)?)?,
-                        role(super::native_hc::up_key(rows)?)?,
-                    ],
-                    self.operands,
-                    &mut sink,
-                )
-            }
-            "mtp_identity" => {
-                let rows = scalar(0);
-                let args = Recipe::arguments::<256>([(8, range(1)?.address()), (8, u64::from(rows))]);
-                sink(Call::new(&args, role(mtp::IOTA)?, [rows.div_ceil(256), 1, 1]))
-            }
             "mtp_inputs" => {
                 // Pinned bounds first, then next-token IDs, as E-9 uploads
                 // them. The hidden D2D copy follows the embedding branch.
@@ -622,37 +511,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let bytes = u64::from(rows) * u64::from(g.n) * u64::from(g.hc) * 4;
                 copies.push(copy_range(range(0)?.head(bytes), range(1)?, sequence, Some(copies.len()))?);
                 Ok(())
-            }
-            "mtp_rms" => {
-                let groups = scalar(4);
-                let columns = scalar(2);
-                let rows = rows.checked_mul(scalar(3)).ok_or(gpu::Error::Bounds)?;
-                let g = self.model.prompt().weights().geometry();
-                let input = range(0)?
-                    .head(crate::flash::product(&[u64::from(rows), u64::from(columns), 4])?);
-                let weight = range(1)?
-                    .head(crate::flash::product(&[u64::from(columns), u64::from(groups), 4])?);
-
-                if groups > 1 {
-                    if columns < 1024 {
-                        return Err(gpu::Error::Unsupported);
-                    }
-                    let role = role(mtp::GROUPED_NORM)?;
-                    let a = Recipe::arguments::<256>([
-                        (8, input.address()), (8, weight.address()), (8, input.address()), (4, (columns) as u64),
-                        (4, (groups) as u64), (4, (g.eps.to_bits()) as u64),
-                    ]);
-                    sink(Call::with(&a, role, [rows, 1, 1], [1024, 1, 1], 0))
-                } else {
-                    super::qsa::rms(self.model, self.registry,
-                        &mut sink,
-                        input.address(),
-                        weight.address(),
-                        rows,
-                        columns,
-                        g.eps.to_bits(),
-                    )
-                }
             }
             "native_shared_swiglu" => self.model.native_shared_swiglu_calls(self.registry,
                 &super::native_moe::SwigluInput {
@@ -732,8 +590,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     plan: live.roles.plan.va, capacity: u64::from(live.plan.cap),
                     plan_err: live.roles.plan_err.va,
                 }.parameters();
-                sink(Call::with(&args, role(super::native_moe::RESIDENT_PLAN_KEY)?,
-                    [1, 1, 1], [128, 1, 1], 0))
+                sink(Command::Kernel { role: (role(super::native_moe::RESIDENT_PLAN_KEY)?, None, &[], &[]), parameters: args.bytes(), grid: [1, 1, 1], block: [128, 1, 1], shared: 0 })
             }
             "native_qsa_index_projection" => self.model.native_mmvf_calls(self.registry,
                 &super::native_mmvf::Read {
@@ -911,7 +768,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 }
                 .parameters();
                 if phase == Phase::Gates {
-                    sink(Call::with(&ab, roles[0], [g.hv, 1, 1], [64, 1, 1], 0))?;
+                    sink(Command::Kernel { role: (roles[0], None, &[], &[]), parameters: ab.bytes(), grid: [g.hv, 1, 1], block: [64, 1, 1], shared: 0 })?;
                 }
                 use crate::flash::program::{RowPatch, RowValue::*};
                 if phase == Phase::Convolution {
@@ -933,8 +790,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                             channels, qk_heads: 2 * g.hk, eps: g.eps.to_bits(),
                             first: row - group.first, commit: keep.is_some(),
                         }.parameters();
-                        sink(Call::with(&conv, roles[1], [channels / 128, 1, 1], [128, 1, 1], 0)
-                            .state(&[(group.bank, row, 0, &[0])]).patch(&patches))?;
+                        sink(Command::Kernel { role: (roles[1], None, &[(group.bank, row, 0, &[0])], &patches), parameters: conv.bytes(), grid: [channels / 128, 1, 1], block: [128, 1, 1], shared: 0 })?;
                     }
                 }
                 if phase == Phase::Recurrence {
@@ -962,8 +818,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         key_heads: g.hk, value_heads: g.hv, rows,
                         keep: keep.map_or(0, |r| r.address()), groups: table, ..Step::default()
                     }.parameters();
-                    sink(Call::with(&step, roles[2], [g.hv, rows, 1], [128, 4, 1], 0)
-                        .state(&bindings).patch(&patches[..rows.div_ceil(2) as usize]))?;
+                    sink(Command::Kernel { role: (roles[2], None, &bindings, &patches[..rows.div_ceil(2) as usize]), parameters: step.bytes(), grid: [g.hv, rows, 1], block: [128, 4, 1], shared: 0 })?;
                 }
                 Ok(())
             }
@@ -1012,7 +867,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     (8, u64::from(rows) * u64::from(g.n)), (8, u64::from(rows) * u64::from(g.n)),
                     (8, u64::from(g.n).next_multiple_of(512)), (4, (rows) as u64), (4, (1) as u64), (4, (0) as u64),
                 ]);
-                sink(Call::with(&a, self.model.entry(self.registry, quantizer)?, [rows, g.n.div_ceil(512), 1], [128, 1, 1], 0))?;
+                sink(Command::Kernel { role: (self.model.entry(self.registry, quantizer)?, None, &[], &[]), parameters: a.bytes(), grid: [rows, g.n.div_ceil(512), 1], block: [128, 1, 1], shared: 0 })?;
                 self.model.dense_calls(self.registry,
                     &Dense {
                         kind: 8,
@@ -1024,89 +879,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                     &mut sink,
                 )
-            }
-            "mtp_add" => {
-                let g = self.model.prompt().weights().geometry();
-                let args = Recipe::arguments::<256>([
-                    (8, range(0)?.address()), (8, range(1)?.address()), (8, range(2)?.address()),
-                    (8, u64::from(g.n)), (4, u64::from(g.hc)),
-                ]);
-                sink(Call::new(&args, role(mtp::ADD_STREAMS)?,
-                    [(g.n * g.hc).div_ceil(256), rows, 1]))
-            }
-            "mtp_hc" => {
-                let g = self.model.prompt().weights().geometry();
-                let n = u64::from(g.n);
-                let hc = u64::from(g.hc);
-                let d = n * hc;
-                let lr = u64::from(g.lr);
-                let count = u64::from(rows);
-                let r = range(0)?.head(crate::flash::product(&[count, d, 4])?);
-                let norm = range(1)?.head(d * 4);
-                let down = range(2)?.head(crate::flash::product(&[d, lr, 2])?);
-                let up = range(3)?.head(crate::flash::product(&[lr, d, 2])?);
-                let scales = range(4)?.head(count * hc * 4);
-                let xn = range(5)?.head(crate::flash::product(&[count, d, 2])?);
-                let lo = range(6)?.head(count * lr * 4);
-                let lo16 = range(7)?.head(count * lr * 2);
-                let gated = range(8)?.head(crate::flash::product(&[count, d, 4])?);
-                let mixed = range(9)?.head(count * n * 4);
-                let mixed_h = range(10)?.head(count * n * 2);
-
-                let a = Recipe::arguments::<256>([
-                    (8, r.address()), (8, norm.address()), (4, (g.eps.to_bits()) as u64), (8, scales.address()),
-                    (8, xn.address()), (8, 0), (8, d), (4, (0) as u64),
-                ]);
-                sink(Call::new(&a,
-                    self.model.entry(self.registry, 1)?,
-                    [rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?, 1, 1],
-                ))?;
-                let matrix = |input, weight, output, columns, depth| {
-                    Matrix {
-                        precision: Precision::Bf16,
-                        rows,
-                        columns,
-                        depth,
-                        input,
-                        input_stride: depth,
-                        weight,
-                        output,
-                        output_stride: columns,
-                        accumulate: false,
-                    }
-                    .build()
-                };
-                let (index, call) = matrix(xn.address(), down.address(), lo.address(), g.lr, g.n * g.hc);
-                sink(Call::with(&call, self.model.entry(self.registry, index)?, call.grid, call.block, call.shared))?;
-                let a = Recipe::arguments::<256>([(8, lo.address()), (8, lo16.address()), (8, 0), (8, count * lr)]);
-                sink(Call::new(&a,
-                    self.model.entry(self.registry, 2)?,
-                    [
-                        u32::try_from((count * lr).div_ceil(256)).map_err(|_| gpu::Error::Bounds)?,
-                        1,
-                        1,
-                    ],
-                ))?;
-                let (index, call) = matrix(
-                    lo16.address(),
-                    up.address(),
-                    gated.address(),
-                    g.n * g.hc,
-                    g.lr,
-                );
-                sink(Call::with(&call, self.model.entry(self.registry, index)?, call.grid, call.block, call.shared))?;
-                let a = Recipe::arguments::<256>([
-                    (8, r.address()), (8, scales.address()), (8, norm.address()), (8, gated.address()),
-                    (8, mixed.address()), (8, 0), (8, count), (8, mixed_h.address()), (8, 0),
-                ]);
-                sink(Call::new(&a,
-                    self.model.entry(self.registry, 3)?,
-                    [
-                        u32::try_from((count * n).div_ceil(256)).map_err(|_| gpu::Error::Bounds)?,
-                        1,
-                        1,
-                    ],
-                ))
             }
             "dense_mmq" => self.model.dense_calls(self.registry,
                 &Dense {
@@ -1126,59 +898,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 },
                 &mut sink,
             ),
-            "native_embedding" => {
-                let role = self.model.entry(self.registry, prelude::NATIVE_EMBEDDING)?;
-                self.model.native_embedding_calls(&NativeEmbedding {
-                        rows,
-                        tokens: range(0)?,
-                        embeddings: range(1)?,
-                    },
-                    role,
-                    self.operands,
-                    &mut sink,
-                )
-            }
-            "broadcast_streams" => {
-                let role = self.model.entry(self.registry, prelude::BROADCAST_STREAMS)?;
-                self.model.broadcast_calls(&Broadcast {
-                        rows,
-                        embeddings: range(0)?,
-                        residual: range(1)?,
-                    },
-                    role,
-                    &mut sink,
-                )
-            }
-            "mapped_i32" => {
-                let destination = range(1)?;
-                let source = range(0)?;
-
-                let copy = role(71)?;
-                let args = Recipe::arguments::<256>([
-                    (8, destination.address()), (8, source.address()),
-                    (4, ((destination.bytes() / 4) as u32) as u64),
-                ]);
-                sink(Call::with(&args, copy, [1, 1, 1], [128, 1, 1], 0))
-            }
-            "embedding" => {
-                self.model.native_embedding_calls(&NativeEmbedding {
-                        rows,
-                        tokens: range(2)?,
-                        embeddings: range(0)?,
-                    },
-                    role(prelude::NATIVE_EMBEDDING)?,
-                    self.operands,
-                    &mut sink,
-                )?;
-                self.model.broadcast_calls(&Broadcast {
-                        rows,
-                        embeddings: range(0)?,
-                        residual: range(1)?,
-                    },
-                    role(prelude::BROADCAST_STREAMS)?,
-                    &mut sink,
-                )
-            }
             "native_ple" => {
                 if layer != 1 {
                     return Err(gpu::Error::Invalid);
@@ -1243,43 +962,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     let state = u32::from_le_bytes(role[4..].try_into().unwrap());
                     let offset = [state.wrapping_sub(1) as usize];
                     let bindings = [(bank, 0, 0, &offset[..])];
-                    sink(Call {
-                        entry: self.model.entry(self.registry, index)?, parameters, grid, block, shared,
-                        cluster: None, state: &bindings[..usize::from(state != 0)], patches: &[],
-                    })
+                    sink(Command::Kernel { role: (self.model.entry(self.registry, index)?, None, &bindings[..usize::from(state != 0)], &[]), parameters: parameters, grid: grid, block: block, shared: shared })
                 })
-            }
-            "hc_output" | "hc_read" => {
-                let weights = self.model.prompt().weights();
-                let output = op == "hc_output";
-                let (offset, normalized, tensors) = if output {
-                    let tensor = |role| weights.global(role).map_err(|_| gpu::Error::Invalid);
-                    (0, false, ReadWeights {
-                        norm: tensor(1)?, down: tensor(2)?, up: tensor(3)?, injection: None,
-                    })
-                } else {
-                    let base = scalar(0) * 4;
-                    let tensor = |role| weights.tensor(layer, base + role).map_err(|_| gpu::Error::Invalid);
-                    (2, value(1) != 0, ReadWeights {
-                        norm: tensor(0)?, down: tensor(1)?, up: tensor(2)?, injection: Some(tensor(3)?),
-                    })
-                };
-                self.model.read_calls(self.registry, rows, normalized,
-                    &HcBuffers {
-                        residual: range(offset)?,
-                        scales: range(offset + 1)?,
-                        normalized: range(offset + 2)?,
-                        low_rank: range(offset + 3)?,
-                        low_rank_bf16: range(offset + 4)?,
-                        gated: Some(range(offset + 5)?),
-                        mixed: range(offset + 6)?,
-                        mixed_bf16: range(offset + 7)?,
-                        mixed_f16: range(offset + 8)?,
-                        mixed_low: range(offset + 9)?,
-                        injection: range(offset + 10)?,
-                    },
-                    &tensors, &mut sink,
-                )
             }
             "projection" => {
                 let output = range(5)?;
@@ -1350,7 +1034,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let a = Recipe::arguments::<256>([
                     (8, logits.address()), (8, ids.address()), (8, weights.address()), (8, u64::from(rows)),
                 ]);
-                sink(Call::with(&a, self.model.entry(self.registry, ROUTE_KERNEL)?, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
+                sink(Command::Kernel { role: (self.model.entry(self.registry, ROUTE_KERNEL)?, None, &[], &[]), parameters: a.bytes(), grid: [rows.div_ceil(8), 1, 1], block: [256, 1, 1], shared: 0 })
             }
             "route_readback" if self.plans.get(layer as usize).is_some_and(|p| p.device_plan) => Ok(()),
             "route_readback" | "expert_input_readback" => {
@@ -1402,17 +1086,14 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 model.projection_calls(registry, &proj(30, g.n, g.ff, f16, up), &mut sink)?;
                 let a = Recipe::arguments::<256>([(8, gate.address()), (8, up.address()), (8, hidden.address()), (8, row)]);
                 sink(
-                    Call::new(&a,
-                        model.entry(registry, 20)?,
-                        [
+                    Command::Kernel { role: (model.entry(registry, 20)?, None, &[], &[]), parameters: a.bytes(), grid: [
                             (row * u64::from(g.ff))
                                 .div_ceil(256)
                                 .try_into()
                                 .map_err(|_| gpu::Error::Bounds)?,
                             1,
                             1,
-                        ],
-                    ),
+                        ], block: [256, 1, 1], shared: 0 },
                 )?;
                 model.projection_calls(registry, &proj(31, g.ff, g.n, hidden, out), &mut sink)?;
                 let mut best = 32;
@@ -1430,7 +1111,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         (8, weight.address()), (8, scalar.address() + u64::from(t0) * 4), (8, 1), (4, (g.n) as u64),
                         (4, ((rows - t0).min(8)) as u64),
                     ]);
-                    sink(Call::with(&a, model.entry(registry, 50 + (best - 32) / 32)?, [1, 1, 1], [best, 1, 1], 0))?;
+                    sink(Command::Kernel { role: (model.entry(registry, 50 + (best - 32) / 32)?, None, &[], &[]), parameters: a.bytes(), grid: [1, 1, 1], block: [best, 1, 1], shared: 0 })?;
                 }
                 Ok(())
             }
@@ -1458,11 +1139,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     None
                 };
                 let intermediate = if next.is_none() { Some(range(7)?) } else { None };
-                if let Some(cpu) = &exchange { sequence.wait_external(cpu.x)?; }
-                let mut sink = |call: Call<'_>| sequence.kernel(
-                    call.entry.resources(), call.entry.template(), call.parameters, call.grid,
-                    call.block, call.shared, call.cluster, call.entry.vendor,
-                );
 
                 let g = model.prompt().weights().geometry();
                 let rows = u64::from(rows);
@@ -1483,7 +1159,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         (8, norm.address()), (4, (g.eps.to_bits()) as u64), (8, scales.address()),
                         (8, normalized.address()), (8, 0), (8, u64::from(d)), (4, (0) as u64),
                     ]);
-                    sink(Call::new(&a, model.entry(registry, 22)?, [active_rows, 1, 1]))
+                    sink(Command::Kernel { role: (model.entry(registry, 22)?, None, &[], &[]), parameters: a.bytes(), grid: [active_rows, 1, 1], block: [256, 1, 1], shared: 0 })
                 } else {
                     let out = intermediate.ok_or(gpu::Error::Missing)?.head(product(&[
                         rows,
@@ -1496,17 +1172,14 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         (8, scalar.address()), (8, out.address()), (8, rows), (8, 0),
                     ]);
                     sink(
-                        Call::new(&a,
-                            model.entry(registry, 23)?,
-                            [
+                        Command::Kernel { role: (model.entry(registry, 23)?, None, &[], &[]), parameters: a.bytes(), grid: [
                                 (rows * u64::from(g.n / 4))
                                     .div_ceil(256)
                                     .try_into()
                                     .map_err(|_| gpu::Error::Bounds)?,
                                 1,
                                 1,
-                            ],
-                        ),
+                            ], block: [256, 1, 1], shared: 0 },
                     )?;
                     model.hc_write_calls(registry,
                         &crate::flash::hc::Write {
@@ -1544,7 +1217,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 self.model
                     .hc_write_calls(self.registry, &p, self.operands, &mut sink)
             }
-            _ => Err(gpu::Error::Unsupported),
+            _ => self.model.ordinary_calls(self.registry, op, layer, rows,
+                &o.iter().map(|v| v.value).chain((op == "mapped_i32").then(|| o[1].bytes / 4)).collect::<heapless::Vec<_, 17>>(), self.operands, &mut sink),
         }
     }
 }
@@ -1556,3 +1230,111 @@ pub(super) mod tests;
 #[cfg(test)]
 #[path = "native_mtp_hc_tests.rs"]
 mod mtp_hc_tests;
+
+impl Model<'_> {
+    /// Resolve model-owned operands; the Image supplies ordinary launches and their ABI.
+    pub(in crate::flash) fn ordinary_calls(
+        &self, registry: Registry<'_>, op: &str, layer: u32, rows: u32,
+        o: &[u64], operands: &[&Mapping], sink: &mut dyn FnMut(Command<'_>) -> gpu::Result<()>,
+    ) -> gpu::Result<()> {
+        let weights = self.prompt().weights();
+        let g = weights.geometry();
+        let mut addresses = [0; 16];
+        let (mut kind, mut row_bytes, mut previous, mut injected, mut count, mut elements) = (0, 0, 0, 0, 0, 0);
+        let (mut columns, mut groups, mut factor, mut eps, mut normalized, mut separate) = (0, 1, 1, g.eps.to_bits(), 0, 0);
+        let (stage, n) = match op {
+            "native_embedding" | "embedding" => {
+                let w = weights.global(0).map_err(|_| gpu::Error::Invalid)?;
+                let block = (0..weights.blocks()).map(|i| weights.block(i))
+                    .find_map(|b| b.ok().filter(|b| b.kind == w.kind)).ok_or(gpu::Error::Missing)?;
+                kind = i64::from(w.kind);
+                row_bytes = i64::from(g.n / block.elements) * i64::from(block.bytes);
+                addresses[..4].copy_from_slice(&[retained_range(operands, w.native,
+                    row_bytes as u64 * u64::from(w.ne1))?.address(),
+                    o[if op == "embedding" { 2 } else { 0 }],
+                    o[if op == "embedding" { 0 } else { 1 }],
+                    if op == "embedding" { o[1] } else { 0 }]);
+                (op, 4)
+            }
+            "native_mtp_hc" | "native_hc" | "native_head_mix" => {
+                let head = op == "native_head_mix";
+                let (base, inject_role) = if head { (1, None) } else if op == "native_hc" {
+                    (o[0] as u32 * 4, Some(o[0] as u32 * 4 + 3))
+                } else {
+                    use mtp::tensor as W;
+                    match o[0] {
+                        0 => (W::HC_NORM, Some(W::ATTENTION_INJECT)),
+                        1 => (W::FFN_NORM, Some(W::FFN_INJECT)),
+                        2 => (W::MIXER_NORM, None),
+                        _ => return Err(gpu::Error::Invalid),
+                    }
+                };
+                let tensor = |role| {
+                    let w = if head { weights.global(role) } else if op == "native_hc" {
+                        weights.tensor(layer, role)
+                    } else { weights.draft_tensor(role) }.map_err(|_| gpu::Error::Invalid)?;
+                    retained_range(operands, w.data, u64::from(w.ne0) * u64::from(w.ne1)
+                        * if w.kind == 0 { 4 } else { 2 }).map(|r| r.address())
+                };
+                if head {
+                    addresses[..6].copy_from_slice(&[o[0], o[1], o[2], 0, o[3], o[4]]);
+                } else {
+                    addresses[..6].copy_from_slice(&o[2..8]);
+                    previous = i64::from(o[1] != 0);
+                    if previous != 0 { addresses[6..8].copy_from_slice(&o[8..10]); }
+                    if inject_role.is_none() { addresses[3] = 0; }
+                }
+                addresses[8..11].copy_from_slice(&[tensor(base)?, tensor(base + 1)?, tensor(base + 2)?]);
+                if let Some(role) = inject_role { addresses[11] = tensor(role)?; injected = 1; }
+                ("native_hc", 12)
+            }
+            "mtp_hc" | "hc_read" | "hc_output" => {
+                if op == "mtp_hc" {
+                    separate = 1;
+                    addresses[..15].copy_from_slice(&[o[0],o[4],o[5],o[6],o[7],o[8],o[9],0,o[10],0,0,o[1],o[2],o[3],0]);
+                } else {
+                    let output = op == "hc_output";
+                    let offset = if output { 0 } else { 2 };
+                    addresses[..11].copy_from_slice(&o[offset..offset+11]);
+                    let base = if output { 1 } else { o[0] as u32 * 4 };
+                    for i in 0..if output { 3 } else { 4 } {
+                        addresses[11+i] = if output { weights.global(base+i as u32) }
+                            else { weights.tensor(layer, base+i as u32) }.map_err(|_| gpu::Error::Invalid)?.data;
+                    }
+                    if !output { normalized = i64::from(o[1] != 0); injected = 1; }
+                }
+                ("hc_read", 15)
+            }
+            "mtp_rms" | "rms" => {
+                addresses[..2].copy_from_slice(&o[..2]);
+                columns = o[2] as i64;
+                if op == "mtp_rms" { factor = o[3] as i64; groups = o[4] as i64; }
+                else { eps = o[3] as u32; }
+                ("mtp_rms", 2)
+            }
+            "mtp_identity" => { count = o[0] as i64; addresses[0] = o[1]; (op, 1) }
+            "mapped_i32" => {
+                addresses[..2].copy_from_slice(&o[..2]);
+                elements = o[2] as i64;
+                (op, 2)
+            }
+            "broadcast_streams" | "mtp_add" | "native_hc_write" => {
+                addresses[..o.len()].copy_from_slice(o); (op, o.len())
+            }
+            _ => return Err(gpu::Error::Unsupported),
+        };
+        self.recipe.stage(stage.as_bytes(), 0, |name| Ok(match name {
+            b"rows" => i64::from(rows), b"eps" => i64::from(eps),
+            b"columns" => columns, b"groups" => groups, b"factor" => factor,
+            b"kind" => kind, b"row_bytes" => row_bytes, b"previous" => previous,
+            b"injected" => injected, b"normalized" => normalized, b"separate" => separate, b"count" => count, b"elements" => elements,
+            _ => return Err(gpu::Error::Missing),
+        }), &addresses[..n], &mut |step, _| {
+            let modelos_core::gpu::program::Step::Kernel { role, parameters, grid, block, shared } = step
+                else { return Err(gpu::Error::Invalid) };
+            let index = u32::from_le_bytes(role.get(..4).ok_or(gpu::Error::Invalid)?.try_into().unwrap());
+            sink(Command::Kernel { role: (self.entry(registry, index)?, None, &[], &[]),
+                parameters, grid, block, shared })
+        })
+    }
+}

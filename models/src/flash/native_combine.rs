@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Original routed/shared sum, after the owner's rendezvous.
-use crate::flash::program::Call;
+use crate::flash::program::Command;
 use modelos_core::gpu::program::{Launch, Recipe};
 use super::*;
 pub const COMBINE_KEY: u32 = 279;
@@ -34,7 +34,7 @@ impl super::super::Model<'_> {
         &self,
         registry: crate::flash::program::Registry<'_>,
         p: &CombineInput<'_>,
-        sink: &mut dyn FnMut(super::super::program::Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(super::super::program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
         let combine_role = self.entry(registry, COMBINE_KEY)?;
@@ -46,12 +46,7 @@ impl super::super::Model<'_> {
             vectors: u64::from(g.n / 4),
         }
         .parameters();
-        sink(Call::with(&args,
-            combine_role,
-            [(g.n / 4).div_ceil(128), p.rows, 1],
-            [128, 1, 1],
-            0,
-        ))
+        sink(Command::Kernel { role: (combine_role, None, &[], &[]), parameters: args.bytes(), grid: [(g.n / 4).div_ceil(128), p.rows, 1], block: [128, 1, 1], shared: 0 })
     }
 }
 #[cfg(test)]

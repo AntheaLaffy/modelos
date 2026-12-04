@@ -210,7 +210,8 @@ pub(super) fn exercise(
                         attention: chunk(11), attention_f16: chunk(12), output: chunk(13), scratch: chunk(14),
                     },
                 }, &maps, &mut |call| {
-                    calls.push((crate::flash::runtime::tests::call_index(model, &call), call.parameters.to_vec(), call.grid, call.block, call.shared));
+            let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = call else { panic!("kernel") };
+                    calls.push((crate::flash::runtime::tests::call_index(model, &call), parameters.to_vec(), grid, block, shared));
                     Ok(())
                 }).unwrap();
                 assert_eq!(calls.iter().filter(|call| call.0 == 40).count(), rows.div_ceil(256) as usize);
@@ -228,8 +229,9 @@ pub(super) fn exercise(
         };
         let mut calls = Vec::new();
         let role = |name| model.entry(registry, name).unwrap();
-        let mut sink = |call: crate::flash::program::Call<'_>| {
-            calls.push(call.parameters.to_vec());
+        let mut sink = |call: crate::flash::program::Command<'_>| {
+            let crate::flash::program::Command::Kernel { parameters, .. } = call else { panic!("kernel") };
+                calls.push(parameters.to_vec());
             Ok(())
         };
         use ple::decode_ple_buffer as p;
@@ -275,8 +277,9 @@ pub(super) fn exercise(
         }
         for layer in 0..g.layers {
             calls.clear();
-            let mut sink = |call: crate::flash::program::Call<'_>| {
-                calls.push(call.parameters.to_vec());
+            let mut sink = |call: crate::flash::program::Command<'_>| {
+                let crate::flash::program::Command::Kernel { parameters, .. } = call else { panic!("kernel") };
+                calls.push(parameters.to_vec());
                 Ok(())
             };
             let range = |role| {
@@ -385,7 +388,8 @@ pub(super) fn exercise(
                     .unwrap(),
                     snapshots: window.ple_arena().sub(window.ple_offsets()[ple::decode_ple_buffer::SNAPSHOTS as usize], window.ple().buffer_bytes(ple::decode_ple_buffer::SNAPSHOTS, window.inputs().rows()).unwrap()),
                 }, commit_groups, role(c::COPY_KEY), &mut |call| {
-                    calls.push(call.parameters.to_vec());
+            let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = call else { panic!("kernel") };
+                    calls.push(parameters.to_vec());
                     Ok(())
                 })
             .unwrap();

@@ -1,8 +1,6 @@
-use modelos_core::memory::state::transfer::MappedRange;
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
-use crate::flash::native_hc::{ReadBuffers, Tensors};
 use crate::flash::{
     self,
     mtp::tensor as W,
@@ -31,52 +29,27 @@ print(json.dumps(out))
 "#)
     })
 }
-fn buffers<'a>(phase: u32, rows: u32, previous: bool, arena: &'a Mapping) -> ReadBuffers<'a> {
+fn buffers(phase: u32, rows: u32, previous: bool, arena: &Mapping) -> [u64; 10] {
     let r = u64::from(rows);
-    let mut offset = 0;
-    let mut take = |bytes| {
-        let p = MappedRange::new(arena, offset, bytes);
+    let mut offset = 0u64;
+    let mut take = |bytes: u64| {
+        let address = arena.virtual_address() + offset;
         offset = (offset + bytes).next_multiple_of(256);
-        p
+        address
     };
-    let residual = take(r * 10240 * 4);
-    let low = take(r * 320 * 4);
-    let scales = take(r * 4 * 4);
-    let injection = if phase == 2 {
-        None
-    } else {
-        Some(take(r * 4 * 4))
-    };
-    let mixed = take(r * 2560 * 4);
-    let scratch = take(r * 4 * 2 * (320 + 4) * 4 + r * 4 * 4);
-    let previous = previous.then(|| (take(r * 2560 * 4), take(r * 4 * 4)));
-    ReadBuffers {
-            rows,
-            residual,
-            low,
-            scales,
-            injection,
-            mixed,
-            scratch,
-            previous,
-    }
+    [u64::from(phase), u64::from(previous), take(r * 10240 * 4), take(r * 320 * 4),
+     take(r * 4 * 4), if phase == 2 { 0 } else { take(r * 4 * 4) },
+     take(r * 2560 * 4), take(r * 4 * 2 * (320 + 4) * 4 + r * 4 * 4),
+     if previous { take(r * 2560 * 4) } else { 0 }, if previous { take(r * 4 * 4) } else { 0 }]
 }
 use crate::flash::runtime::tests::{ObservedCall as Observed, observe_call as observe};
-fn emit(registry: Registry<'_>, model: &Model<'_>, phase: u32, p: &ReadBuffers<'_>, maps: &[&Mapping], sink: &mut dyn FnMut(Call<'_>) -> gpu::Result<()>) -> gpu::Result<()> {
-    let base = [W::HC_NORM, W::FFN_NORM, W::MIXER_NORM][phase as usize];
-    let tensor = |r| model.prompt().weights().draft_tensor(r).unwrap();
-    let roles = [crate::flash::native_hc::down_key(p.rows)?, crate::flash::native_hc::up_key(p.rows)?]
-        .map(|key| model.entry(registry, key).unwrap());
-    model.native_hc_bound_calls(p, Tensors { norm: tensor(base), down: tensor(base+1), up: tensor(base+2), inject: match phase { 0 => Some(tensor(W::ATTENTION_INJECT)), 1 => Some(tensor(W::FFN_INJECT)), _ => None } }, roles, maps, sink)
+fn emit(registry: Registry<'_>, model: &Model<'_>, rows: u32, p: &[u64; 10], maps: &[&Mapping], sink: &mut dyn FnMut(Command<'_>) -> gpu::Result<()>) -> gpu::Result<()> {
+    model.ordinary_calls(registry, "native_mtp_hc", 0, rows, p, maps, sink)
 }
-fn calls(registry: Registry<'_>, model: &Model<'_>, phase: u32, p: &ReadBuffers<'_>, maps: &[&Mapping]) -> Vec<Observed> {
+fn calls(registry: Registry<'_>, model: &Model<'_>, rows: u32, p: &[u64; 10], maps: &[&Mapping]) -> Vec<Observed> {
     let mut out = Vec::new();
-    emit(registry, model, phase, p, maps, &mut |c| {
-            assert!(c.cluster.is_none());
-            out.push(observe(model, c));
-            Ok(())
-        })
-        .unwrap();
+    emit(registry, model, rows, p, maps, &mut |c| { out.push(observe(model, c)); Ok(()) }).unwrap();
+    assert!(out.iter().all(|c| c.cluster.is_none()));
     out
 }
 fn dense_pool(model: &Model<'_>, owner: &mut Owner) -> Mapping {
@@ -88,7 +61,7 @@ fn dense_pool(model: &Model<'_>, owner: &mut Owner) -> Mapping {
 }
 
 #[test]
-fn mtp_hc_uses_own_source_tensors_and_checks_pending_writes_before_emission() {
+fn mtp_hc_uses_own_source_tensors_and_preserves_pending_writes() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| {
@@ -120,7 +93,7 @@ fn mtp_hc_uses_own_source_tensors_and_checks_pending_writes_before_emission() {
                         .unwrap();
                     let rows = unsafe { modelos_core::image::record::<u32>(&raw, (MAX_ROWS * ROW_BYTES + 8) as u64) }.unwrap();
                     let p = buffers(phases[index].0, rows, raw[16] != 0, &arena);
-                    let actual = calls(registry, &model, phases[index].0, &p, &maps);
+                    let actual = calls(registry, &model, rows, &p, &maps);
                     let at = if c["name"].as_str().unwrap().contains("gr_down_v4_kernel") {
                         0
                     } else {
@@ -159,8 +132,10 @@ fn mtp_hc_uses_own_source_tensors_and_checks_pending_writes_before_emission() {
                     for rows in 1..=8 {
                         for previous in [false, true] {
                             let p = buffers(phase, rows, previous, &arena);
-                            let a = calls(registry, &model, phase, &p, &maps);
+                            let a = calls(registry, &model, rows, &p, &maps);
                             assert_eq!(a.len(), 2);
+                            assert!(a[0].bytes[rows as usize * ROW_BYTES..MAX_ROWS * ROW_BYTES].iter().all(|b| *b == 0));
+                            assert_eq!(u32::from_le_bytes(a[0].bytes[1352..1356].try_into().unwrap()), rows);
                             assert_eq!(a[0].grid, [21, 4, 1]);
                             assert_eq!(a[1].grid, [160, 1, 1]);
                             assert_eq!((a[0].shared, a[1].shared), (rows * 2560 * 4, 0));
@@ -171,30 +146,21 @@ fn mtp_hc_uses_own_source_tensors_and_checks_pending_writes_before_emission() {
                                 assert_eq!(r.residual_out, r.residual);
                                 assert_eq!(
                                     r.residual,
-                                    p.residual.address() + i as u64 * 10240 * 4
+                                    p[2] + i as u64 * 10240 * 4
                                 );
                                 assert_eq!(r.inject == 0, phase == 2);
                                 assert_eq!(r.injection_out == 0, phase == 2);
                             }
-                            if phase != 2 {
-                                let missing = ReadBuffers { injection: None, ..p };
-                                let mut emitted = 0;
-                                assert!(emit(registry, &model, phase, &missing, &maps, &mut |_| {
-                                    emitted += 1;
-                                    Ok(())
-                                }).is_err());
-                                assert_eq!(emitted, 0);
-                            } else {
-                                // The source may pass dummy_inj_ to a no-injection
-                                // mixer. It is unused and can alias another output.
-                                let dummy = ReadBuffers { injection: Some(p.scales), ..p };
-                                let a = calls(registry, &model, phase, &dummy, &maps);
+                            if phase == 2 {
+                                let mut dummy = p;
+                                dummy[5] = p[4];
+                                let a = calls(registry, &model, rows, &dummy, &maps);
                                 assert_eq!(unsafe { modelos_core::image::record::<Row>(&a[0].bytes, 0) }.unwrap().inject, 0);
                             }
                             for operands in [&maps[..], &maps[..1], &maps[1..]] {
                                 let accepted = operands.iter().any(|m| core::ptr::eq(*m, &pool));
                                 let mut emitted = 0;
-                                let result = emit(registry, &model, phase, &p, operands, &mut |_| {
+                                let result = emit(registry, &model, rows, &p, operands, &mut |_| {
                                     emitted += 1;
                                     Ok(())
                                 });

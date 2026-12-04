@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original native MoE routing ABI. The graph supplies dataflow; Join and the
 //! common engine retain Expert transfers, CPU work and publication ownership.
-use crate::flash::program::Call;
+use crate::flash::program::Command;
 use modelos_core::gpu::program::{Launch, Recipe};
 use modelos_core::{
     gpu::{Error, Result},
@@ -73,7 +73,7 @@ impl super::Model<'_> {
         &self,
         registry: crate::flash::program::Registry<'_>,
         p: &RouterInput<'_>,
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let key = router_key(p.rows)?;
         let role = self.entry(registry, key)?;
@@ -85,7 +85,7 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            Call::with(&args, role, [p.rows.div_ceil(8), 1, 1], [32, 8, 1], 0),
+            Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [p.rows.div_ceil(8), 1, 1], block: [32, 8, 1], shared: 0 },
         )
     }
 }
@@ -136,7 +136,7 @@ impl super::Model<'_> {
         &self,
         registry: crate::flash::program::Registry<'_>,
         p: &SwigluInput<'_>,
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
         let elements = p.rows * g.ff;
@@ -150,14 +150,14 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            Call::with(&args, role, [elements.div_ceil(256), 1, 1], [256, 1, 1], 0),
+            Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 },
         )
     }
     pub(in crate::flash) fn native_shared_scale_calls(
         &self,
         registry: crate::flash::program::Registry<'_>,
         p: &ScaleInput<'_>,
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
 
@@ -169,7 +169,7 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            Call::with(&args, role, [(g.n / 4).div_ceil(128), p.rows, 1], [128, 1, 1], 0),
+            Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [(g.n / 4).div_ceil(128), p.rows, 1], block: [128, 1, 1], shared: 0 },
         )
     }
 }
@@ -284,7 +284,7 @@ impl super::Model<'_> {
         &self,
         registry: crate::flash::program::Registry<'_>,
         p: &super::native_mmvq::QuantizeInput<'_>,
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let bytes = super::native_mmvq::q8_bytes(p.inputs, p.rows)?;
         let elements = u64::from(p.inputs) * u64::from(p.rows);
@@ -298,16 +298,11 @@ impl super::Model<'_> {
             elements,
         }
         .parameters();
-        sink(Call::with(&args,
-            role,
-            [
+        sink(Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [
                 u32::try_from(elements.div_ceil(256)).map_err(|_| Error::Bounds)?,
                 1,
                 1,
-            ],
-            [256, 1, 1],
-            0,
-        ))
+            ], block: [256, 1, 1], shared: 0 })
     }
 }
 #[cfg(test)]

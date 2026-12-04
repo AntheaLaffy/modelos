@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original native QSA kernel argument data. Mapping ownership, state
 //! versions and launch geometry are supplied by the retained graph operands.
-use crate::flash::program::Call;
+use crate::flash::program::Command;
 use modelos_core::gpu::program::{Launch, Recipe};
 use modelos_core::gpu::{Error, Result};
 
@@ -342,7 +342,7 @@ impl super::Model<'_> {
         groups: super::vocabulary::BankGroups<'_, '_>,
         roles: [&crate::flash::program::Entry<'_>; 5],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
         let ordinal = p.layer / g.attention_interval;
@@ -367,13 +367,12 @@ impl super::Model<'_> {
             max_blocks: blocks, output: p.scores.address(), early_exit: true, slots,
             ..Scores::default()
         }.parameters();
-        sink(Call::with(&score, roles[3], [256, 1, 1], [256, 1, 1], 0).state(&bindings))?;
+        sink(Command::Kernel { role: (roles[3], None, &bindings, &[]), parameters: score.bytes(), grid: [256, 1, 1], block: [256, 1, 1], shared: 0 })?;
         let top = TopK { scores: p.scores.address(), steps: p.steps.address(), max_blocks: blocks,
             capacity, output: p.ids.address() }.parameters();
-        let mut call = Call::with(&top, roles[4], [8, p.rows, 1], [1024, 1, 1], 0);
-        call.shared = u32::try_from(blocks.div_ceil(8) * 4).map_err(|_| Error::Bounds)?;
-        call.cluster = Some(modelos_core::gpu::launch::Cluster { dimensions: [8, 1, 1] });
-        sink(call)?;
+        sink(Command::Kernel { role: (roles[4], Some(modelos_core::gpu::launch::Cluster { dimensions: [8, 1, 1] }), &[], &[]),
+            parameters: top.bytes(), grid: [8, p.rows, 1], block: [1024, 1, 1],
+            shared: u32::try_from(blocks.div_ceil(8) * 4).map_err(|_| Error::Bounds)? })?;
         Ok(())
     }
     pub(in crate::flash) fn native_qsa_index_prefix(
@@ -382,7 +381,7 @@ impl super::Model<'_> {
         groups: &[super::vocabulary::BankGroup<'_>],
         roles: [&crate::flash::program::Entry<'_>; 3],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
         let g = self.prompt().weights().geometry();
@@ -444,13 +443,7 @@ impl super::Model<'_> {
             }
             .parameters();
             sink(
-                Call::with(&copy,
-                    roles[0],
-                    [(tail_bytes / 16).div_ceil(256).min(64) as u32, 1, 1],
-                    [256, 1, 1],
-                    0,
-                )
-                .state(&[(group.bank, group.first, 0, &[8])]),
+                Command::Kernel { role: (roles[0], None, &[(group.bank, group.first, 0, &[8])], &[]), parameters: copy.bytes(), grid: [(tail_bytes / 16).div_ceil(256).min(64) as u32, 1, 1], block: [256, 1, 1], shared: 0 },
             )?;
             let append = IndexAppend {
                 input: group.slice(p.key, width * 4).address(),
@@ -471,8 +464,7 @@ impl super::Model<'_> {
             }
             .parameters();
             sink(
-                Call::with(&append, roles[1], [1, 1, 1], [256, 1, 1], 0)
-                    .state(&[(group.bank, group.first, 0, &[48, 56, 64, 72])]),
+                Command::Kernel { role: (roles[1], None, &[(group.bank, group.first, 0, &[48, 56, 64, 72])], &[]), parameters: append.bytes(), grid: [1, 1, 1], block: [256, 1, 1], shared: 0 },
             )?;
         }
         let norm = NormRope {
@@ -490,7 +482,7 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            Call::with(&norm, roles[2], [p.rows * g.idx_heads, 1, 1], [256, 1, 1], 0),
+            Command::Kernel { role: (roles[2], None, &[], &[]), parameters: norm.bytes(), grid: [p.rows * g.idx_heads, 1, 1], block: [256, 1, 1], shared: 0 },
         )?;
         Ok(())
     }
@@ -551,7 +543,7 @@ impl super::Model<'_> {
         ranges: [modelos_core::memory::state::transfer::MappedRange<'_>; 7],
         roles: [&crate::flash::program::Entry<'_>; 3],
         rotate: Option<&crate::flash::program::Entry<'_>>,
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let [query, query_gate, steps, ids, scratch_range, attention, output] = ranges;
         let g = self.prompt().weights().geometry();
@@ -609,7 +601,7 @@ impl super::Model<'_> {
             }
             .parameters();
             sink(
-                Call::with(&part, roles[0], [chunks, g.kv_heads, group.rows], [256, 1, 1], 0).state(&[(group.bank, group.first, 0, &[24, 32, 40, 48]), (group.bank, group.first, 1, &[72])]),
+                Command::Kernel { role: (roles[0], None, &[(group.bank, group.first, 0, &[24, 32, 40, 48]), (group.bank, group.first, 1, &[72])], &[]), parameters: part.bytes(), grid: [chunks, g.kv_heads, group.rows], block: [256, 1, 1], shared: 0 },
             )?;
             let merge = Merge {
                 accumulators,
@@ -622,7 +614,7 @@ impl super::Model<'_> {
             }
             .parameters();
             sink(
-                Call::with(&merge, roles[1], [g.heads, group.rows, 1], [256, 1, 1], 0),
+                Command::Kernel { role: (roles[1], None, &[], &[]), parameters: merge.bytes(), grid: [g.heads, group.rows, 1], block: [256, 1, 1], shared: 0 },
             )?;
             let vectors = group.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
             if let Some(role) = rotate {
@@ -630,7 +622,7 @@ impl super::Model<'_> {
                     input: attention.address(), output: attention.address(),
                     rows: u64::from(vectors), scale: 0x3d800000,
                 }.parameters();
-                sink(Call::with(&fwht, role, [vectors.div_ceil(4), 1, 1], [32, 4, 1], 0))?;
+                sink(Command::Kernel { role: (role, None, &[], &[]), parameters: fwht.bytes(), grid: [vectors.div_ceil(4), 1, 1], block: [32, 4, 1], shared: 0 })?;
             }
             let gate = Gate {
                 attention: attention.address(),
@@ -640,7 +632,7 @@ impl super::Model<'_> {
                 dimension: g.head_dim,
             }
             .parameters();
-            sink(Call::with(&gate, roles[2], [vectors, 1, 1], [256, 1, 1], 0))?;
+            sink(Command::Kernel { role: (roles[2], None, &[], &[]), parameters: gate.bytes(), grid: [vectors, 1, 1], block: [256, 1, 1], shared: 0 })?;
         }
         Ok(())
     }
@@ -653,7 +645,7 @@ impl super::Model<'_> {
         roles: [&crate::flash::program::Entry<'_>; 2],
         rotate: Option<&crate::flash::program::Entry<'_>>,
         operands: &[&modelos_core::gpu::page_tables::Mapping],
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let (gamma, scaling, table) = self.native_qsa_norm(gamma, operands)?;
         let g = self.prompt().weights().geometry();
@@ -674,7 +666,7 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            Call::with(&norm, roles[0], [p.rows * g.kv_heads, 1, 1], [256, 1, 1], 0),
+            Command::Kernel { role: (roles[0], None, &[], &[]), parameters: norm.bytes(), grid: [p.rows * g.kv_heads, 1, 1], block: [256, 1, 1], shared: 0 },
         )?;
         if let Some(role) = rotate {
             for r in [p.key, p.value] {
@@ -685,12 +677,7 @@ impl super::Model<'_> {
                     scale: 0x3d800000,
                 }
                 .parameters();
-                sink(Call::with(&fwht,
-                    role,
-                    [(p.rows * g.kv_heads).div_ceil(4), 1, 1],
-                    [32, 4, 1],
-                    0,
-                ))?;
+                sink(Command::Kernel { role: (role, None, &[], &[]), parameters: fwht.bytes(), grid: [(p.rows * g.kv_heads).div_ceil(4), 1, 1], block: [32, 4, 1], shared: 0 })?;
             }
         }
         for group in groups {
@@ -733,13 +720,7 @@ impl super::Model<'_> {
             }
             .parameters();
             sink(
-                Call::with(&append,
-                        roles[1],
-                        [g.kv_heads, g.head_dim / 64, 2 * group.rows],
-                        [64, 1, 1],
-                        0,
-                    )
-                    .state(&[(group.bank, group.first, 0, &[0, 8, 16, 24]), (group.bank, group.first, 1, &[32])]),
+                Command::Kernel { role: (roles[1], None, &[(group.bank, group.first, 0, &[0, 8, 16, 24]), (group.bank, group.first, 1, &[32])], &[]), parameters: append.bytes(), grid: [g.kv_heads, g.head_dim / 64, 2 * group.rows], block: [64, 1, 1], shared: 0 },
             )?;
         }
         Ok(())
@@ -749,7 +730,7 @@ impl super::Model<'_> {
         p: &QueryInput<'_>,
         roles: [&crate::flash::program::Entry<'_>; 2],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let (gamma, scaling, table) = self.native_qsa_norm(
             self.prompt().weights().tensor(p.layer, 21).map_err(|_| Error::Invalid)?.data, operands)?;
@@ -774,7 +755,7 @@ impl super::Model<'_> {
             table,
         }
         .parameters();
-        sink(Call::with(&norm, roles[0], [vectors, 1, 1], [256, 1, 1], 0))?;
+        sink(Command::Kernel { role: (roles[0], None, &[], &[]), parameters: norm.bytes(), grid: [vectors, 1, 1], block: [256, 1, 1], shared: 0 })?;
         let fwht = Fwht {
             input: query.address(),
             output: query.address(),
@@ -783,7 +764,7 @@ impl super::Model<'_> {
         }
         .parameters();
         sink(
-            Call::with(&fwht, roles[1], [vectors.div_ceil(4), 1, 1], [32, 4, 1], 0),
+            Command::Kernel { role: (roles[1], None, &[], &[]), parameters: fwht.bytes(), grid: [vectors.div_ceil(4), 1, 1], block: [32, 4, 1], shared: 0 },
         )
     }
 }

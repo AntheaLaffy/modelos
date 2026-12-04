@@ -1,15 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Original FusedGrArgs/GrMulti CUDA ABI. These are argument data, not an
-//! admitted launch: the graph recorder still requires retained operand and
-//! entry bindings. No GPU arithmetic or variant selector lives here.
-use modelos_core::gpu::program::{Launch, Recipe};
-use super::{
-    program::Call,
-    weights::Weight,
-    Model,
-};
-use modelos_core::gpu::{Error, Result};
-use modelos_core::{gpu::page_tables::Mapping, memory::state::transfer::MappedRange};
+//! Captured FusedGrArgs/GrMulti and post ABI layouts for host comparisons.
 
 pub const MAX_ROWS: usize = 8;
 pub const ROW_BYTES: usize = 168;
@@ -43,142 +33,6 @@ pub struct Row {
     pub down_scale: u64,
     pub up_scale: u64,
 }
-/// v3/v4 down/up receive GrMulti by value, then partials and sums of squares.
-pub fn parameters(
-    rows: &[Row],
-    normalized: u64,
-    partials: u64,
-    squares: u64,
-) -> Result<Launch<PARAMETERS>> {
-    if rows.is_empty() || rows.len() > MAX_ROWS { return Err(Error::Invalid); }
-    Ok(Recipe::arguments((0..MAX_ROWS).flat_map(|i| {
-        let r = rows.get(i).copied().unwrap_or_default();
-        [
-            (8, r.residual), (8, r.residual_out), (1, (u8::from(r.apply)) as u64),
-            (8, r.previous_output), (8, r.previous_injection), (8, r.norm),
-            (8, r.down), (8, r.up), (8, r.inject),
-            (4, (r.eps) as u64), (8, r.low), (8, r.scales),
-            (8, r.injection_out), (8, r.mixed), (8, r.q8_down),
-            (8, r.q8_up), (8, r.q8_inject), (8, r.q8_mixed),
-            (8, r.q8_count), (8, r.down_scale), (8, r.up_scale),
-        ]
-    }).chain([(8, normalized), (4, rows.len() as u64), (8, partials), (8, squares)])))
-}
-
-/// Original HC operands, independent of the main layer/drafter tensor
-/// namespace. A pending output/injection pair folds its residual write into
-/// this read. With no pair, the residual remains read-only.
-#[derive(Clone, Copy)]
-pub struct ReadBuffers<'a> {
-    pub rows: u32,
-    pub residual: MappedRange<'a>,
-    pub low: MappedRange<'a>,
-    pub scales: MappedRange<'a>,
-    /// Required when the tensor set has an injection projection. Otherwise
-    /// the original kernel permits an unused output pointer.
-    pub injection: Option<MappedRange<'a>>,
-    pub mixed: MappedRange<'a>,
-    pub scratch: MappedRange<'a>,
-    pub previous: Option<(MappedRange<'a>, MappedRange<'a>)>,
-}
-pub(in crate::flash) struct Tensors {
-    pub norm: Weight,
-    pub down: Weight,
-    pub up: Weight,
-    pub inject: Option<Weight>,
-}
-/// Ordinary v4 entry, bitwise the same arithmetic as the source's PDL
-/// instantiation; its dispatch needs no programmatic stream attribute.
-pub fn down_key(rows: u32) -> Result<u32> {
-    Ok(match rows { 1..=6 => 80 + (rows - 1) * 2, 7 | 8 => 92, _ => return Err(Error::Invalid) })
-}
-pub fn up_key(rows: u32) -> Result<u32> { Ok(down_key(rows)? + 1) }
-
-impl Model<'_> {
-    pub(in crate::flash) fn native_hc_bound_calls(
-        &self,
-        p: &ReadBuffers<'_>,
-        tensors: Tensors,
-        roles: [&crate::flash::program::Entry<'_>; 2],
-        operands: &[&Mapping],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let g = self.prompt().weights().geometry();
-        let tensor = |w: Weight, ne0: u32, ne1: u32, kind: u32| {
-            modelos_core::image::retained_range(
-                operands,
-                w.data,
-                u64::from(ne0) * u64::from(ne1) * if kind == 0 { 4 } else { 2 },
-            )
-        };
-        let wide = g.n * g.hc;
-        let rows = u64::from(p.rows);
-        let norm = tensor(tensors.norm, wide, 1, 0)?;
-        let down = tensor(tensors.down, wide, g.lr, 30)?;
-        let up = tensor(tensors.up, g.lr, wide, 30)?;
-        let residual = p.residual.head(rows * u64::from(wide) * 4);
-        let low = p.low.head(rows * u64::from(g.lr) * 4);
-        let scales = p.scales.head(rows * u64::from(g.hc) * 4);
-        let (inject, injection) = match (tensors.inject, p.injection) {
-            (Some(w), Some(out)) => (
-                Some(tensor(w, wide, g.hc, 30)?),
-                Some(out.head(rows * u64::from(g.hc) * 4)),
-            ),
-            (None, Some(unused)) => (None, Some(unused)),
-            (None, None) => (None, None),
-            _ => return Err(Error::Invalid),
-        };
-        let mixed = p.mixed.head(rows * u64::from(g.n) * 4);
-        let partial_bytes = rows * u64::from(g.hc) * 2 * u64::from(g.lr + g.hc) * 4;
-        let scratch = p.scratch.head(partial_bytes + rows * u64::from(g.hc) * 4);
-        let mut args = [Row::default(); MAX_ROWS];
-        for (i, a) in args[..p.rows as usize].iter_mut().enumerate() {
-            let row = i as u64;
-            *a = Row {
-                residual: residual.address() + row * u64::from(wide) * 4,
-                residual_out: residual.address() + row * u64::from(wide) * 4,
-                apply: p.previous.is_some(),
-                previous_output: p
-                    .previous
-                    .map_or(0, |(r, _)| r.address() + row * u64::from(g.n) * 4),
-                previous_injection: p
-                    .previous
-                    .map_or(0, |(_, r)| r.address() + row * u64::from(g.hc) * 4),
-                norm: norm.address(),
-                down: down.address(),
-                up: up.address(),
-                inject: inject.map_or(0, |r| r.address()),
-                eps: g.eps.to_bits(),
-                low: low.address() + row * u64::from(g.lr) * 4,
-                scales: scales.address() + row * u64::from(g.hc) * 4,
-                injection_out: injection.map_or(0, |r| r.address() + row * u64::from(g.hc) * 4),
-                mixed: mixed.address() + row * u64::from(g.n) * 4,
-                ..Row::default()
-            };
-        }
-        let args = parameters(
-            &args[..p.rows as usize],
-            scratch.address(),
-            scratch.address(),
-            scratch.address() + partial_bytes,
-        )?;
-        for (role, grid, shared) in [
-            (roles[0], [g.lr / 16 + 1, g.hc, 1], p.rows * g.n * 4),
-            (roles[1], [g.n / 16, 1, 1], 0),
-        ] {
-            sink(Call {
-                entry: role,
-                parameters: args.bytes(),
-                grid,
-                block: [256, 1, 1],
-                shared,
-                cluster: None, state: &[], patches: &[],
-            })?;
-        }
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 #[path = "native_hc_tests.rs"]
 mod tests;
@@ -194,14 +48,6 @@ pub struct Post {
     pub width: u32,
     pub streams: u32,
     pub scale: u32,
-}
-impl Post {
-    pub fn parameters(&self) -> Launch<48> {
-        Recipe::arguments::<48>([
-            (8, self.residual), (8, self.value), (8, self.injection), (8, self.output),
-            (4, (self.width) as u64), (4, (self.streams) as u64), (4, (self.scale) as u64),
-        ])
-    }
 }
 #[cfg(test)]
 #[path = "native_hc_write_tests.rs"]

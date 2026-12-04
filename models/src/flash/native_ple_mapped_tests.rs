@@ -133,8 +133,9 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
                     let mut calls = Vec::new();
                     model
                         .native_ple_banked_calls(registry, &p, crate::flash::vocabulary::BankGroups::new(&[crate::flash::vocabulary::BankGroup { bank: &bank, first: 0, rows }], rows), &maps, &mut |c| {
-                            assert!(c.cluster.is_none());
-                            assert_eq!(c.shared, 0);
+            let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = c else { panic!("kernel") };
+                            assert!(cluster.is_none());
+                            assert_eq!(shared, 0);
                             calls.push(observe(&model, c));
                             Ok(())
                         })

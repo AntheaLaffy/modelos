@@ -4,7 +4,7 @@
 use modelos_core::gpu::program::Recipe;
 use super::{
     product,
-    program::Call,
+    program::Command,
     Model, PromptMmq,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -115,7 +115,7 @@ impl<'image> Model<'image> {
         &self,
         registry: crate::flash::program::Registry<'_>,
         p: &Dense<'_>,
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
         let block = (0..weights.blocks())
@@ -168,24 +168,14 @@ impl<'image> Model<'image> {
         let a = Recipe::arguments::<256>([weights.address(), xq.address(), ids.address(), bounds.address(),
             out.address(), fixup.map_or(0, |f| f.address()), 0].map(|v| (8, v)).into_iter()
             .chain(words.map(|v| (4, u64::from(v)))));
-        sink(Call::with(&a,
-            self.entry(registry, best.kernel)?,
-            plan.grid,
-            [32, best.threads / 32, 1],
-            best.shared,
-        ))?;
+        sink(Command::Kernel { role: (self.entry(registry, best.kernel)?, None, &[], &[]), parameters: a.bytes(), grid: plan.grid, block: [32, best.threads / 32, 1], shared: best.shared })?;
         if let Some(fixup) = fixup {
             let words = fast_divisor(p.depth / block.elements)?.into_iter().chain([p.columns, p.rows, p.columns])
                 .chain(fast_divisor(1)?).chain([0]).chain(fast_divisor(1)?)
                 .chain([0]).chain(fast_divisor(p.rows.div_ceil(best.j))?);
             let a = Recipe::arguments::<256>([ids.address(), bounds.address(), out.address(), fixup.address()]
                 .map(|v| (8, v)).into_iter().chain(words.map(|v| (4, u64::from(v)))));
-            sink(Call::with(&a,
-                self.entry(registry, best.fixup)?,
-                [plan.grid[0], best.i / 32, 1],
-                [32, best.threads / 64, 1],
-                0,
-            ))?;
+            sink(Command::Kernel { role: (self.entry(registry, best.fixup)?, None, &[], &[]), parameters: a.bytes(), grid: [plan.grid[0], best.i / 32, 1], block: [32, best.threads / 64, 1], shared: 0 })?;
         }
         Ok(())
     }

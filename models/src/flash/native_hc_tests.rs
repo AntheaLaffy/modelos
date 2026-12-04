@@ -97,116 +97,64 @@ fn fused_rows_and_multi_tail_match_the_original_cubin_and_captured_windows() {
             assert!(raw[i * ROW_BYTES + 16] <= 1);
             rows.push(unsafe { modelos_core::image::record::<Row>(raw, (i * ROW_BYTES) as u64) }.unwrap());
         }
-        let normalized = unsafe { modelos_core::image::record::<u64>(raw, (MAX_ROWS * ROW_BYTES) as u64) }.unwrap();
         assert_eq!(
             unsafe { modelos_core::image::record::<u32>(raw, (MAX_ROWS * ROW_BYTES + 8) as u64) }.unwrap(),
             t.rows()
         );
         let part = unsafe { modelos_core::image::record::<u64>(raw, MULTI_BYTES as u64) }.unwrap();
-        let squares = unsafe { modelos_core::image::record::<u64>(raw, (MULTI_BYTES + 8) as u64) }.unwrap();
-        let args = parameters(&rows, normalized, part, squares).unwrap();
-        assert_eq!(args.bytes().len(), PARAMETERS);
-        for i in 0..rows.len() {
-            let base = i * ROW_BYTES;
-            // C++ struct padding is unnamed, including bool's seven bytes.
-            for (offset, size) in [(0, 16), (16, 1), (24, 48), (72, 4), (80, 88)] {
-                assert_eq!(
-                    &args.bytes()[base + offset..base + offset + size],
-                    &raw[base + offset..base + offset + size]
-                );
+        let r = rows[0];
+        model.recipe.stage(b"native_hc", 0, |name| Ok(match name {
+            b"rows" => i64::from(t.rows()), b"previous" => i64::from(r.apply),
+            b"eps" => i64::from(r.eps), b"injected" => i64::from(r.inject != 0),
+            _ => unreachable!(),
+        }), &[r.residual, r.low, r.scales, r.injection_out, r.mixed, part,
+             r.previous_output, r.previous_injection, r.norm, r.down, r.up, r.inject],
+        &mut |step, _| {
+            let modelos_core::gpu::program::Step::Kernel { parameters, .. } = step else { panic!("kernel") };
+            for i in 0..rows.len() {
+                for (offset, bytes) in [(0,16),(16,1),(40,32),(72,4),(80,88)] {
+                    let at = i * ROW_BYTES + offset;
+                    assert_eq!(&parameters[at..at+bytes], &raw[at..at+bytes]);
+                }
             }
-        }
-        assert_eq!(
-            &args.bytes()[MAX_ROWS * ROW_BYTES..MAX_ROWS * ROW_BYTES + 12],
-            &raw[MAX_ROWS * ROW_BYTES..MAX_ROWS * ROW_BYTES + 12]
-        );
-        assert_eq!(&args.bytes()[MULTI_BYTES..], &raw[MULTI_BYTES..]);
+            if r.apply {
+                for i in 0..rows.len() {
+                    let at = i * ROW_BYTES + 24;
+                    assert_eq!(&parameters[at..at+16], &raw[at..at+16]);
+                }
+            }
+            let tail = MAX_ROWS * ROW_BYTES;
+            assert_eq!(&parameters[tail..tail+12], &raw[tail..tail+12]);
+            assert_eq!(&parameters[MULTI_BYTES..], &raw[MULTI_BYTES..]);
+            Ok(())
+        }).unwrap();
         found += 1;
     }
     assert_eq!(found, 5, "all retained window widths1/2/4/5/6");
-    assert!(parameters(&[], 0, 0, 0).is_err());
-}
-
-fn word_at(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
-}
-fn wide_at(bytes: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap())
-}
-
-#[test]
-fn parameters_pad_unused_rows_and_put_the_row_count_before_the_tail_pointers() {
-    let row = Row {
-        residual: 0x11,
-        residual_out: 0x22,
-        apply: true,
-        eps: 7,
-        up_scale: 0x99,
-        ..Row::default()
-    };
-    let parameters = parameters(&[row, Row::default()], 0xaa, 0xbb, 0xcc).unwrap();
-    let bytes = parameters.bytes();
-    assert_eq!(bytes.len(), PARAMETERS);
-    assert_eq!(wide_at(bytes, 0), 0x11);
-    assert_eq!(wide_at(bytes, 8), 0x22);
-    assert_eq!(bytes[16], 1);
-    assert_eq!(bytes[ROW_BYTES], 0, "the second row stays zeroed");
-    assert!(bytes[ROW_BYTES..MAX_ROWS * ROW_BYTES].iter().all(|b| *b == 0));
-    assert_eq!(wide_at(bytes, ROW_BYTES - 8), 0x99);
-    let tail = MAX_ROWS * ROW_BYTES;
-    assert_eq!(wide_at(bytes, tail), 0xaa);
-    assert_eq!(word_at(bytes, tail + 8), 2);
-    assert_eq!(wide_at(bytes, MULTI_BYTES), 0xbb);
-    assert_eq!(wide_at(bytes, MULTI_BYTES + 8), 0xcc);
-}
-
-#[test]
-fn parameters_accept_one_to_eight_rows_only() {
-    assert!(matches!(
-        parameters(&[], 0, 0, 0),
-        Err(Error::Invalid)
-    ));
-    let rows = [Row::default(); MAX_ROWS + 1];
-    assert!(parameters(&rows[..MAX_ROWS], 0, 0, 0).is_ok());
-    assert!(matches!(
-        parameters(&rows, 0, 0, 0),
-        Err(Error::Invalid)
-    ));
-}
-
-#[test]
-fn entry_keys_cover_one_to_eight_rows_and_share_the_eight_row_variant() {
-    for rows in 1..=8 {
-        assert!(crate::flash::runtime::tests::kernel_name(down_key(rows).unwrap()).contains("gr_down_v4_kernel"));
-        assert!(crate::flash::runtime::tests::kernel_name(up_key(rows).unwrap()).contains("gr_up_v4_kernel"));
+    let g = model.prompt().weights().geometry();
+    let addresses: Vec<_> = (1..=15).map(|i| i * 0x100000u64).collect();
+    for rows in [1, 32, 33, 129] {
+        for separate in [0, 1] {
+            model.recipe.stage(b"hc_read", 0, |name| Ok(match name {
+                b"rows" => rows, b"eps" => i64::from(g.eps.to_bits()),
+                b"normalized" => 0, b"injected" => 1, b"separate" => separate,
+                _ => unreachable!(),
+            }), &addresses, &mut |step, _| {
+                let modelos_core::gpu::program::Step::Kernel { role, parameters, grid, block, shared } = step else { panic!("kernel") };
+                if [44,46].contains(&u32::from_le_bytes(role[..4].try_into().unwrap())) {
+                    let output = u64::from_le_bytes(parameters[296..304].try_into().unwrap());
+                    let (x,w,n,k,stride) = if output == addresses[3] { (2,12,g.lr,g.n*g.hc,g.lr) }
+                        else if output == addresses[5] { (4,13,g.n*g.hc,g.lr,g.n*g.hc) }
+                        else { assert_eq!(output, addresses[10]); (2,14,g.hc,g.n*g.hc,8) };
+                    let (_, reference) = crate::flash::linear::Matrix {
+                        precision: crate::flash::linear::Precision::Bf16, rows: rows as u32,
+                        columns: n, depth: k, input: addresses[x], input_stride: k,
+                        weight: addresses[w], output, output_stride: stride, accumulate: false,
+                    }.build();
+                    assert_eq!((parameters,grid,block,shared), (reference.bytes(),reference.grid,reference.block,reference.shared));
+                }
+                Ok(())
+            }).unwrap();
+        }
     }
-    assert_ne!(down_key(1).unwrap(), down_key(2).unwrap());
-    assert_eq!(down_key(7).unwrap(), down_key(8).unwrap());
-    assert_eq!(up_key(7).unwrap(), up_key(8).unwrap());
-    for rows in [0, 9] {
-        assert!(matches!(down_key(rows), Err(Error::Invalid)));
-        assert!(matches!(up_key(rows), Err(Error::Invalid)));
-    }
-}
-
-#[test]
-fn post_parameters_are_the_four_pointers_then_three_words() {
-    let post = Post {
-        residual: 1,
-        value: 2,
-        injection: 3,
-        output: 4,
-        width: 5,
-        streams: 6,
-        scale: 0.25f32.to_bits(),
-    };
-    let parameters = post.parameters();
-    let bytes = parameters.bytes();
-    assert_eq!(bytes.len(), 44);
-    for (i, want) in [1, 2, 3, 4].into_iter().enumerate() {
-        assert_eq!(wide_at(bytes, i * 8), want);
-    }
-    assert_eq!(word_at(bytes, 32), 5);
-    assert_eq!(word_at(bytes, 36), 6);
-    assert_eq!(f32::from_bits(word_at(bytes, 40)), 0.25);
 }

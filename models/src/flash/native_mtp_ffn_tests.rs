@@ -5,7 +5,7 @@ use crate::flash::{
     self, arch::segment, mtp::tensor as W, vocabulary as V,
     linear::WeightId,
     native_mmvf, native_mmvq, native_moe, native_mtp_experts,
-    program::Call,
+    program::Command,
 };
 use core::cell::RefCell;
 use modelos_core::{
@@ -91,9 +91,10 @@ impl Trace<'_, '_, '_> {
         let registry = self.registry;
         let r = |i: usize| modelos_core::image::retained_range(self.maps, o[i].value, o[i].bytes).unwrap();
         let role = |key| self.model.entry(registry, key).unwrap();
-        let mut sink = |c: Call<'_>| {
-            assert_eq!(c.shared, 0);
-            assert!(c.cluster.is_none());
+        let mut sink = |c: Command<'_>| {
+            let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = c else { panic!("kernel") };
+            assert_eq!(shared, 0);
+            assert!(cluster.is_none());
             self.calls.borrow_mut().push(observe(self.model, c));
             Ok(())
         };

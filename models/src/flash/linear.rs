@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original Flash CUTLASS BF16/F16 projection and GGUF dequant launch data.
 //! No GPU implementation, allocation, upload, host wait, policy or Commit.
-use super::{program::Call, Model};
+use super::{program::Command, Model};
 use modelos_core::gpu::{self, program::Launch};
 use modelos_core::memory::state::transfer::MappedRange;
 type Result<T> = gpu::Result<T>;
@@ -135,7 +135,7 @@ impl<'image> Model<'image> {
         &self,
         registry: crate::flash::program::Registry<'_>,
         p: &Projection<'_>,
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
         let w = match p.weight {
@@ -169,9 +169,9 @@ impl<'image> Model<'image> {
                 } else {
                     None
                 };
-                sink(Call::with(&first, self.entry(registry, index)?, first.grid, first.block, first.shared))?;
+                sink(Command::Kernel { role: (self.entry(registry, index)?, None, &[], &[]), parameters: first.bytes(), grid: first.grid, block: first.block, shared: first.shared })?;
                 if let Some((index, second)) = second {
-                    sink(Call::with(&second, self.entry(registry, index)?, second.grid, second.block, second.shared))?;
+                    sink(Command::Kernel { role: (self.entry(registry, index)?, None, &[], &[]), parameters: second.bytes(), grid: second.grid, block: second.block, shared: second.shared })?;
                 }
                 Ok(())
             }
@@ -211,15 +211,8 @@ impl<'image> Model<'image> {
                 let grid = groups.div_ceil(256) as u32;
                 let (gemm_index, gemm) = matrix(Precision::F16, input.address(), scratch.address(), false);
                 {
-                    sink(Call {
-                        entry: self.entry(registry, index)?,
-                        parameters: &args,
-                        grid: [grid, 1, 1],
-                        block: [256, 1, 1],
-                        shared: 0,
-                        cluster: None, state: &[], patches: &[],
-                    })?;
-                    sink(Call::with(&gemm, self.entry(registry, gemm_index)?, gemm.grid, gemm.block, gemm.shared))
+                    sink(Command::Kernel { role: (self.entry(registry, index)?, None, &[], &[]), parameters: &args, grid: [grid, 1, 1], block: [256, 1, 1], shared: 0 })?;
+                    sink(Command::Kernel { role: (self.entry(registry, gemm_index)?, None, &[], &[]), parameters: gemm.bytes(), grid: gemm.grid, block: gemm.block, shared: gemm.shared })
                 }
             }
         }

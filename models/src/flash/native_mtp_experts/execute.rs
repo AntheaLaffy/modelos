@@ -3,7 +3,7 @@
 use super::*;
 use crate::flash::{
     native_moe::GroupTables,
-    program::Call,
+    program::Command,
     Model,
 };
 use modelos_core::{
@@ -57,7 +57,7 @@ impl<'image> Model<'image> {
         registry: crate::flash::program::Registry<'_>,
         p: &Buffers<'_>,
         operands: &[&Mapping],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let layout = ScratchLayout::new(p.rows);
         let w = self.prompt().weights().draft_experts().map_err(|_| Error::Invalid)?;
@@ -90,35 +90,30 @@ impl<'image> Model<'image> {
             (8, BLOB_BYTES), (8, t.pointers.address()), (8, t.starts.address()),
             (8, t.counts.address()), (8, t.destinations.address()), (8, t.tokens.address()),
         ]);
-        sink(Call::with(&a, roles[0], [1, 1, 1], [128, 1, 1], 0))?;
+        sink(Command::Kernel { role: (roles[0], None, &[], &[]), parameters: a.bytes(), grid: [1, 1, 1], block: [128, 1, 1], shared: 0 })?;
         // The original quantizer takes Q8_0 block count and a separate FP32 scale plane.
         let a = Recipe::arguments::<32>([
             (8, mixed.address()), (8, input.address()), (8, scales.address()), (8, blocks),
         ]);
-        sink(Call::with(&a, roles[1], [blocks.div_ceil(4) as u32, 1, 1], [128, 1, 1], 0))?;
+        sink(Command::Kernel { role: (roles[1], None, &[], &[]), parameters: a.bytes(), grid: [blocks.div_ceil(4) as u32, 1, 1], block: [128, 1, 1], shared: 0 })?;
         let a = Recipe::arguments::<60>([
             (8, t.pointers.address()), (8, t.starts.address()), (8, t.counts.address()),
             (8, t.tokens.address()), (8, input.address()), (8, scales.address()),
             (8, scratch.address()), (4, u64::from(layout.hits)),
         ]);
-        sink(Call::with(&a, roles[2], [2 * FF / 32, layout.hits, 1], [256, 1, 1], 0))?;
+        sink(Command::Kernel { role: (roles[2], None, &[], &[]), parameters: a.bytes(), grid: [2 * FF / 32, layout.hits, 1], block: [256, 1, 1], shared: 0 })?;
         let hidden = scratch.address() + layout.hidden_offset;
         let hidden_scales = scratch.address() + layout.scales_offset;
         // The fused kernel also writes activated gate values back to the scratch plane.
         let a = Recipe::arguments::<32>([
             (8, scratch.address()), (8, hits * u64::from(FF)), (8, hidden), (8, hidden_scales),
         ]);
-        sink(Call::with(&a,
-            roles[3],
-            [(hits * u64::from(FF / 32)).div_ceil(8) as u32, 1, 1],
-            [256, 1, 1],
-            0,
-        ))?;
+        sink(Command::Kernel { role: (roles[3], None, &[], &[]), parameters: a.bytes(), grid: [(hits * u64::from(FF / 32)).div_ceil(8) as u32, 1, 1], block: [256, 1, 1], shared: 0 })?;
         let a = Recipe::arguments::<56>([
             (8, t.pointers.address()), (8, t.starts.address()), (8, t.counts.address()),
             (8, t.destinations.address()), (8, hidden), (8, hidden_scales), (8, parts.address()),
         ]);
-        sink(Call::with(&a, roles[4], [EMBEDDING / 64, layout.hits, 1], [256, 1, 1], 0))?;
+        sink(Command::Kernel { role: (roles[4], None, &[], &[]), parameters: a.bytes(), grid: [EMBEDDING / 64, layout.hits, 1], block: [256, 1, 1], shared: 0 })?;
         Ok(())
     }
 }

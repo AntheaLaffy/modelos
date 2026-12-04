@@ -13,8 +13,8 @@ pub mod native_commit;
 pub mod native_layer;
 /// Original verifier GDN argument data.
 pub mod native_gdn;
-/// Original fused decode hyper-connection argument data.
-pub mod native_hc;
+#[cfg(test)]
+mod native_hc;
 /// Original verifier/draft head sampling launch data.
 pub mod native_head;
 /// Original BF16-weight projection argument data.
@@ -407,7 +407,9 @@ pub mod mtp;
 
 pub mod expert;
 
-pub mod prelude;
+#[cfg(test)]
+#[path = "prelude_tests.rs"]
+mod prelude_tests;
 
 pub mod hc;
 

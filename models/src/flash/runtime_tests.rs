@@ -378,8 +378,9 @@ use entry_support::Owner;
 #[path = "../../../tests/support/flash_registry.rs"]
 mod entry_registry;
 pub(crate) use entry_registry::with_all as with_entries;
-pub(crate) fn call_index(model: &Model<'_>, call: &crate::flash::program::Call<'_>) -> u32 {
-    (0..model.prompt().kernels()).find(|&i| model.prompt().kernel(i).unwrap().is_some_and(|k| model.graph_program(k.module, false, k.name.as_bytes()).unwrap() == call.entry.source())).unwrap()
+pub(crate) fn call_index(model: &Model<'_>, call: &crate::flash::program::Command<'_>) -> u32 {
+    let crate::flash::program::Command::Kernel { role: (entry, ..), .. } = call else { panic!("kernel") };
+    (0..model.prompt().kernels()).find(|&i| model.prompt().kernel(i).unwrap().is_some_and(|k| model.graph_program(k.module, false, k.name.as_bytes()).unwrap() == entry.source())).unwrap()
 }
 
 #[path = "../../../tests/support/flash_catalogue.rs"]
@@ -396,7 +397,8 @@ pub(crate) struct ObservedCall {
     pub shared: u32,
     pub cluster: Option<modelos_core::gpu::launch::Cluster>,
 }
-pub(crate) fn observe_call(model: &Model<'_>, call: crate::flash::program::Call<'_>) -> ObservedCall {
-    ObservedCall { role: call_index(model, &call), bytes: call.parameters.to_vec(),
-        grid: call.grid, block: call.block, shared: call.shared, cluster: call.cluster }
+pub(crate) fn observe_call(model: &Model<'_>, call: crate::flash::program::Command<'_>) -> ObservedCall {
+    let role = call_index(model, &call);
+    let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = call else { panic!("kernel") };
+    ObservedCall { role, bytes: parameters.to_vec(), grid, block, shared, cluster }
 }

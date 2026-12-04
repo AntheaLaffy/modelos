@@ -2,7 +2,7 @@
 //! Original accepted-prefix Commit argument data and launches over retained
 //! native window and selected-bank views. The Step owner supplies the layer
 //! views and its verdict; these types publish no state version.
-use crate::flash::program::Call;
+use crate::flash::program::Command;
 use modelos_core::gpu::program::{Launch, Recipe};
 use super::native_qsa::{RopeTable, Scaling};
 
@@ -116,7 +116,7 @@ impl Model<'_> {
         p: &GdnInput<'_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         roles: [&crate::flash::program::Entry<'_>; 2],
-        sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
         let channels = g.channels().ok_or(Error::Bounds)?;
@@ -147,9 +147,9 @@ impl Model<'_> {
                 (4, u64::from(g.hk)), (4, u64::from(g.hv)), (8, records.address()),
             ]);
             sink(
-                Call::with(&conv, roles[0], [channels.div_ceil(256), 1, 1], [256, 1, 1], 0).state(&[(group.bank, group.first, 0, &[0])]),
+                Command::Kernel { role: (roles[0], None, &[(group.bank, group.first, 0, &[0])], &[]), parameters: conv.bytes(), grid: [channels.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 },
             )?;
-            sink(Call::with(&step, roles[1], [g.hv, 4, 1], [32, 4, 1], 0).state(&[(group.bank, group.first, 0, &[0])]))?;
+            sink(Command::Kernel { role: (roles[1], None, &[(group.bank, group.first, 0, &[0])], &[]), parameters: step.bytes(), grid: [g.hv, 4, 1], block: [32, 4, 1], shared: 0 })?;
         }
         Ok(())
     }
@@ -159,7 +159,7 @@ impl Model<'_> {
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         role: &crate::flash::program::Entry<'_>,
         operands: &[&Mapping],
-        sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let w = self.prompt().weights();
         let g = w.geometry();
@@ -211,8 +211,7 @@ impl Model<'_> {
                 RowPatch { offset: 28, row: group.first, value: RowValue::ActiveRows, scale: 1 },
                 RowPatch { offset: 168, row: group.first, value: RowValue::Active, scale: snapshot.address() },
             ];
-            sink(Call::with(&parameters, role, [1, 1, 1], [256, 1, 1], 0)
-                .state(&[(group.bank, group.first, 0, &[296, 424, 552, 680])]).patch(&patches))?;
+            sink(Command::Kernel { role: (role, None, &[(group.bank, group.first, 0, &[296, 424, 552, 680])], &patches), parameters: parameters.bytes(), grid: [1, 1, 1], block: [256, 1, 1], shared: 0 })?;
         }
         Ok(())
     }
@@ -221,7 +220,7 @@ impl Model<'_> {
         p: &PleInput<'_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         role: &crate::flash::program::Entry<'_>,
-        sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         for group in groups.commit_rows() {
             let records = records(groups.commit_record(&group, p.records), group.rows);
@@ -237,12 +236,7 @@ impl Model<'_> {
                 stride: bytes / 4,
             }
             .parameters();
-            sink(Call::with(&args,
-                role,
-                [(bytes / 4).div_ceil(256).min(64) as u32, 1, 1],
-                [256, 1, 1],
-                0,
-            ).state(&[(group.bank, group.first, 0, &[0])]))?;
+            sink(Command::Kernel { role: (role, None, &[(group.bank, group.first, 0, &[0])], &[]), parameters: args.bytes(), grid: [(bytes / 4).div_ceil(256).min(64) as u32, 1, 1], block: [256, 1, 1], shared: 0 })?;
         }
         Ok(())
     }

@@ -67,6 +67,7 @@ fn dense_projection_accepts_stream_rows_and_original_kernel_abis() {
                     let mut count = 0;
                     model
                         .dense_calls(registry, &p, &mut |call| {
+            let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = call else { panic!("kernel") };
                             let entry = model.prompt().kernel(crate::flash::runtime::tests::call_index(&model, &call)).unwrap().unwrap();
                             let module = model.prompt().module(entry.module).unwrap();
                             let kernel = gpu::Cubin::parse(module)
@@ -80,16 +81,16 @@ fn dense_projection_accepts_stream_rows_and_original_kernel_abis() {
                                 .map(|p| usize::from(p.offset) + usize::from(p.bytes))
                                 .max()
                                 .unwrap();
-                            assert_eq!(call.parameters.len(), end, "{}", entry.name);
+                            assert_eq!(parameters.len(), end, "{}", entry.name);
                             for parameter in params {
                                 assert!(
                                     usize::from(parameter.offset) + usize::from(parameter.bytes)
-                                        <= call.parameters.len()
+                                        <= parameters.len()
                                 );
                             }
-                            assert!(!call.grid.contains(&0));
+                            assert!(!grid.contains(&0));
                             assert_eq!(
-                                call.block.iter().product::<u32>(),
+                                block.iter().product::<u32>(),
                                 if count == 0 {
                                     plan.entry.threads
                                 } else {

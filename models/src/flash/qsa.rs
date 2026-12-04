@@ -5,7 +5,7 @@ use modelos_core::gpu::program::Recipe;
 use super::{
     linear::{Input, Projection, WeightId},
     product,
-    program::Call,
+    program::Command,
     state, native_qsa, Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -77,21 +77,19 @@ pub struct Qsa<'a> {
     pub buffers: Buffers<'a>,
 }
 pub(super) fn rms(model: &Model<'_>, registry: crate::flash::program::Registry<'_>,
-    sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     input: u64,
     weight: u64,
     rows: u32,
     cols: u32,
     eps: u32,
 ) -> Result<()> {
-    let a = Recipe::arguments::<256>([
-        (8, input), (8, weight), (8, u64::from(cols)), (8, u64::from(cols)), (4, (eps) as u64),
-    ]);
-    sink(Call::new(&a, model.entry(registry, 33)?, [rows, 1, 1]))
+    model.ordinary_calls(registry, "rms", 0, rows,
+        &[input, weight, u64::from(cols), u64::from(eps)], &[], sink)
 }
-pub(super) fn fwht(model: &Model<'_>, registry: crate::flash::program::Registry<'_>, sink: &mut dyn FnMut(Call<'_>) -> Result<()>, x: u64, rows: u32) -> Result<()> {
+pub(super) fn fwht(model: &Model<'_>, registry: crate::flash::program::Registry<'_>, sink: &mut dyn FnMut(Command<'_>) -> Result<()>, x: u64, rows: u32) -> Result<()> {
     let a = Recipe::arguments::<256>([(8, x), (8, x), (8, u64::from(rows)), (4, (0x3d800000) as u64)]);
-    sink(Call::with(&a, model.entry(registry, 31)?, [rows.div_ceil(4), 1, 1], [32, 4, 1], 0))
+    sink(Command::Kernel { role: (model.entry(registry, 31)?, None, &[], &[]), parameters: a.bytes(), grid: [rows.div_ceil(4), 1, 1], block: [32, 4, 1], shared: 0 })
 }
 impl<'image> Model<'image> {
     pub(super) fn qsa_calls(
@@ -99,7 +97,7 @@ impl<'image> Model<'image> {
         registry: crate::flash::program::Registry<'_>,
         p: &Qsa<'_>,
         operands: &[&Mapping],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.prompt().weights().geometry();
         // Shapes come from this Image's admitted geometry and original
@@ -220,22 +218,17 @@ impl<'image> Model<'image> {
                 (8, pool[6].address()), (8, query), (8, table), (8, u64::from(nq)),
                 (8, u64::from(index.pooled_rows)), (8, u64::from(reach)), (8, scores.address()),
             ]);
-            sink(Call::with(&a,
-                self.entry(registry, 40)?,
-                [reach.div_ceil(128), nq.div_ceil(16), 1],
-                [128, 1, 1],
-                shared,
-            ).state(&[(p.bank, 0, 0, &[0])]))?;
+            sink(Command::Kernel { role: (self.entry(registry, 40)?, None, &[(p.bank, 0, 0, &[0])], &[]), parameters: a.bytes(), grid: [reach.div_ceil(128), nq.div_ceil(16), 1], block: [128, 1, 1], shared: shared })?;
             let a = Recipe::arguments::<256>([
                 (8, pool[5].address()), (8, query), (8, table), (8, u64::from(index.pooled_rows)),
                 (8, scores.address()),
             ]);
-            sink(Call::with(&a, self.entry(registry, 41)?, [nq, 1, 1], [32, 1, 1], 0).state(&[(p.bank, 0, 0, &[0])]))?;
+            sink(Command::Kernel { role: (self.entry(registry, 41)?, None, &[(p.bank, 0, 0, &[0])], &[]), parameters: a.bytes(), grid: [nq, 1, 1], block: [32, 1, 1], shared: 0 })?;
             let a = Recipe::arguments::<256>([
                 (8, scores.address()), (8, table), (8, u64::from(index.pooled_rows)), (8, u64::from(cap)),
                 (8, ids),
             ]);
-            sink(Call::with(&a, self.entry(registry, 42)?, [nq, 1, 1], [1024, 1, 1], 0))?;
+            sink(Command::Kernel { role: (self.entry(registry, 42)?, None, &[], &[]), parameters: a.bytes(), grid: [nq, 1, 1], block: [1024, 1, 1], shared: 0 })?;
         }
         let a = Recipe::arguments::<256>([
             (8, q.address()), (8, 0), (8, 0), (8, pool[0].address()), (8, pool[1].address()),
@@ -243,23 +236,20 @@ impl<'image> Model<'image> {
             (8, ids.address()), (8, steps.address()), (4, (g.kv_heads) as u64), (4, (kv.page_size) as u64),
             (4, (g.attn_scale) as u64), (8, attn.address()), (4, (cap) as u64),
         ]);
-        sink(Call::with(&a, self.entry(registry, 43)?, [p.rows, g.kv_heads, 1], [128, 1, 1], 25520).state(&[(p.bank, 0, 0, &[24, 32, 40, 48]), (p.bank, 0, 1, &[72])]))?;
+        sink(Command::Kernel { role: (self.entry(registry, 43)?, None, &[(p.bank, 0, 0, &[24, 32, 40, 48]), (p.bank, 0, 1, &[72])], &[]), parameters: a.bytes(), grid: [p.rows, g.kv_heads, 1], block: [128, 1, 1], shared: 25520 })?;
         fwht(self, registry, sink, attn.address(), p.rows * g.heads)?;
         let a = Recipe::arguments::<256>([
             (8, attn.address()), (8, qf.address()), (8, ah.address()), (8, row), (8, u64::from(qz)),
         ]);
         sink(
-            Call::new(&a,
-                self.entry(registry, 35)?,
-                [
+            Command::Kernel { role: (self.entry(registry, 35)?, None, &[], &[]), parameters: a.bytes(), grid: [
                     (row * u64::from(qz))
                         .div_ceil(256)
                         .try_into()
                         .map_err(|_| gpu::Error::Bounds)?,
                     1,
                     1,
-                ],
-            ),
+                ], block: [256, 1, 1], shared: 0 },
         )?;
         self.projection_calls(registry, &projection(20, qz, g.n, native(ah), out), sink)
     }

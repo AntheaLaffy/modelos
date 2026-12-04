@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Borrowed grouped tables and retained worker source ranges; no placement or upload.
 use super::*;
-use crate::flash::{program::Call, Model};
+use crate::flash::{program::Command, Model};
 
 #[derive(Clone, Copy)]
 pub struct GroupTables<'a> {
@@ -67,7 +67,7 @@ impl DeclaredGroups<'_, '_> {
         &self,
         registry: crate::flash::program::Registry<'_>,
         work: &GroupWork<'_>,
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let f = self
             .model
@@ -104,7 +104,7 @@ impl DeclaredGroups<'_, '_> {
             output: hidden.address(),
         };
         sink(
-            Call::with(&args.parameters(), gu_role, [f.ff / 32, grid_y, 1], [512, 1, 1], 0),
+            Command::Kernel { role: (gu_role, None, &[], &[]), parameters: (args.parameters()).bytes(), grid: [f.ff / 32, grid_y, 1], block: [512, 1, 1], shared: 0 },
         )?;
         let args = Grouped {
             entries: t.destinations.address(),
@@ -121,11 +121,6 @@ impl DeclaredGroups<'_, '_> {
         } else {
             8
         };
-        sink(Call::with(&args.parameters(),
-            down_role,
-            [f.n.div_ceil(down_rows), grid_y, 1],
-            [256, 1, 1],
-            0,
-        ))
+        sink(Command::Kernel { role: (down_role, None, &[], &[]), parameters: (args.parameters()).bytes(), grid: [f.n.div_ceil(down_rows), grid_y, 1], block: [256, 1, 1], shared: 0 })
     }
 }

@@ -2,7 +2,7 @@
 //! The original one-row MTP query/dense-attention sequence over its own KV.
 use super::{
     native_qsa::{self, Fwht, NormRope, RopeTable, Scaling},
-    program::Call,
+    program::Command,
     Model,
 };
 use modelos_core::{
@@ -34,7 +34,7 @@ impl<'image> Model<'image> {
         registry: crate::flash::program::Registry<'_>,
         p: &Buffers<'_, '_>,
         operands: &[&Mapping],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let w = self.prompt().weights();
         let g = self.prompt().weights().geometry();
@@ -71,7 +71,7 @@ impl<'image> Model<'image> {
             positions: positions.address(), mrope: 0,
             table: RopeTable { cos: r.cos, sin: r.sin, max_pos: r.max_pos },
         }.parameters();
-        sink(Call::with(&norm, norm_role, [g.heads, 1, 1], [256, 1, 1], 0))?;
+        sink(Command::Kernel { role: (norm_role, None, &[], &[]), parameters: norm.bytes(), grid: [g.heads, 1, 1], block: [256, 1, 1], shared: 0 })?;
         if let Some(role) = fwht_role {
             let a = Fwht {
                 input: query.address(),
@@ -80,7 +80,7 @@ impl<'image> Model<'image> {
                 scale: 0x3d800000,
             }
             .parameters();
-            sink(Call::with(&a, role, [g.heads.div_ceil(4), 1, 1], [32, 4, 1], 0))?;
+            sink(Command::Kernel { role: (role, None, &[], &[]), parameters: a.bytes(), grid: [g.heads.div_ceil(4), 1, 1], block: [32, 4, 1], shared: 0 })?;
         }
         self.native_qsa_attention_calls(
             s, [super::vocabulary::BankGroup { bank: p.bank, first: 0, rows: 1 }], p.capacity,

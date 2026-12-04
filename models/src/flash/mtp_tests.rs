@@ -3,7 +3,7 @@
 //! Program or claim that the current Image registers every E-9 entry.
 extern crate std;
 use super::*;
-use crate::flash::{self, arch, program::Call, Model};
+use crate::flash::{self, arch, program::Command, Model};
 use core::cell::RefCell;
 use modelos_core::{
     gpu,

@@ -24,6 +24,9 @@ print(json.dumps(out))
 #[test]
 fn native_boundary_write_matches_original_post_at_both_boundaries() {
     assert_eq!(core::mem::size_of::<Post>(), 48);
+    let data = crate::flash::runtime::tests::physical_parts().unwrap();
+    let model = crate::flash::Model::parse(&data).unwrap();
+    crate::flash::runtime::tests::with_entries(&model, |registry| {
     let calls = source().as_array().unwrap();
     assert_eq!(calls.len(), 10);
     for call in calls {
@@ -37,7 +40,11 @@ fn native_boundary_write_matches_original_post_at_both_boundaries() {
         assert_eq!(bytes, 44);
         raw.resize(48, 0);
         let args = unsafe { modelos_core::image::record::<Post>(&raw, 0) }.unwrap();
-        assert_eq!(args.parameters().bytes(), &raw[..bytes]);
+        model.ordinary_calls(registry, "native_hc_write", 0, call["rows"].as_u64().unwrap() as u32,
+            &[args.residual, args.value, args.injection], &[], &mut |step| {
+                let crate::flash::program::Command::Kernel { parameters, .. } = step else { panic!("kernel") };
+                assert_eq!(parameters, &raw[..bytes]); Ok(())
+            }).unwrap();
         assert_eq!(args.residual, args.output);
         assert_eq!(
             (args.width, args.streams, args.scale),
@@ -54,4 +61,5 @@ fn native_boundary_write_matches_original_post_at_both_boundaries() {
             assert_eq!(p[2], serde_json::json!(if i < 4 { 8 } else { 4 }));
         }
     }
+    });
 }

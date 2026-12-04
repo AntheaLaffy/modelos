@@ -31,7 +31,6 @@ pub(super) fn append(layout: &mut Layout, part: Layout) -> Result<Span> {
 }
 impl<'a> NativeLayerLayout<'a> {
     pub fn new(model: &Model<'a>, layer: u32, capacity: u32) -> Result<Self> {
-        crate::flash::native_hc::down_key(capacity).map_err(|_| Error::Invalid)?;
         let g = model.prompt().weights().geometry();
         let graph = Graph::parse(model.architecture(7 + layer * 2)?)?;
         let ports = NativeLayerBuffers::parse(&graph)?;

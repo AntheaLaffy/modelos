@@ -14,16 +14,19 @@ and Expert operations into the shared GPU recorder. Prompt GDN projection order
 is declared in the Image graph; convolution selection, recurrence tiles and state
 writes use its launch recipe. Shared/combine and native GDN/QSA stages lower
 directly in the vocabulary without temporary operand records.
-E-9 identity/add, native HC boundary writes and resident plan launches lower
-directly there too. Dense MMQ owns its matrix launch and split-K fixup;
+Embedding, broadcast, E-9 identity/add and native HC reads/writes take their
+launches and parameter frames from the Image recipe. Rust resolves their
+weight and buffer bindings; resident planning stays at its Join boundary. Dense MMQ owns its matrix launch and split-K fixup;
 it has no intermediate Expert product adapter. Commit roles select their buffer
 directly from the parsed layer ports, without a second mapped-input enum.
-HC read and output share one operand binding and the common HC encoder. Builders resolve Image kernel
-roles to published Registry ordinals. Activation binds full Program sources,
-including the module extent and original symbol, in that same order. `models/flash/programs.py` fixes
+Prompt, E-9 and native HC reads/output use Image launch recipes and operand bindings.
+Builders resolve Image kernel roles to published Registry ordinals. Activation binds full
+Program sources, including the module extent and original symbol, in that same order.
+`models/flash/programs.py` fixes
 vocabulary ordinals before variable MMQ rows. Recording launches that Entry directly.
 CUTLASS matrices encode the shared GPU parameter frame; each caller binds the
-Registry entry directly into the final Call.
+Registry entry directly into the common OS Step. State and row patches and
+cluster geometry stay attached at the shared Sequence recording point.
 H/X dependencies and the
 final Channel fence remain distinct results of the original Step.
 Activation enumerates each published ordinal once in first-occurrence order,

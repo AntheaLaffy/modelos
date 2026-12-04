@@ -3,7 +3,7 @@
 //! modules; the final head HC read uses the shared HC encoder.
 use modelos_core::gpu::program::{Launch, Recipe};
 use super::{
-    program::Call,
+    program::Command,
     Model,
 };
 use modelos_core::{
@@ -51,7 +51,7 @@ impl Model<'_> {
         &self,
         registry: crate::flash::program::Registry<'_>,
         p: &Pick<'_>,
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         // sample_greedy_cluster's CUDA wrapper accepts these row bounds.
         let logits = p
@@ -66,16 +66,9 @@ impl Model<'_> {
             ids: ids.address(),
         }
         .parameters();
-        sink(Call {
-            entry: role,
-            parameters: args.bytes(),
-            grid: [8, p.rows, 1],
-            block: [1024, 1, 1],
-            shared: 0,
-            state: &[], patches: &[], cluster: Some(modelos_core::gpu::launch::Cluster {
+        sink(Command::Kernel { role: (role, Some(modelos_core::gpu::launch::Cluster {
                 dimensions: [8, 1, 1],
-            }),
-        })
+            }), &[], &[]), parameters: args.bytes(), grid: [8, p.rows, 1], block: [1024, 1, 1], shared: 0 })
     }
 }
 

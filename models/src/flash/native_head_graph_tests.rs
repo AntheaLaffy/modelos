@@ -68,22 +68,13 @@ impl Slice<'_, '_, '_> {
         let registry = self.registry;
         let range = |i: usize| modelos_core::image::retained_range(self.maps, o[i].value, o[i].bytes).unwrap();
         let role = |key| self.model.entry(registry, key).unwrap();
-        let mut sink = |c: Call<'_>| {
+        let mut sink = |c: Command<'_>| {
             self.calls.borrow_mut().push(observe(self.model, c));
             Ok(())
         };
-        let [norm, down, up] = [1, 2, 3].map(|role| self.model.prompt().weights().global(role).unwrap());
         let result = match op {
-            "native_head_mix" => self.model.native_hc_bound_calls(
-                &native_hc::ReadBuffers {
-                    rows, residual: range(0), low: range(1), scales: range(2),
-                    mixed: range(3), scratch: range(4), injection: None, previous: None,
-                },
-                native_hc::Tensors { norm, down, up, inject: None },
-                [role(native_hc::down_key(rows).unwrap()), role(native_hc::up_key(rows).unwrap())],
-                self.maps,
-                &mut sink,
-            ),
+            "native_head_mix" => self.model.ordinary_calls(registry, op, 0, rows,
+                &o.iter().map(|v| v.value).collect::<Vec<_>>(), self.maps, &mut sink),
             "native_quantize" => self.model.native_quantize_calls(&native_mmvq::QuantizeInput {
                     rows,
                     inputs: o[2].value as u32,
@@ -99,9 +90,7 @@ impl Slice<'_, '_, '_> {
                 o[2].value as u32, rows,
             )
             .and_then(|i| {
-                sink(Call::new(&i.parameters(), role(native_mmvq::INTERLEAVE_KEY),
-                    [i.elements.div_ceil(256), 1, 1],
-                ))
+                sink(Command::Kernel { role: (role(native_mmvq::INTERLEAVE_KEY), None, &[], &[]), parameters: (i.parameters()).bytes(), grid: [i.elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 })
             }),
             "native_mmvq" => {
                 assert_eq!(o[4].value, 1, "head uses the typed global matrix");

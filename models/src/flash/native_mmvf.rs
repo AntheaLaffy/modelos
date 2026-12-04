@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original BF16-weight, FP32-input projection ABI at Flash's compiled N2560.
 //! Kernel bodies and their row specializations are unchanged original entries.
-use crate::flash::program::Call;
+use crate::flash::program::Command;
 use modelos_core::gpu::program::Recipe;
 use super::{linear::WeightId};
 use modelos_core::{
@@ -27,7 +27,7 @@ impl super::Model<'_> {
         registry: crate::flash::program::Registry<'_>,
         p: &Read<'_>,
         operands: &[&Mapping],
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(super::program::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let key = key(p.rows)?;
         let weights = self.prompt().weights();
@@ -55,7 +55,7 @@ impl super::Model<'_> {
                 (4, u64::from(p.rows)),
             ])
         };
-        sink(Call::with(&args, role, [outputs, 1, 1], [256, 1, 1], 0))
+        sink(Command::Kernel { role: (role, None, &[], &[]), parameters: args.bytes(), grid: [outputs, 1, 1], block: [256, 1, 1], shared: 0 })
     }
 }
 #[cfg(test)]

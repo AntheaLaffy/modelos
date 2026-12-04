@@ -3,7 +3,7 @@
 //! subset IDs become token IDs; selection carries the raw HC residual.
 use modelos_core::gpu::program::Recipe;
 use super::{
-    program::Call,
+    program::Command,
     Model,
 };
 use modelos_core::{
@@ -52,7 +52,7 @@ impl<'image> Model<'image> {
         registry: crate::flash::program::Registry<'_>,
         p: &Tail<'_>,
         operands: &[&Mapping],
-        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+        sink: &mut dyn FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         // map_ids_kernel uses only threadIdx.x, with 64 threads and no loop.
         let weights = self.prompt().weights();
@@ -81,10 +81,10 @@ impl<'image> Model<'image> {
             (4, u64::from(p.draft)), (8, p.probabilities.address()), (8, p.output_probability.address()),
         ]);
         sink(
-            Call::with(&probability, roles[0], [8, p.rows, 1], [128, 1, 1], 0),
+            Command::Kernel { role: (roles[0], None, &[], &[]), parameters: probability.bytes(), grid: [8, p.rows, 1], block: [128, 1, 1], shared: 0 },
         )?;
-        sink(Call::with(&map, roles[1], [1, 1, 1], [64, 1, 1], 0))?;
-        sink(Call::new(&select, roles[2], [1, 1, 1]))
+        sink(Command::Kernel { role: (roles[1], None, &[], &[]), parameters: map.bytes(), grid: [1, 1, 1], block: [64, 1, 1], shared: 0 })?;
+        sink(Command::Kernel { role: (roles[2], None, &[], &[]), parameters: select.bytes(), grid: [1, 1, 1], block: [256, 1, 1], shared: 0 })
     }
 }
 

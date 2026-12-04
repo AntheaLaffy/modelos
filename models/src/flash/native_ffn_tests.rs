@@ -57,12 +57,13 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
                     let mut count = 0;
                     model
                         .native_expert_quantize_calls(registry, &p, &mut |c| {
-                            let args = unsafe { modelos_core::image::record::<ExpertQuantize>(c.parameters, 0) }.unwrap();
+            let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = c else { panic!("kernel") };
+                            let args = unsafe { modelos_core::image::record::<ExpertQuantize>(parameters, 0) }.unwrap();
                             assert_eq!(args.input, input.virtual_address());
                             assert_eq!(args.output, output.virtual_address());
                             assert_eq!(args.elements, u64::from(rows) * 2560);
-                            assert_eq!(c.grid, [rows * 10, 1, 1]);
-                            assert_eq!(c.block, [256, 1, 1]);
+                            assert_eq!(grid, [rows * 10, 1, 1]);
+                            assert_eq!(block, [256, 1, 1]);
                             assert_eq!(
                                 crate::flash::runtime::tests::call_index(&model, &c),
                                 EXPERT_QUANTIZE_KEY
@@ -72,7 +73,7 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
                         })
                         .unwrap();
                     assert_eq!(count, 1);
-                    let mut noop = |_: crate::flash::program::Call<'_>| -> Result<()> { Ok(()) };
+                    let mut noop = |_: crate::flash::program::Command<'_>| -> Result<()> { Ok(()) };
                     assert!(model.native_expert_quantize_calls(registry, &p, &mut noop).is_ok());
                     assert!(model.native_expert_quantize_calls(registry, &p, &mut noop).is_ok());
                 }
