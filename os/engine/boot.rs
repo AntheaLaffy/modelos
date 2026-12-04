@@ -53,7 +53,7 @@ impl Owner {
     /// (`bench-activation-modelos-qwen-head-r1`).
     pub unsafe fn poll(&mut self, budgets_only: bool) -> bool {
         if budgets_only {
-            if let Some(retained) = self.images.retained_activations.as_ref() { retained.write_shares(); }
+            if let Some(retained) = self.images.retained_activations.as_mut() { retained.write_shares(); }
             return false;
         }
         let before = self.progress();

@@ -650,6 +650,8 @@ impl Resident {
 #[must_use = "Keep completed activations until all original users drain or actual reset"]
 pub struct Retained {
     pub(crate) slots: Vec<Resident>,
+    claims: Vec<[crate::engine::policy::budget::Claim; 2]>,
+    ram_shares: Vec<(u64, u64)>,
     /// The last RAM refusal named (Instance, need), so a refusal repeated
     /// pass after pass is one line until it changes or the wake goes.
     refused: Option<(u64, u64)>,
@@ -664,6 +666,7 @@ impl Retained {
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             slots,
+            claims: Vec::new(), ram_shares: Vec::new(),
             refused: None,
         })
     }
@@ -781,42 +784,27 @@ impl Retained {
         moved |= self.reclaim_suspended();
         moved
     }
-    /// RAM and VRAM shares (design.md 6, quote 186), divided together
-    /// (`policy::budget::divide`) and written into the one ledger
-    /// (`ObjectMemory::replace_ram_shares`) on admission, Step completion or placement.
-    /// Each Instance claims as its floor the RAM it holds besides its saved
-    /// prefixes. The rest,
-    /// which is the free RAM less every hold plus what the prefix stores
-    /// hold, goes in proportion to the value of each
-    /// Instance's RAM per byte (`policy::budget::value` over the RAM it
-    /// holds). Every RAM cache sizes by it (`ObjectMemory::cache_room`): a
-    /// prefix store holds at most its Instance's part, a RAM tier pool grows
-    /// only within it. A share that moved by more than an eighth is one
-    /// `ROLE_RAM_SHARE` line. VRAM floors count fixed Objects and one full
-    /// Request's KV. All viable registered Instances participate, including
-    /// activating and suspended members; explicit shares stay as set.
+    /// Recompute live RAM/VRAM shares with `budget::divide` (design.md 6).
+    /// RAM floors exclude saved prefixes; the remaining RAM, less holds,
+    /// follows measured value per byte and bounds every RAM cache.
+    /// VRAM floors cover fixed Objects and one full Request's KV.
+    /// All viable registered Instances participate, including activating and
+    /// suspended members; explicit VRAM shares stay as set. Log RAM changes
+    /// past one eighth. Reuse the returned ledger table and paired claims.
     /// # Safety
     /// Same serialized owner, registry and retained-stage table as poll.
-    pub(crate) unsafe fn write_shares(&self) {
+    pub(crate) unsafe fn write_shares(&mut self) {
         use crate::engine::{owner::registry, policy::budget};
         use crate::platform::objects;
         let now = crate::platform::envelope::role_now_ns();
-        let mut ids = Vec::new();
-        let mut claims = Vec::new();
-        let mut vram_entries = Vec::new();
-        let mut vram_claims = Vec::new();
+        self.claims.clear();
+        self.ram_shares.clear();
         let mut owned = 0u64;
         for (info, metadata, instance) in registry::entries() {
             let Some(instance) = instance.filter(|i| i.state() != crate::InstanceState::Retired) else { continue };
             let measured = instance.budget_measured(now);
             let held = objects::with_memory(|m| m.owned(info.id, crate::memory::Tier::Ram).1);
-            ids.push(info.id);
-            claims.push(budget::Claim {
-                floor: held.saturating_sub(instance.engine.prefix.ram_bytes()),
-                value: budget::value(measured.in_ram(held)),
-                fixed: None,
-            });
-            owned = owned.saturating_add(held);
+            self.ram_shares.push((info.id, 0));
             let bounds = instance.image().bounds();
             let (resident, kv_vram, one_request) = self.slots.iter().find(|o| o.instance == info.id)
                 .and_then(|o| o.resources.as_ref()).map_or((0, 0, 0), |r| {
@@ -825,36 +813,40 @@ impl Retained {
                         .saturating_mul(u64::from(bounds.max_sequence)).min(kv);
                     (r.fixed_vram_bytes(), r.kv_vram_bytes(), one)
                 });
-            vram_claims.push(native_vram_claim(
+            self.claims.push([budget::Claim {
+                floor: held.saturating_sub(instance.engine.prefix.ram_bytes()),
+                value: budget::value(measured.in_ram(held)),
+                fixed: None,
+            }, native_vram_claim(
                 bounds.weights_device,
                 resident,
                 kv_vram,
                 one_request,
                 measured,
                 metadata.vram_share_set.then_some(metadata.vram_share),
-            ));
-            vram_entries.push(metadata);
+            )]);
+            owned = owned.saturating_add(held);
         }
         let divisible = objects::with_memory(|m| {
             m.stats(crate::memory::Tier::Ram).free_bytes.saturating_add(owned).saturating_sub(m.held())
         });
-        let mut shares = alloc::vec![0; ids.len()];
-        budget::divide(divisible, &claims, &mut shares);
-        let ram_shares = ids.iter().copied().zip(shares.iter().copied()).collect();
-        objects::with_memory(|m| {
-            for ((&id, &share), claim) in ids.iter().zip(&shares).zip(&claims) {
+        budget::divide(divisible, self.claims.iter().map(|c| &c[0]), self.ram_shares.iter_mut().map(|r| &mut r.1));
+        self.ram_shares = objects::with_memory(|m| {
+            for (&(id, share), claim) in self.ram_shares.iter().zip(&self.claims) {
                 let old = m.ram_share(id);
                 if old.is_some_and(|old| old.abs_diff(share) <= old / 8) { continue; }
                 crate::log::note(b"ROLE_RAM_SHARE instance=", &[
-                    (b"", id), (b" share=", share), (b" floor=", claim.floor),
+                    (b"", id), (b" share=", share), (b" floor=", claim[0].floor),
                     (b" divisible=", divisible),
                 ]);
             }
-            m.replace_ram_shares(ram_shares)
+            m.replace_ram_shares(core::mem::take(&mut self.ram_shares))
         });
         let device = objects::with_memory(|m| m.stats(crate::memory::Tier::Vram).total_bytes);
-        budget::divide(device, &vram_claims, &mut shares);
-        for (metadata, &bytes) in vram_entries.into_iter().zip(&shares) {
+        self.ram_shares.resize(self.claims.len(), (0, 0));
+        budget::divide(device, self.claims.iter().map(|c| &c[1]), self.ram_shares.iter_mut().map(|r| &mut r.1));
+        for ((_, metadata, _), &(_, bytes)) in registry::entries()
+            .filter(|(_, _, i)| i.as_ref().is_some_and(|i| i.state() != crate::InstanceState::Retired)).zip(&self.ram_shares) {
             metadata.write_policy_vram_share(bytes);
         }
     }
@@ -1216,7 +1208,7 @@ impl Retained {
     /// the asker's hold stands.
     /// # Safety
     /// Same serialized owner, registry and retained-stage table as poll.
-    unsafe fn shed_prefixes(&self, exclude: u64) -> bool {
+    unsafe fn shed_prefixes(&mut self, exclude: u64) -> bool {
         use crate::engine::{owner::registry, policy::budget};
         let now = crate::platform::envelope::role_now_ns();
         let mut order = [budget::Candidate {

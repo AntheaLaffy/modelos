@@ -7,7 +7,7 @@ impl Retained {
         for owner in &mut slots {
             owner.unbound = owner.channel.is_none();
         }
-        Self { slots, refused: None }
+        Self { slots, claims: Vec::new(), ram_shares: Vec::new(), refused: None }
     }
 }
 

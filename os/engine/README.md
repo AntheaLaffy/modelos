@@ -19,6 +19,8 @@ The server owns admission/transport and calls it between input and output.
 Admission and fenced Step completion publish the retained owners' RAM/VRAM
 budgets through the same activation callback. Placement changes publish there
 too; activating and suspended Instances remain in the same publication.
+Retained owners pair RAM/VRAM claims and reuse the replaced ledger table
+for share calculations; every publication recomputes the current values.
 Reclaim and wake read those published Instance shares; waiting for a device
 leaves both share tables and wake holds in place.
 Request lifecycle eligibility and circular slot traversal share the same helpers
@@ -33,7 +35,8 @@ ownership, then submits real ranked work, including the first idle Step.
 Only after all polls and ranked submissions does it prepare successor Steps,
 so another model's first submission or fenced token precedes speculative recording.
 Policy choice and ranked posting borrow the same Candidate slice, with its
-post-poll deadlines, Step timing and channel occupancy.
+post-poll deadlines, Step timing and channel occupancy. Live retains candidate
+capacity; each phase borrows Instances afresh in registry order.
 Missing or overflowed owners forbid dispatch. Counters report accepted
 submissions; a refusal returns its error without a guessed-shape retry.
 Success and error results carry the same Pass and its published event prefix;

@@ -231,8 +231,8 @@ pub struct Claim {
 ///
 /// Shares round down, so less than one byte per Instance stays undivided.
 /// The RAM budget divides RAM by the same rule (`Retained::write_shares`).
-pub fn divide(device: u64, claims: &[Claim], shares: &mut [u64]) {
-    let (fixed, floors, top, count) = claims.iter().fold(
+pub fn divide<'a, 'b>(device: u64, claims: impl Clone + IntoIterator<Item = &'a Claim>, shares: impl IntoIterator<Item = &'b mut u64>) {
+    let (fixed, floors, top, count) = claims.clone().into_iter().fold(
         (0u64, 0u64, 0u128, 0u128),
         |(fixed, floors, top, count), c| match c.fixed {
             Some(bytes) => (fixed.saturating_add(bytes), floors, top, count),
@@ -243,8 +243,8 @@ pub fn divide(device: u64, claims: &[Claim], shares: &mut [u64]) {
     // Values scaled to at most 56 bits, so rest * weight fits in u128.
     let shift = (128 - top.leading_zeros()).saturating_sub(56);
     let weight = |c: &Claim| c.value.unwrap_or(0) >> shift;
-    let total: u128 = claims.iter().filter(|c| c.fixed.is_none()).map(weight).sum();
-    for (c, share) in claims.iter().zip(shares.iter_mut()) {
+    let total: u128 = claims.clone().into_iter().filter(|c| c.fixed.is_none()).map(weight).sum();
+    for (c, share) in claims.into_iter().zip(shares) {
         *share = match c.fixed {
             Some(bytes) => bytes,
             None => {

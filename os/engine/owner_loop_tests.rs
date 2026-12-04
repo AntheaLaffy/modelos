@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: MIT
-// The one owner loop: what one pass does, over real Instances on the host model.
-
 extern crate std;
 
 use super::*;
@@ -30,9 +28,11 @@ fn serving(output: u32) -> TestInstance {
     serving
 }
 
-/// The Instances in candidate order (ids ascending), as `pass` takes them.
-fn refs(all: &mut BTreeMap<u64, TestInstance>) -> std::vec::Vec<Option<&mut Instance<'static>>> {
-    all.values_mut().map(|held| Some(&mut **held)).collect()
+fn refs(all: &mut BTreeMap<u64, TestInstance>, reverse: bool) -> impl FnMut(&mut dyn FnMut(&mut dyn Iterator<Item = &mut Instance<'static>>) -> Result<u64>) -> Result<u64> + '_ {
+    move |run| {
+        let mut instances = all.values_mut().map(|held| &mut **held);
+        if reverse { run(&mut instances.rev()) } else { run(&mut instances) }
+    }
 }
 
 fn candidate(id: u64, channel: i32, in_flight: u32) -> Candidate {
@@ -52,7 +52,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     let mut events = [None; EVENTS];
     let first = pass(
         &mut candidates,
-        &mut refs(&mut held),
+        refs(&mut held, false),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -67,7 +67,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     let mut candidates = [candidate(9, 1, 0), candidates[0]];
     let second = pass(
         &mut candidates,
-        &mut refs(&mut held).into_iter().rev().collect::<std::vec::Vec<_>>(),
+        refs(&mut held, true),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -80,7 +80,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     assert_eq!((held[&7].step_ns(), held[&9].step_ns()), (30, 0));
     let third = pass(
         &mut candidates,
-        &mut refs(&mut held).into_iter().rev().collect::<std::vec::Vec<_>>(),
+        refs(&mut held, true),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -92,7 +92,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     assert_eq!((held[&7].step_ns(), held[&9].step_ns()), (30, 30));
     let fourth = pass(
         &mut candidates,
-        &mut refs(&mut held).into_iter().rev().collect::<std::vec::Vec<_>>(),
+        refs(&mut held, true),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -113,14 +113,14 @@ fn a_pass_consumes_pacing_and_publishes_the_hardware_schedule() {
     let mut candidates = [candidate(1, 0, 0), candidate(2, 1, 0)];
     candidates[1].class = crate::engine::policy::schedule::Class::Batch;
     let runlists = Runlists::of([Engine::Compute; 2].into_iter());
-    let pass = pass(&mut candidates, &mut refs(&mut held), &mut [None; EVENTS],
+    let pass = pass(&mut candidates, refs(&mut held, false), &mut [None; EVENTS],
         &runlists, &Table::DEFAULT, &mut 0, 5).unwrap();
     assert_eq!(pass.posted, 1);
     assert!(held[&1].step_in_flight() && !held[&2].step_in_flight());
     let planned = pass.schedule.unwrap();
     assert_eq!(planned.get(0).unwrap().priority, crate::gpu::runlist::Priority::High);
     assert_eq!(planned.get(1).unwrap().priority, crate::gpu::runlist::Priority::Low);
-    let next = super::pass(&mut candidates, &mut refs(&mut held), &mut [None; EVENTS],
+    let next = super::pass(&mut candidates, refs(&mut held, false), &mut [None; EVENTS],
         &planned, &Table::DEFAULT, &mut 0, 6).unwrap();
     assert!(next.posted > 0 && held[&2].step_in_flight());
 }
@@ -138,7 +138,7 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
     let mut cursor = 0;
     let first = pass(
         &mut candidates,
-        &mut refs(&mut held),
+        refs(&mut held, false),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -171,7 +171,7 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
     candidates[0].state = InstanceState::Ready as u8;
     let second = pass(
         &mut candidates,
-        &mut refs(&mut held),
+        refs(&mut held, false),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -194,7 +194,7 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
     let mut events = [event(99, 9); EVENTS];
     let result = pass(
         &mut candidates,
-        &mut refs(&mut held),
+        refs(&mut held, false),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -208,7 +208,7 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
     assert!(!held[&1].step_in_flight());
     let next = pass(
         &mut candidates,
-        &mut refs(&mut held),
+        refs(&mut held, false),
         &mut events,
         &Runlists::empty(),
         &crate::engine::policy::schedule::Table::DEFAULT,
@@ -258,7 +258,7 @@ fn a_pass_keeps_collection_order_and_each_requests_sequence() {
     let mut candidates = [candidate(1, 0, 1), candidate(2, 1, 1)];
     let mut events = [None; EVENTS];
     for sequence in 1..=2 {
-        let done = pass(&mut candidates, &mut refs(&mut held), &mut events,
+        let done = pass(&mut candidates, refs(&mut held, false), &mut events,
             &Runlists::empty(), &crate::engine::policy::schedule::Table::DEFAULT,
             &mut 0, sequence as u64).unwrap();
         let order: std::vec::Vec<_> = events[..done.events].iter().flatten()
