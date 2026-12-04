@@ -42,6 +42,7 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
     reader.ready = true;
     for _ in 0..2 { poll(&mut reader).unwrap(); }
     assert_eq!([0, 1].map(|k| source.ready[k].load(Ordering::Acquire)), [3, 1]);
+    source.ready[0].fetch_or(READING, Ordering::AcqRel);
     assert_ne!(source.filled.load(Ordering::Acquire), request);
     poll(&mut reader).unwrap();
     assert_eq!(source.filled.load(Ordering::Acquire), request);
@@ -53,16 +54,20 @@ fn pending_expert_reads_keep_assignments_until_success_or_failure_drains() {
     poll(&mut reader).unwrap();
     assert_eq!((source.filled.load(Ordering::Acquire), reader.posted.len(), [0, 1].map(|k| source.ready[k].load(Ordering::Acquire))), (next, 6, [3, 3]));
     // A later refusal publishes failure, retaining the accepted target until its disk fence.
-    reader.ready = false; reader.fail_at = Some(reader.posted.len() + 1);
+    reader.ready = false; reader.fail_at = Some(reader.posted.len() + 3);
     let failed = source.begin(1, &[3, 4]).unwrap();
+    poll(&mut reader).unwrap();
+    reader.ready = true;
     assert_eq!(poll(&mut reader), Err(Error::Engine));
+    source.ready[0].fetch_or(READING, Ordering::AcqRel);
     assert_eq!(source.filled.load(Ordering::Acquire), failed);
     assert_ne!(source.quiet.load(Ordering::Acquire), failed);
     assert_eq!(unsafe { source.tier.retire() }, Err(Error::State));
     reader.ready = true;
     poll(&mut reader).unwrap();
     assert_eq!(source.quiet.load(Ordering::Acquire), failed);
-    assert_eq!([3, 4].map(|expert| source.tier.slot_of(1, expert)), [None; 2]);
+    assert!(source.tier.slot_of(1, 3).is_some(), "all parts landed while the claimed failure drained");
+    assert_eq!(source.tier.slot_of(1, 4), None);
     source.start().unwrap();
     assert_eq!(source.failed.load(Ordering::Acquire), 0);
     unsafe { source.tier.retire().unwrap(); }

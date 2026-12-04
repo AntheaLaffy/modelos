@@ -2,17 +2,11 @@
 //! A charged source pool and the prompt PCIe source rule (check 27).
 extern crate std;
 use super::*;
-use modelos_core::{memory::{tier::seed::{budget, return_surplus}, ObjectMemory, Range}, platform::objects};
-use std::{alloc::{alloc_zeroed, dealloc, Layout}, sync::MutexGuard};
-
-type Memory = ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>;
+use modelos_core::{memory::{tier::seed::{budget, return_surplus}, Range}, platform::objects};
 pub(crate) struct Pool<'a> {
     filler: &'a Filler,
-    prior: Option<Memory>,
-    allocation: Layout,
-    pointer: *mut u8,
+    _memory: objects::HostPool,
     pub range: Range,
-    _serial: MutexGuard<'static, ()>,
 }
 impl Pool<'_> {
     pub fn bind_gpu(&self, address: u64) {
@@ -23,8 +17,6 @@ impl Drop for Pool<'_> {
     fn drop(&mut self) {
         unsafe {
             self.filler.fills.source.tier.retire().unwrap();
-            objects::with_memory(|m| *m = self.prior.take().unwrap());
-            dealloc(self.pointer, self.allocation);
         }
     }
 }
@@ -32,18 +24,7 @@ impl Filler {
     /// A charged pool of one chunk for `layers` x `experts` blobs of
     /// `stride` bytes.
     pub(crate) unsafe fn test_source_pool(&self, stride: u64, layers: u32, experts: u32) -> Pool<'_> {
-        let serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        let allocation =
-            Layout::from_size_align(((stride + 4096) * 16 + (4 << 20)) as usize, 2 << 20).unwrap();
-        let pointer = alloc_zeroed(allocation);
-        assert!(!pointer.is_null());
-        let prior =
-            objects::with_memory(|m| core::mem::replace(m, Memory::new(objects::NAMESPACE)));
-        objects::with_memory(|memory| memory.add_range(modelos_core::memory::Tier::Ram, Range {
-            address: pointer as u64,
-            bytes: allocation.size() as u64,
-        }))
-        .unwrap();
+        let memory = objects::HostPool::new(((stride + 4096) * 16 + (4 << 20)) as usize);
         let grant = modelos_core::model::experts::ExpertRequirements::new(0, &modelos_core::memory::tier::Sizing {
             blobs: [stride as u32; modelos_core::memory::tier::MAX_LAYERS], layers, experts, minimum_slots: 16,
         }, 0, None).unwrap();
@@ -57,26 +38,11 @@ impl Filler {
         };
         Pool {
             filler: self,
-            prior: Some(prior),
-            allocation,
-            pointer,
+            _memory: memory,
             range,
-            _serial: serial,
         }
     }
-    /// One served request for `experts` of `layer`, with no read: the
-    /// owner's assignment and release, then the request published filled.
-    fn test_serve(&self, layer: u32, experts: &[u32]) {
-        let request = self.fills.source.begin(layer, experts).unwrap();
-        let source = &self.fills.source;
-        let mut need = [0; MAX_MISSES];
-        let n = source.tier.assign(experts.iter().map(|&expert| layer * source.tier.experts() + expert), &source.slots[..experts.len()], &mut need).unwrap();
-        source.tier.release(&source.slots[..experts.len()], &need[..n], false);
-        self.fills.source.filled.store(request, Ordering::Release);
-        self.fills.source.quiet.store(request, Ordering::Release);
-    }
 }
-
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
 
@@ -95,7 +61,32 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     let alias = owner.map(GPU, pool.range.bytes);
     // The earlier chunk's request for layer 1 reads Expert 3 into a slot
     // the clock may later hand to another key.
-    filler.test_serve(1, &[3]);
+    let source = &filler.fills.source;
+    let (counts, offsets, pairs) = ([0; 8], [0; 9], [0; 1]);
+    let (n, request, _) = filler.fills.begin_dispatch(1, &[0, 1, 2, 3, 4, 5, 6, 7], Share {
+        counts: counts.as_ptr(), offsets: offsets.as_ptr(), source: pairs.as_ptr(),
+        destinations: pairs.as_ptr(), x: core::ptr::null(), ymiss: core::ptr::null_mut(),
+    }).unwrap();
+    // The source request and helper board are published before collection.
+    assert_eq!((n, source.requested.load(Ordering::Acquire), filler.fills.board.load(Ordering::Acquire)), (8, request, 1 << 32 | 8 << 16));
+    let mut need = [0; MAX_MISSES];
+    let reads = source.tier.assign((0..8).map(|expert| source.tier.experts() + expert), &source.slots[..n], &mut need).unwrap();
+    source.ready[7].store(3, Ordering::Release);
+    filler.fills.take(1, |_, _, _, _| panic!("unrouted rows do no arithmetic"));
+    filler.fills.take(0, |_, _, _, _| unreachable!());
+    assert_eq!((filler.fills.board_done.load(Ordering::Acquire), source.ready[0].load(Ordering::Acquire)), (1, 0));
+    for ready in &source.ready[..7] { ready.store(3, Ordering::Release); }
+    let board = &filler.fills as *const Fills as usize;
+    let start = &std::sync::Barrier::new(4);
+    std::thread::scope(|scope| {
+        for _ in 0..4 { scope.spawn(move || { start.wait(); unsafe { &*(board as *const Fills) }.take(1, |_, _, _, _| unreachable!()); }); }
+    });
+    filler.fills.take(1, |_, _, _, _| unreachable!());
+    assert_eq!(filler.fills.board_done.load(Ordering::Acquire), 8);
+    assert!(source.ready[..n].iter().all(|entry| entry.load(Ordering::Acquire) == 3 | modelos_core::model::experts::source::READING));
+    source.tier.release(&source.slots[..n], &need[..reads], false);
+    source.filled.store(request, Ordering::Release);
+    source.quiet.store(request, Ordering::Release);
     let slot = filler.fills.source.tier.slot_of(1, 3).unwrap();
     assert!(!filler.fills.source.tier.kept(slot));
     assert_eq!(filler.fills.source.tier.kept_gpu(1, 3), None);

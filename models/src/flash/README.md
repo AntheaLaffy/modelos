@@ -336,6 +336,12 @@ The owner declares the prelude once as a Move on the same Step. After its
 fence releases layer 0, the prompt worker encodes and posts each layer's COPY
 list through the retained Mover and exclusive lease. It collects the original
 device completion before publishing `flag_a`; its CPU Op covers those copies.
+The worker publishes its first CPU source batch and helper board before waiting
+for that COPY, so source reads and helpers progress beside the transfer. It
+collects that same batch after COPY without issuing it again. Helpers claim
+landed sources rather than waiting behind an earlier unfinished read; the
+existing board fence keeps every claim with its original row view. A source failure
+still drains accepted COPY before closing the layer's rendezvous.
 Failed completions close their rendezvous; worker failures also release the
 remaining layer flags. The Step keeps its failed result and original fences.
 The original Step retains the lease, sources, commands and flags through

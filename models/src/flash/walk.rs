@@ -117,6 +117,58 @@ pub(crate) struct Fills {
 }
 
 impl Fills {
+    /// Publish one source batch and its helper board before waiting for COPY.
+    /// The preceding batch's readers and source writers have drained.
+    pub(crate) fn begin_dispatch(&self, step: u32, experts: &[u32], rows: Share) -> Result<(usize, u32, u64)> {
+        let n = self.source.tier.claimable_prefix(step, experts)?;
+        if n == 0 { return Err(Error::Capacity); }
+        let request = self.source.begin(step, &experts[..n])?;
+        let started = super::runtime::now_ns();
+        self.board_step.store(step, Ordering::Relaxed);
+        unsafe { (*self.board_rows.get()).write(rows); }
+        self.board_done.store(0, Ordering::Relaxed);
+        self.board_error.store(0, Ordering::Relaxed);
+        // Publish count and fence together: an old helper cannot claim a new
+        // entry while still holding the previous batch's row view.
+        let fence = (self.board.load(Ordering::Relaxed) >> 32) + 1;
+        self.board.store(fence << 32 | (n as u64) << 16, Ordering::Release);
+        Ok((n, request, started))
+    }
+    /// Claim ready sources under the board fence, leaving unfinished reads
+    /// to the owner while helpers compute later sources that already landed.
+    pub(crate) fn take(&self, fence: u64, mut compute: impl FnMut(u32, usize, i32, Share) -> Result<()>) {
+        use modelos_core::model::experts::source::READING;
+        loop {
+            let cursor = self.board.load(Ordering::Acquire);
+            if cursor >> 32 != fence { return; }
+            let count = (cursor >> 16) as usize & 0xffff;
+            let claimed = cursor as usize & 0xffff;
+            if claimed >= count { return; }
+            let Some((entry, value)) = (claimed..count).chain(0..claimed).find_map(|entry| {
+                let value = self.source.ready[entry].load(Ordering::Acquire);
+                (value & READING == 0 && (value == 3 || self.source.failed.load(Ordering::Acquire) != 0))
+                    .then_some((entry, value))
+            }) else { return; };
+            // Reserve fence credit before touching a claim bit: a late helper
+            // cannot claim from a new batch through the previous row view.
+            if self.board.compare_exchange(cursor, cursor + 1, Ordering::AcqRel, Ordering::Acquire).is_err() { continue; }
+            if self.source.ready[entry].compare_exchange(value, value | READING, Ordering::AcqRel, Ordering::Acquire).is_err() {
+                self.board.fetch_sub(1, Ordering::AcqRel);
+                continue;
+            }
+            let step = self.board_step.load(Ordering::Relaxed);
+            let expert = (self.source.entries[entry].load(Ordering::Relaxed) % self.source.tier.experts()) as i32;
+            self.progress.store(step << 16 | 4 << 8 | entry as u32 & 0xff, Ordering::Relaxed);
+            let rows = unsafe { (*self.board_rows.get()).assume_init() };
+            if unsafe { rows.counts.add(expert as usize).read() } != 0 {
+                let slot = self.source.slots[entry].load(Ordering::Relaxed) as usize;
+                if self.source.failed.load(Ordering::Acquire) != 0 || compute(step, slot, expert, rows).is_err() {
+                    self.board_error.store(1, Ordering::Release);
+                }
+            }
+            self.board_done.fetch_add(1, Ordering::AcqRel);
+        }
+    }
     /// Workers observe the owner's source fence without accessing its reader,
     /// allocator or device rings, which stay on the serialized owner core.
     fn poll_ple(&self) -> core::task::Poll<Result<()>> {
@@ -476,7 +528,7 @@ pub(crate) struct Walk<'a> {
     width: usize,
     #[cfg(any(all(feature = "kernel", target_os = "none"), feature = "linux-vendor"))]
     formats: [Option<(modelos_core::engine::cpu::Format, modelos_core::engine::cpu::Layout)>; MAX_LAYERS],
-    fills: *const Fills,
+    pub(crate) fills: *const Fills,
     /// The RAM tier, read for the blobs it already holds (`slot_of`).
     tier: *const modelos_core::memory::tier::RamTier,
     scratch: *mut Scratch,
@@ -663,105 +715,23 @@ impl<'a> Walk<'a> {
     pub(crate) fn pool_gpu(&self, layer: u32, expert: u32) -> Option<u64> {
         unsafe { &*self.tier }.kept_gpu(layer, expert).map(|gpu| gpu.0)
     }
-    /// One PCIe group of the plan's second list: `expert`'s rows, its blob
-    /// at `blob`, staged into `into` (0: the staging ring). Its rows are the
-    /// GPU's, zeroed in `ymiss` as a hit's.
-    fn pcie_group(
-        &self,
-        q: usize,
-        entries: &mut usize,
-        expert: u32,
-        blob: u64,
-        into: u64,
-    ) {
-        unsafe {
-            self.ptr2.add(q).write_volatile(blob);
-            self.dst2.add(q).write_volatile(into);
-            self.start2.add(q).write_volatile(*entries as i32);
-            for (token, i) in self.window().rows(expert as usize) {
-                self.dst.add(*entries).write_volatile(i as i32);
-                self.tok.add(*entries).write_volatile(token as i32);
-                core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width);
-                *entries += 1;
-            }
-        }
-    }
     /// A helper's walk: the same views, its own scratch.
     pub(crate) fn helper(&self, scratch: *mut Scratch) -> Self {
         Self { scratch, ..*self }
     }
-    /// Take and compute the board's entries of `fence` until none are
-    /// left. An entry is taken by moving the board's cursor past it, so the
-    /// step, rows and slots read before the move are that fence's.
-    fn take(&self, fence: u64) {
-        let fills = unsafe { &*self.fills };
-        loop {
-            let cursor = fills.board.load(Ordering::Acquire);
-            if cursor >> 32 != fence {
-                return;
-            }
-            let step = fills.board_step.load(Ordering::Relaxed);
-            let count = (cursor >> 16) as u32 & 0xffff;
-            let entry = cursor as u32 & 0xffff;
-            if entry >= count || entry as usize >= MAX_MISSES {
-                return;
-            }
-            if fills
-                .board
-                .compare_exchange(cursor, cursor + 1, Ordering::AcqRel, Ordering::Acquire)
-                .is_err()
-            {
-                continue;
-            }
-            let expert = (fills.source.entries[entry as usize].load(Ordering::Relaxed) % fills.source.tier.experts()) as i32;
-            self.mark(step, 4, entry as usize);
-            // Claim first: this fence cannot replace its row view until
-            // every claimed entry has published board_done.
-            let rows = unsafe { (*fills.board_rows.get()).assume_init() };
-            if unsafe { rows.counts.add(expert as usize).read() } != 0 {
-                let ready = &fills.source.ready[entry as usize];
-                while ready.load(Ordering::Acquire) != 3 && fills.source.failed.load(Ordering::Acquire) == 0 {
-                    unsafe { modelos_core::platform::wait::mos_role_wait_word(ready.as_ptr(), 3, 4096); }
-                }
-                let slot = fills.source.slots[entry as usize].load(Ordering::Relaxed) as usize;
-                if fills.source.failed.load(Ordering::Acquire) != 0 || self.compute(step, slot, expert, rows).is_err() {
-                    fills.board_error.store(1, Ordering::Release);
-                }
-            }
-            fills.board_done.fetch_add(1, Ordering::AcqRel);
-        }
-    }
     /// Stream the ordered layer sources through the existing RAM tier. Each
     /// blob releases its CPU readers as its parts land, beside later reads.
     /// The next batch reuses slots only after both readers and writers drain.
-    pub(crate) fn dispatch(&self, step: u32, mut experts: &[u32], rows: Share) -> Result<()> {
-        let source = unsafe { &(*self.fills).source };
+    pub(crate) fn dispatch(&self, step: u32, mut experts: &[u32], rows: Share, mut prepared: Option<(usize, u32, u64)>) -> Result<()> {
+        let fills = unsafe { &*self.fills };
+        let source = &fills.source;
         while !experts.is_empty() {
-            let n = source.tier.claimable_prefix(step, experts)?;
-            if n == 0 { return Err(Error::Capacity); }
+            let (n, request, started) = prepared.take()
+                .map_or_else(|| fills.begin_dispatch(step, experts, rows), Ok)?;
             self.mark(step, 3, n);
-            let request = source.begin(step, &experts[..n])?;
-            let started = super::runtime::now_ns();
-            let fills = unsafe { &*self.fills };
-            fills.board_step.store(step, Ordering::Relaxed);
-            unsafe { (*fills.board_rows.get()).write(rows); }
-            fills.board_done.store(0, Ordering::Relaxed);
-            fills.board_error.store(0, Ordering::Relaxed);
-            // The count is in the board word with the fence, so an entry is
-            // taken only while its own fence is open. With the count in a
-            // field of its own, a helper that found the last fence fully
-            // taken could read this one's larger count before the fence
-            // moved, take one past the old end, compute it over a mix of the two
-            // steps and count it as done for this one: rows of `ymiss` changed
-            // after they were written and the walk raised `flag` while a helper
-            // was still writing (`late` 18 and 23 in graph-native-route-co11
-            // and co12; picks differing at 1 to 3 of 256 positions a boot).
-            let fence = (fills.board.load(Ordering::Relaxed) >> 32) + 1;
-            fills
-                .board
-                .store(fence << 32 | (n as u64) << 16, Ordering::Release);
-            self.take(fence);
+            let fence = fills.board.load(Ordering::Acquire) >> 32;
             while fills.board_done.load(Ordering::Acquire) < n as u32 {
+                fills.take(fence, |step, slot, expert, rows| self.compute(step, slot, expert, rows));
                 unsafe { modelos_core::platform::wait::mos_role_wait_word(fills.board_done.as_ptr(), n as u32, 4096); }
             }
             fills.pool_ns.fetch_add(super::runtime::now_ns().saturating_sub(started), Ordering::Relaxed);
@@ -817,7 +787,8 @@ impl<'a> Walk<'a> {
             {
                 return core::task::Poll::Ready(Ok(()));
             }
-            self.take(fills.board.load(Ordering::Acquire) >> 32);
+            fills.take(fills.board.load(Ordering::Acquire) >> 32,
+                |step, slot, expert, rows| self.compute(step, slot, expert, rows));
             return core::task::Poll::Pending;
         }
         let result = match kernel {
@@ -858,7 +829,9 @@ impl<'a> Walk<'a> {
         let body = (kernel == PROMPT).then(|| unsafe {
             &*(args as *const super::runtime::PromptBody<'_>)
         });
-        core::task::ready!(unsafe { &*self.fills }.poll_ple())?;
+        // A prefetched source failure still owes the accepted COPY its fence.
+        let copying = body.is_some_and(|body| body.groups.get().is_some());
+        if !copying { core::task::ready!(unsafe { &*self.fills }.poll_ple())?; }
         let fills = unsafe { &*self.fills };
         let (round, steps) = body.map_or((args, rows.first), |body| (body.ticket.get().step, body.layers));
         let k = fills.walked.load(Ordering::Acquire);
@@ -872,6 +845,7 @@ impl<'a> Walk<'a> {
         if let Some(body) = body {
             self.mark(k, 1, 0);
             if !unsafe { body.step(self, k) }? { return Poll::Pending; }
+            if copying { core::task::ready!(fills.poll_ple())?; }
         } else {
             self.walk_step(k, rows)?;
         }
@@ -969,11 +943,21 @@ impl<'a> Walk<'a> {
                 },
                 |expert| self.pool_gpu(step, expert),
                 |q, expert, blob, into| {
-                    self.pcie_group(q, &mut entries, expert, blob, into);
+                    self.ptr2.add(q).write_volatile(blob);
+                    self.dst2.add(q).write_volatile(into);
+                    self.start2.add(q).write_volatile(entries as i32);
+                    for (token, i) in self.window().rows(expert as usize) {
+                        self.dst.add(entries).write_volatile(i as i32);
+                        self.tok.add(entries).write_volatile(token as i32);
+                        core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width);
+                        entries += 1;
+                    }
                     Ok(())
                 },
             )
         }?;
+        let cpu = &misses[fetches..fetches + cpu];
+        let prepared = (!cpu.is_empty()).then(|| fills.begin_dispatch(step, cpu, self.window())).transpose()?;
         unsafe {
             self.start2.add(fetches).write_volatile(entries as i32);
             self.counts.write_volatile(groups as i32);
@@ -985,8 +969,8 @@ impl<'a> Walk<'a> {
             (*self.flag_a).store(step + 1, Ordering::Release);
             (*self.flag_b).store(step + 1, Ordering::Release);
         }
-        self.mark(step, 2, cpu);
-        self.dispatch(step, &misses[fetches..fetches + cpu], self.window())?;
+        self.mark(step, 2, cpu.len());
+        self.dispatch(step, cpu, self.window(), prepared)?;
         self.mark(step, 5, missed);
         Ok(())
     }

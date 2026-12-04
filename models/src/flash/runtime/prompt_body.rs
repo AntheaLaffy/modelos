@@ -45,7 +45,7 @@ pub(crate) struct PromptBody<'a> {
     #[cfg(target_os = "linux")]
     pub(in crate::flash::runtime) vendor_copy: UnsafeCell<Option<crate::linux::VendorCopy<'a>>>,
     pub(crate) ticket: Cell<Ticket>,
-    groups: Cell<Option<(Summary, u32)>>,
+    pub(crate) groups: Cell<Option<(Summary, u32, Option<(usize, u32, u64)>)>>,
 }
 
 impl<'a> PromptBody<'a> {
@@ -83,9 +83,10 @@ impl<'a> PromptBody<'a> {
         let c = self.composition;
         let g = c.layout();
         let policy = c.join_bank().layer(layer);
-        let (ids, mut tables) = c.routing(self.rows.get());
         let list = (&*c.host_pointer(HostBuffer::Prelude).cast::<PreludeCopies>()).list.get().cast::<CopyOperands>();
-        let (summary, gpu) = if let Some(groups) = self.groups.get() { groups } else {
+        let cached = self.groups.get();
+        let (summary, gpu, mut prepared) = if let Some(groups) = cached { groups } else {
+            let (ids, mut tables) = c.routing(self.rows.get());
             let summary = tables.build(ids, g.top_k, policy, false)?;
             let gpu_order = &tables.order[..summary.gpu_experts];
             let ring = c.device(DeviceBuffer::StreamRing).address();
@@ -119,23 +120,25 @@ impl<'a> PromptBody<'a> {
             }
             starts.add(groups).write(summary.gpu_rows);
             c.host_pointer(HostBuffer::GroupCounts).cast::<u32>().write(groups as u32);
-            self.groups.set(Some((summary, gpu as u32)));
-            (summary, gpu as u32)
+            (summary, gpu as u32, None)
         };
-        if self.pcie.get() && !self.copy(&Move::EMPTY.listed(list as u64, gpu))? { return Ok(false); }
-        self.groups.set(None);
-        let cpu = &tables.order[summary.gpu_experts..summary.experts];
-        fence(Ordering::SeqCst);
-        (*walk.flag_a).store(layer + 1, Ordering::Release);
+        let cpu = core::slice::from_raw_parts(c.host_pointer(HostBuffer::Order).cast::<u32>()
+            .add(summary.gpu_experts), summary.experts - summary.gpu_experts);
         let share = Share {
-            source: tables.source.as_ptr(), offsets: tables.offsets.as_ptr(),
-            counts: tables.counts.as_ptr(), destinations: tables.identity.as_ptr(),
+            source: c.host_pointer(HostBuffer::Source).cast(), offsets: c.host_pointer(HostBuffer::Offsets).cast(),
+            counts: c.host_pointer(HostBuffer::Counts).cast(), destinations: c.host_pointer(HostBuffer::Identity).cast(),
             x: c.host_pointer(HostBuffer::Input).cast(),
             ymiss: c.host_pointer(HostBuffer::Routed).cast(),
         };
-        // The same source stream serves prompt and captured workers. Scan's
-        // order includes unrouted keys; only keys with rows do arithmetic.
-        walk.dispatch(layer, cpu, share)?;
+        if cached.is_none() {
+            prepared = (!cpu.is_empty()).then(|| (&*walk.fills).begin_dispatch(layer, cpu, share)).transpose()?;
+            self.groups.set(Some((summary, gpu, prepared)));
+        }
+        if self.pcie.get() && !self.copy(&Move::EMPTY.listed(list as u64, gpu))? { return Ok(false); }
+        self.groups.set(None);
+        fence(Ordering::SeqCst);
+        (*walk.flag_a).store(layer + 1, Ordering::Release);
+        walk.dispatch(layer, cpu, share, prepared)?;
         Ok(true)
     }
 }
