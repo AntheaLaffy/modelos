@@ -137,20 +137,18 @@ impl Connection {
         send_at: 0,
         refusal: None,
     };
-    /// Retire the served request and keep bytes belonging to the next request.
+    /// Retire the request, retaining both buffers and the next request's bytes.
     pub fn restart(&mut self) {
         let end = self.length + self.body;
-        let have = self.have.saturating_sub(end);
-        let mut input = core::mem::take(&mut self.input);
-        input.copy_within(end..self.have, 0);
-        input.truncate(have);
+        self.input.copy_within(end..self.have, 0);
         *self = Self {
             session: self.session,
             read_eof: self.read_eof,
             used: true,
             served: self.served,
-            have,
-            input,
+            have: self.have.saturating_sub(end),
+            input: core::mem::take(&mut self.input),
+            unsent: core::mem::take(&mut self.unsent),
             ..Self::EMPTY
         };
     }

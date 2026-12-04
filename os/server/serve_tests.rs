@@ -47,14 +47,14 @@ fn idle_reads_keep_the_connection_buffer_until_the_connection_retires() {
     let mut p = Peer::new(4);
     let (client, _) = p.connect();
     let mut connections = [Connection::EMPTY];
-    connections[0].used = true;
+    connections[0] = Connection { used: true, unsent: Vec::with_capacity(512), ..Connection::EMPTY };
     assert_eq!(read(&mut connections, 1), Ok(0));
     assert_eq!(connections[0].input.len(), 1024);
-    let buffer = connections[0].input.as_ptr();
+    let buffer = (connections[0].input.as_ptr(), connections[0].unsent.as_ptr());
     for now in 2..10 {
         assert_eq!(read(&mut connections, now), Ok(0));
         assert_eq!(connections[0].input.len(), 1024);
-        assert_eq!(connections[0].input.as_ptr(), buffer);
+        assert_eq!(connections[0].input.as_ptr(), buffer.0);
         assert_eq!(connections[0].have, 0);
         assert!(!connections[0].read_eof);
     }
@@ -65,14 +65,17 @@ fn idle_reads_keep_the_connection_buffer_until_the_connection_retires() {
     assert!(have > 0);
     assert_eq!(read(&mut connections, 11), Ok(0));
     assert_eq!(connections[0].have, have);
-    assert_eq!(connections[0].input.as_ptr(), buffer);
+    assert_eq!(connections[0].input.as_ptr(), buffer.0);
     p.send(client, b"\r\n");
     assert_eq!(read(&mut connections, 12), Ok(1));
     let mut out = [0u8; 512];
     assert_eq!(reply(&mut connections, &mut out), Ok(1));
     assert!(p.received(client).ends_with(b"\r\n\r\n{\"internal_states\":[]}"));
     assert_eq!(connections[0].phase, Phase::Head);
-    assert_eq!((connections[0].input.as_ptr(), connections[0].input.capacity()), (buffer, 1024));
+    assert_eq!(
+        (connections[0].input.as_ptr(), connections[0].input.capacity(), connections[0].unsent.as_ptr(), connections[0].unsent.capacity()),
+        (buffer.0, 1024, buffer.1, 512)
+    );
     p.abort(client);
     assert_eq!(read(&mut connections, 13), Err(Error::Engine));
     assert_eq!(retire_connections(
@@ -271,6 +274,12 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     connections[0].instance = 2;
     connections[0].session = 7;
     connections[0].live = 1;
+    connections[0].count = 1;
+    connections[0].length = 3;
+    connections[0].input = b"oldGET /server_info HTTP/1.1\r\n\r\n".to_vec();
+    connections[0].have = connections[0].input.len();
+    connections[0].unsent = Vec::with_capacity(256);
+    let buffers = (connections[0].input.as_ptr(), connections[0].unsent.as_ptr());
     let mut p = Peer::new(4);
     let (client, _) = p.connect();
     let mut output = std::vec![0u8; 1024];
@@ -278,10 +287,7 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     // A stack that cannot advance to the pass's instant cannot send.
     assert_eq!(
         drain(
-            0,
-            &mut connections,
-            &[Some(event)],
-            &mut output,
+            0, &mut connections, &[Some(event)], &mut output,
             |_, _| {
                 attempts += 1;
                 Ok(())
@@ -291,15 +297,11 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
         ),
         Err(Error::Engine)
     );
-    assert_eq!(attempts, 0);
-    assert_eq!(connections[0].live, 1);
+    assert_eq!((attempts, connections[0].live), (0, 1));
     assert_eq!(connections[0].terminal_rows[0].unwrap().handle, event.handle);
     assert_eq!(
         drain(
-            p.now,
-            &mut connections,
-            &[],
-            &mut output,
+            p.now, &mut connections, &[], &mut output,
             |id, e| {
                 assert_eq!(id, 2);
                 assert_eq!(e.handle, event.handle);
@@ -314,10 +316,7 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     assert_eq!(connections[0].live, 1);
     assert!(connections[0].released < connections[0].ended);
     drain(
-        p.now,
-        &mut connections,
-        &[],
-        &mut output,
+        p.now, &mut connections, &[], &mut output,
         |id, e| {
             assert_eq!((id, e.session, e.handle), (2, 7, event.handle));
             attempts += 1;
@@ -330,12 +329,13 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     assert_eq!(attempts, 2);
     assert_eq!(connections[0].live, 0);
     assert_eq!(connections[0].released, connections[0].ended);
+    assert_eq!((connections[0].input.as_ptr(), connections[0].unsent.as_ptr()), buffers);
+    assert_eq!((connections[0].have, connections[0].send_at), (b"GET /server_info HTTP/1.1\r\n\r\n".len(), 0));
+    assert_eq!(read(&mut connections, p.now), Ok(1));
+    assert_eq!(connections[0].route, http::Route::ServerInfo);
     assert!(!p.received(client).is_empty(), "the frame left once");
     drain(
-        p.now,
-        &mut connections,
-        &[],
-        &mut output,
+        p.now, &mut connections, &[], &mut output,
         |_, _| panic!("terminal released twice"),
         |_, _, _, _, _| Ok(None),
         |_| {},
