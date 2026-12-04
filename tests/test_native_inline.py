@@ -1,27 +1,26 @@
 """Generic native-directory readonly RAW inputs, using inert host records."""
-import copy
-import struct
+import json
+from tools.arch import publish
 import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 from tests import test_native_rebind
-from kernels.capture.image import native_descriptor,native_image
+from kernels.capture.image import native_descriptor
 
 class NativeInline(unittest.TestCase):
     def test_raw_view_keeps_bank_extent_and_adds_only_declared_directory_bytes(self):
-        with tempfile.TemporaryDirectory() as temp:
-            old,_,_,_=test_native_rebind.NativeRebindWriter().fixture(Path(temp));m=copy.deepcopy(old)
-            row=m['layout']['tensors'][0];row['dtype']='RAW';payload=(b'\x00HOST\xffOPAQUE\x00'*400)[:row['bytes']]
-            row['inline_bytes']=payload.hex();raw=native_descriptor.encode(m)
-            at=native_descriptor.HEADER.size;record=native_descriptor.TENSOR.unpack_from(raw,at);inline=struct.unpack_from('<I',raw,at+36)[0]
-            self.assertEqual(record[1],1);self.assertEqual(record[2:4],(row['offset'],row['bytes']))
-            self.assertEqual(raw[inline:inline+row['bytes']],payload)
-            base=copy.deepcopy(m);del base['layout']['tensors'][0]['inline_bytes']
-            legacy=native_descriptor.encode(base);self.assertEqual(len(raw)-len(legacy),len(payload));self.assertEqual(inline,len(legacy))
-            body=native_image.align(m['layout']['programs_offset']+m['layout']['programs_bytes']);base=dict(m,layout=dict(m['layout'],bytes=body))
-            page,data,info=native_descriptor.publication(base,native_image.transport_header(base));self.assertIn(raw,data)
-            self.assertEqual(native_image.HEADER.unpack_from(page)[4:10],tuple(m['layout'][k] for k in ['weights_offset','weights_bytes','rope_offset','rope_bytes','programs_offset','programs_bytes']))
-            self.assertEqual(info['image_bytes'],info['offset']+len(data))
+        with tempfile.TemporaryDirectory() as temp, patch.dict(publish.paths,gpu_lock=Path(temp)/'gpu.lock'):
+            root=Path(temp);old,_,_,_=test_native_rebind.NativeRebindWriter().fixture(root)
+            old['runtime_descriptor']['format']='modelos-native-descriptor-v1'
+            (root/'image.json').write_text(json.dumps(old));disk=root/'image.bin'
+            inode=disk.stat().st_ino;tail=old['runtime_descriptor']['offset'];before=disk.read_bytes()
+            new=publish.publish(root,root,{})
+            self.assertEqual(new['runtime_descriptor']['format'],'modelos-image-directory-v11')
+            data=b'HOST RECORD';new=publish.publish(root,root,{'modelos.arch':data})
+            self.assertEqual(bytes.fromhex(new['layout']['tensors'][-1]['inline_bytes']),data)
+            self.assertEqual(disk.read_bytes()[4096:tail],before[4096:tail]);self.assertEqual(disk.stat().st_ino,inode)
+            with disk.open('rb') as stream:native_descriptor.read_published(new,stream)
 
     def test_arithmetic_or_truncated_inline_view_is_not_a_raw_metadata_input(self):
         with tempfile.TemporaryDirectory() as temp:

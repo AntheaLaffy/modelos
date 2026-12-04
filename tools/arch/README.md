@@ -6,8 +6,8 @@ the Flash parts file (`MODELOS_FLASH_PARTS`), with a JSON description. It runs
 on the host, without a GPU.
 
 ```bash
-export MODELOS_QWEN35_IMAGE=/local-nvme/model-disks/qwen3.8-27b-nvfp4-recipe-r3/image.bin
-CARGO_BUILD_JOBS=4 cargo run --release --manifest-path tools/arch/Cargo.toml -- dump q27 <output-dir> 1
+CARGO_BUILD_JOBS=4 cargo run --release --manifest-path tools/arch/Cargo.toml -- records \
+  /local-nvme/model-disks/qwen3.8-27b-nvfp4-image-v2/image.bin <output-dir>
 ```
 
 `modelos-arch-host dense-graph <image.bin> <out>` writes the dense `modelos.arch`
@@ -104,7 +104,10 @@ writer lease, without exclusive artifact leases during Cargo queue waits.
 then acquire the artifact leases. The prior boot receipt stays until that phase.
 It also regenerates the Flash architecture catalogue in the existing cold-parts
 file. Original tensor and program payload bytes retain their offsets; only
-metadata changes. Identical records leave the files untouched. This keeps the
+metadata changes. Retained capture banks must first be explicitly published with
+`python3 -m kernels.capture publish SOURCE_DIR --output OUTPUT_DIR --catalog models/catalog/qwen3.8-27b-nvfp4.toml`
+into the version-2 Image directory; evaluation and record export read only that
+format. The current directory format is published even when record bytes match. This keeps the
 Image's declared preparation shapes paired with the runtime that consumes them,
 including on a runner whose model disks predate a graph format change.
 
