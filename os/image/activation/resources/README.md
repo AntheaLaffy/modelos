@@ -120,8 +120,9 @@ not gate a new execution shape. The physical allocator still supplies or refuses
 the backing. Only the selected
 source is copied into the fixed binding slot. Existing sources survive capacity
 refusals. C7 owns the Image-local shape index as well as the immutable bytes; its keys
-carry only command shape and dimensions. Dense
-park/wake reissues only the binding slots and keeps those sources and their
-allocator position. Models whose bindings still embed fixed addresses clear
-their index on detach and retain the original empty-cache reset. Final C7
-retirement drops the index before releasing initial or additional RAM.
+carry only command shape and dimensions. Park/wake reissues the binding slots
+and keeps those sources and their allocator position for dense, hybrid and
+Flash Images. Binding relocates slot descriptors, signals, timing, context roots,
+worker flags, COPY operands and declared row/state arguments; fixed operands
+remain with their retained Mapping owners. Final C7 retirement drops the index
+before releasing initial or additional RAM.

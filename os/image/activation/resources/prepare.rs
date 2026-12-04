@@ -176,10 +176,6 @@ impl PrepareBackings {
     /// The serialized activation owner keeps this backing and every other CPU
     /// writer excluded through the returned model Binding's full lifetime.
     pub(crate) unsafe fn handoff(&mut self) -> Result<PreparationHandoff<'static>> {
-        if self.sources.as_ref().is_some_and(|s| (&*s.cache.get()).is_empty()) {
-            self.sources.as_ref().unwrap().retire()?;
-            self.sources = None;
-        }
         let mappings = core::array::from_fn(|index| {
             self.allocations[index]
                 .mapped
@@ -353,7 +349,9 @@ mod tests {
         let slots = original.allocations.as_ptr();
         let mut moved = alloc::boxed::Box::new(original);
         assert_eq!(moved.allocations.as_ptr(), slots);
-        assert!(unsafe { moved.handoff() }.unwrap().slots.iter().all(Option::is_none));
+        let handoff = unsafe { moved.handoff() }.unwrap();
+        assert!(handoff.slots.iter().all(Option::is_none));
+        assert!(Rc::ptr_eq(&handoff.template, &unsafe { moved.handoff() }.unwrap().template));
     }
 
     #[test]
@@ -373,12 +371,10 @@ mod tests {
         let device = memory.map(0x500000000, 4096);
         let mappings = [&ram as *const _, &device as *const _];
         let empty = unsafe { mapped_range(RegionRequirement::default(), &mappings) };
-        assert_eq!(empty.bytes(), 0);
-        assert_eq!(empty.mapping().object(), ram.object());
+        assert_eq!((empty.bytes(), empty.mapping().object()), (0, ram.object()));
         let descriptors = unsafe { mapped_range(region(1, 256, 512), &mappings) };
         assert_eq!(descriptors.address(), device.virtual_address() + 256);
-        assert_eq!(descriptors.bytes(), 512);
-        assert_eq!(descriptors.mapping().object(), device.object());
+        assert_eq!((descriptors.bytes(), descriptors.mapping().object()), (512, device.object()));
         memory.retire(device);
         memory.retire(ram);
     }

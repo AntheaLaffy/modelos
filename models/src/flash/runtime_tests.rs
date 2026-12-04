@@ -354,19 +354,19 @@ fn flash_declares_and_retains_the_c7_preparation_handoff() {
         assert!(context.preparation_layout(modelos_core::model::graph::ShapeClassId(shape.0 + 100), state, 2048).unwrap().is_none());
         let preparation_layout = context.preparation_layout(shape, state, 2048).unwrap().unwrap();
         for slot in preparation_layout.slots.map(Option::unwrap) {
-            assert_eq!(slot.descriptor_source, preparation_layout.template_descriptors);
-            assert_eq!(slot.descriptors, preparation_layout.template_descriptors);
-            assert_eq!(slot.push, preparation_layout.template_push);
+            assert_eq!((slot.descriptor_source, slot.descriptors, slot.push),
+                (preparation_layout.template_descriptors, preparation_layout.template_descriptors, preparation_layout.template_push));
         }
         let mut owner = support::Owner::new();
         let mapping = owner.map(0xc000000000, preparation_support::capacity(preparation_layout));
         let mut bytes = std::vec![0; mapping.bytes() as usize + preparation_support::alignment(preparation_layout)];
         let (handoff, _, _, _) = unsafe { preparation_support::handoff(preparation_layout, &mapping, &mut bytes) };
-        assert_eq!(handoff.slots[0].as_ref().unwrap().storage.rows.bytes(), 0);
-        assert_eq!(handoff.slots[0].as_ref().unwrap().storage.readback.bytes(), 0);
+        assert_eq!((handoff.slots[0].as_ref().unwrap().storage.rows.bytes(), handoff.slots[0].as_ref().unwrap().storage.readback.bytes()), (0, 0));
+        let sources = handoff.template.clone();
+        unsafe { (&mut *sources.cache.get()).push((modelos_core::model::graph::TemplateKey { shape, mask: 0, dimensions: [0; 20] }, modelos_core::image::activation::resources::ProgramImage::Vendor(std::vec::Vec::new()))); }
         unsafe { context.initialize_program_preparation(1, handoff) }.unwrap();
-        // Retire the typed views before the original owner releases its Mapping.
         unsafe { context.retire(); std::alloc::dealloc(cpu, layout); }
+        assert_eq!(unsafe { &*sources.cache.get() }.len(), 1, "C7 retains the recorded source after model views retire");
         owner.retire(mapping);
     }).unwrap().join().unwrap();
 }

@@ -474,7 +474,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         *self.slot.get() = None;
         self.filler.fills.resident_view.set(None);
         *self.execution.get() = None;
-        if let Some(preparation) = (&*self.preparation.get()).as_ref() { (&mut *preparation.template.cache.get()).clear(); }
         *self.preparation.get() = None;
         *self.state_banks.get() = [const { None }; flash::runtime::MAX_REQUESTS];
         *self.state_range.get() = None;
