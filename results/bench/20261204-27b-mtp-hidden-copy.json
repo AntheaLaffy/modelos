@@ -1,0 +1,151 @@
+{
+  "date": "2026-12-04",
+  "source_base": "43acba265",
+  "scope": "Coalesce each verified Request's adjacent true-hidden columns into one existing CE transfer.",
+  "review": {
+    "draft_and_verify": "The planner retains up to three target candidates and two draft passes. Multi-query target and prime shapes use the original padded matrix specialization; draft heads sample one selected tail row.",
+    "submission_and_host_sync": "Target, greedy verification, accepted-state promotion and drafts are recorded in one GPU Program and submitted as one Step. Host collection reads target/draft cells after its enclosing fence; no host wait between draft passes was found.",
+    "named_cost": "Wave::copy_ports saved every verified hidden column with its own CE COPY and acquire. The Request columns are adjacent in both MtpTarget and state::Layout::mtp_hidden, so these serial transfers can be one equal-byte transfer.",
+    "remaining_work": "The recorded three-candidate, two-draft Program still has 1198 kernels and 294 compute roots with canonical input state. Verification still uses serial original convolution calls and per-column histories in 48 GDN layers, plus original index-select promotion. These are command counts, not a device timing attribution."
+  },
+  "conditions": "Original sole 27B Image CUBINs and retained producer metadata at t-0958-hybrid-records; production recorder, emulated MMU and device completion, no GPU arithmetic. Both Step slots, Request slots, two/three target candidates and previous counts 0/1/2/3.",
+  "command_counts": [
+    {
+      "before": {
+        "target_rows": 3,
+        "previous": 0,
+        "descriptor_bytes": 2384512,
+        "start": 0,
+        "push_words": 13909,
+        "kernels": 1198,
+        "compute_roots": 294,
+        "copies": 398
+      },
+      "after": {
+        "target_rows": 3,
+        "previous": 0,
+        "descriptor_bytes": 2384512,
+        "start": 0,
+        "push_words": 13863,
+        "kernels": 1198,
+        "compute_roots": 294,
+        "copies": 396
+      }
+    },
+    {
+      "before": {
+        "target_rows": 2,
+        "previous": 1,
+        "descriptor_bytes": 2310784,
+        "start": 0,
+        "push_words": 13886,
+        "kernels": 1150,
+        "compute_roots": 294,
+        "copies": 397
+      },
+      "after": {
+        "target_rows": 2,
+        "previous": 1,
+        "descriptor_bytes": 2310784,
+        "start": 0,
+        "push_words": 13863,
+        "kernels": 1150,
+        "compute_roots": 294,
+        "copies": 396
+      }
+    },
+    {
+      "before": {
+        "target_rows": 3,
+        "previous": 2,
+        "descriptor_bytes": 2384512,
+        "start": 0,
+        "push_words": 15781,
+        "kernels": 1198,
+        "compute_roots": 342,
+        "copies": 446
+      },
+      "after": {
+        "target_rows": 3,
+        "previous": 2,
+        "descriptor_bytes": 2384512,
+        "start": 0,
+        "push_words": 15735,
+        "kernels": 1198,
+        "compute_roots": 342,
+        "copies": 444
+      }
+    },
+    {
+      "before": {
+        "target_rows": 2,
+        "previous": 3,
+        "descriptor_bytes": 2310784,
+        "start": 0,
+        "push_words": 13886,
+        "kernels": 1150,
+        "compute_roots": 294,
+        "copies": 397
+      },
+      "after": {
+        "target_rows": 2,
+        "previous": 3,
+        "descriptor_bytes": 2310784,
+        "start": 0,
+        "push_words": 13863,
+        "kernels": 1150,
+        "compute_roots": 294,
+        "copies": 396
+      }
+    },
+    {
+      "before": {
+        "target_rows": 3,
+        "previous": 0,
+        "descriptor_bytes": 2384512,
+        "start": 0,
+        "push_words": 13909,
+        "kernels": 1198,
+        "compute_roots": 294,
+        "copies": 398
+      },
+      "after": {
+        "target_rows": 3,
+        "previous": 0,
+        "descriptor_bytes": 2384512,
+        "start": 0,
+        "push_words": 13863,
+        "kernels": 1198,
+        "compute_roots": 294,
+        "copies": 396
+      }
+    }
+  ],
+  "correctness": "Existing whole-wave test checks the exact combined source, destination and byte extent. Existing replay test now checks the saved extent for both target counts and both binding slots. Accepted-column promotion, target-only tails, shifted prompt inputs and draft output banks remain covered. No kernel, projection recipe, draft depth or benchmark configuration changes.",
+  "baseline_failure": {
+    "test": "qwen3::execution::mtp::program_tests::verification_row_distributions_and_wake_mappings_share_the_recording",
+    "condition": "MODELOS_HYBRID_PREVIEW=t-0958-hybrid-records",
+    "observed": [
+      64,
+      64
+    ],
+    "expected": [
+      2048,
+      2048
+    ],
+    "reproduced_with": "Original forward.rs from source_base; unchanged failing fixture and shape records. The failure is excluded from the final focused runs after baseline reproduction.",
+    "logs": [
+      "mtp-after.log",
+      "row-distribution-baseline.log"
+    ]
+  },
+  "production_line_delta": -1,
+  "test_line_delta": -2,
+  "device_timing": "No new device TPOT or throughput measurement; use the next existing frozen 27B/MTP and AgentX check for coherent output, accepted prefixes and TPOT.",
+  "validation_evidence": "/workspaces/.agent-state/coordinator/pod-agents/t-1319-lab-perf-27b-mtp-decode-speed/evidence",
+  "validation": {
+    "focused": "21 passing tests per ordinary/kernel configuration; two source-capture GDN cases remain ignored in each. The separately reproduced baseline shape assertion is excluded.",
+    "compile": "os and models lib/tests no-run in ordinary/kernel configurations; actual x86_64-unknown-none release role build.",
+    "logs": "validation.json and per-command logs in validation_evidence; final merged-tree verification will be recorded under rebased/."
+  }
+}

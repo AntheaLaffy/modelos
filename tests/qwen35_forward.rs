@@ -434,15 +434,10 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                 target.address(),
                 3 * model.schema().facts().hidden * 2,
             )));
-            for column in 0..3 {
-                let hidden = state_layout
-                    .mtp_hidden(wave.state, 2, column);
-                assert!(copies.contains(&(
-                    target.address() + u64::from(column) * state_layout.hidden_row_bytes(),
-                    hidden.address(),
-                    state_layout.hidden_row_bytes() as u32,
-                )));
-            }
+            let hidden = state_layout.mtp_hidden(wave.state, 2, 0);
+            assert_eq!(copies.iter().filter(|(_, destination, _)| *destination >= hidden.address()
+                && *destination < hidden.address() + 3 * state_layout.hidden_row_bytes()).collect::<Vec<_>>(),
+                [&(target.address(), hidden.address(), 3 * state_layout.hidden_row_bytes() as u32)]);
         } else {
             let mut source: BTreeMap<String, usize> =
                 include_str!("fixtures/qwen35-wave-classes.txt")

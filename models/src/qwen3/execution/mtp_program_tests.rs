@@ -205,6 +205,9 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let intent = planner.plan_next(&ReadySnapshot { ready_requests: &ready, pass_demands: &demands },
             TokenBudget { round: StepRound::Slots, useful_tokens: 1, passes: &limits, batch_slots: 16 }).unwrap();
         native.prepare_hybrid_program(rounds, Phase::Decode, batch, intent, &mut slot).unwrap();
+        let hidden = geometry.mtp_hidden(whole(&state), work.handle.slot, 0);
+        let saved: Vec<_> = slot.program.as_ref().unwrap().1.iter().filter(|c| c.destination == hidden.address()).map(|c| c.bytes).collect();
+        assert_eq!(saved, [target_rows * geometry.hidden_row_bytes() as u32]);
         let mut step = native.seal_hybrid_program(modelos_core::step::Step::open(next_id(9001).unwrap(), batch), slot).unwrap();
         let extra = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8 };
         let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };

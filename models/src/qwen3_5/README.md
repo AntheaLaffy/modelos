@@ -20,8 +20,10 @@ Verification saves each convolution column, then runs the fused recurrence;
 accepted-column promotion supplies canonical state before draft priming.
 
 Each wave binds its dynamic COPY operands once: fresh state clears, convolution
-history ports, saved target hidden rows and prompt head gathers. Attention staging
-uses page counts and preserves the original compact indptr/last-page semantics.
+history ports, saved target hidden rows and prompt head gathers. Verification
+saves a Request's contiguous hidden columns in one COPY, with the same byte
+extent and ordering before accepted-column promotion. Attention staging uses
+page counts and preserves the original compact indptr/last-page semantics.
 The retained Request arena supplies native index views; row metadata neither
 packs nor uploads page prefixes. A single Request publishes its reserved view
 once, then target and draft rounds keep constant-size index COPY dependencies.

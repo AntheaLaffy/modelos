@@ -151,12 +151,11 @@ impl Wave<'_, '_> {
                 bytes: (u64::from(self.inputs.summary.rows) * bytes) as u32 })?;
             let mut row = 0;
             for q in self.inputs.requests {
-                for column in 0..if self.inputs.verification.is_some() { q.tokens } else { 1 } {
-                    let index = row + if self.inputs.verification.is_some() { column } else { q.tokens - 1 };
-                    let hidden = self.state_layout.mtp_hidden(self.state, q.slot - 1, column);
-                    write(Step::Copy { source: target.address() + u64::from(index) * bytes,
-                        destination: hidden.address(), bytes: hidden.bytes() as u32 })?;
-                }
+                let verifying = self.inputs.verification.is_some();
+                let index = row + if verifying { 0 } else { q.tokens - 1 };
+                let hidden = self.state_layout.mtp_hidden(self.state, q.slot - 1, 0);
+                write(Step::Copy { source: target.address() + u64::from(index) * bytes,
+                    destination: hidden.address(), bytes: (u64::from(if verifying { q.tokens } else { 1 }) * bytes) as u32 })?;
                 row += q.tokens;
             }
         }
