@@ -217,7 +217,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         for address in [conv.address() + slot * geometry.cell_bytes()[0],
             recurrent.address() + slot * geometry.cell_bytes()[1],
             histories.address() + slot * u64::from(geometry.mtp_columns()) * geometry.cell_bytes()[0],
-            geometry.mtp_hidden(whole(&state), work.handle.slot, 0).unwrap().address()] {
+            geometry.mtp_hidden(whole(&state), work.handle.slot, 0).address()] {
             assert!(bytes.windows(8).any(|b| b == address.to_le_bytes()), "bound Request state {address:x}");
         }
         let push = &push[..installed.push_words.len()];

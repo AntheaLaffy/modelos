@@ -300,11 +300,11 @@ fn exercise(record: bool, whole: bool) {
         let rows = prompt_rows(tokens).unwrap();
         let layout = Layout::for_shape(model.schema(), &model.architecture(), rows, Some((requests, shape.chunks))).unwrap();
         let scratch = Scratch::bind(layout, MappedRange::new(&workspace, 0, layout.bytes()), at(0, 4096), at(261120, 128));
-        let head = scratch.sample();
-        assert_eq!(head.rows(), if requests == 1 { 1 } else { 16 });
+        let head_rows = scratch.layout().sample_rows();
+        assert_eq!(head_rows, if requests == 1 { 1 } else { 16 });
         assert_eq!(
-            head.get(B::Logits).bytes(),
-            head.rows() as u64 * model.schema().facts().vocab as u64 * 2
+            scratch.get(B::Logits).bytes(),
+            head_rows as u64 * model.schema().facts().vocab as u64 * 2
         );
         assert_eq!(
             scratch.get(B::PromptG).bytes(),
@@ -563,13 +563,12 @@ fn exercise(record: bool, whole: bool) {
                 (
                     scratch.get(B::Hidden).address()
                         + u64::from((i as u32 + 1) * tokens / requests - 1) * 10240,
-                    head.get(B::HeadHidden).address() + i as u64 * 10240,
+                    scratch.get(B::HeadHidden).address() + i as u64 * 10240,
                     10240
                 )
             );
         }
-        println!("parallel_GDN tokens={tokens} physical_rows={rows} live_requests={requests} chunks={} kernels=17 copies={copies} kkt_reset_copies={resets} scratch_bytes={} head_rows={}; same Model/Mapping, no GPU math",shape.chunks,layout.bytes(),head.rows());
-        drop(head);
+        println!("parallel_GDN tokens={tokens} physical_rows={rows} live_requests={requests} chunks={} kernels=17 copies={copies} kkt_reset_copies={resets} scratch_bytes={} head_rows={}; same Model/Mapping, no GPU math",shape.chunks,layout.bytes(),head_rows);
         drop(scratch);
         if let Some(m) = descriptors {
             owner.retire(m);
@@ -666,14 +665,14 @@ fn exercise(record: bool, whole: bool) {
                 }),
             ).unwrap();
             assert_eq!(gathers, [(hidden.address() + u64::from(tokens - 1) * 10240, head.address(), 10240)]);
-            assert_eq!((draft.scratch.sample().rows(), picks), (1, 1));
+            assert_eq!((draft.scratch.layout().sample_rows(), picks), (1, 1));
         }
     }
     // Ragged live rows gather actual sequence tails and clear the thirteen
     // unused head lanes. No dummy Request or token-row logits allocation.
     let scratch = Scratch::bind(Layout::for_shape(model.schema(), &model.architecture(), 2048, Some((3, 5))).unwrap(), MappedRange::new(&workspace, 0, maximum.bytes()), at(0, 4096), at(261120, 128));
-    let head = scratch.sample();
-    assert_eq!(head.rows(), 16);
+    let head_rows = scratch.layout().sample_rows();
+    assert_eq!(head_rows, 16);
     let mut copies = Vec::new();
     prompt::gather_head(&model, &scratch, [scratch.get(B::Hidden), scratch.get(B::HeadHidden)], [64, 65, 192].into_iter(), &mut |c| {
         let Step::Copy {
@@ -693,12 +692,12 @@ fn exercise(record: bool, whole: bool) {
             copies[i],
             (
                 scratch.get(B::Hidden).address() + last * 10240,
-                head.get(B::HeadHidden).address() + i as u64 * 10240,
+                scratch.get(B::HeadHidden).address() + i as u64 * 10240,
                 10240
             )
         );
     }
-    let target = head.get(B::HeadHidden).address() + 3 * 10240;
+    let target = scratch.get(B::HeadHidden).address() + 3 * 10240;
     let zeros = scratch.get(B::Zeros).address();
     let mut cleared = 0u64;
     for &(source, destination, bytes) in &copies[3..] {
@@ -709,11 +708,10 @@ fn exercise(record: bool, whole: bool) {
     }
     assert_eq!(cleared, 13 * 10240);
     assert_eq!(
-        head.get(B::Logits).bytes(),
+        scratch.get(B::Logits).bytes(),
         16 * model.schema().facts().vocab as u64 * 2
     );
     println!("ragged_head rows=3/16 tails=64,65,192 cleared_bytes={cleared}; maximum_prompt_arena_bytes={}",maximum.bytes());
-    drop(head);
     drop(scratch);
     drop(entries);
     drop(uploaded);

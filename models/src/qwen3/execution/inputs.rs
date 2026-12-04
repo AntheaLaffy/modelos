@@ -213,10 +213,10 @@ impl<'a> Inputs<'a> {
         let i = w.handle.slot as usize;
         &self.words()[i * self.layout.sequence..i * self.layout.sequence + self.slots()[i].prompt as usize]
     }
-    pub(super) fn consumed(&self, w: Work) -> Result<&[u32]> {
+    pub(super) fn consumed(&self, w: Work) -> &[u32] {
         let n = self.reservation(w).version().position as usize;
         let start = self.bank(w);
-        Ok(&self.words()[start..start + n])
+        &self.words()[start..start + n]
     }
     pub(super) fn speculation(&self, w: Work) -> Speculation {
         self.slots()[w.handle.slot as usize].speculation.get()

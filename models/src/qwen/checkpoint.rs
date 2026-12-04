@@ -202,7 +202,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                     let bytes = (self.layout.version.position - 1) * geometry.kv_row_bytes();
                     let (range, size, skip, role) = match head {
                         0 | 1 => {
-                            let (k, v) = geometry.mtp_kv(self.range)?;
+                            let (k, v) = geometry.mtp_kv(self.range);
                             (
                                 if head == 0 { k } else { v },
                                 bytes,
@@ -212,7 +212,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                         }
                         2 => (
                             geometry
-                                .mtp_hidden(self.range, self.reservation.handle().slot, 0)?,
+                                .mtp_hidden(self.range, self.reservation.handle().slot, 0),
                             geometry.hidden_row_bytes(),
                             0,
                             6,

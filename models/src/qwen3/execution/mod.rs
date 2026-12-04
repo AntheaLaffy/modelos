@@ -206,7 +206,7 @@ impl<'a> Binding<'a> {
     {
         let prompt = match copy {
             modelos_core::model::runtime::StateCopy::Restore(_) => self.inputs.prompt(w),
-            _ => self.inputs.consumed(w)?,
+            _ => self.inputs.consumed(w),
         };
         let reservation = self.inputs.reservation(w);
         match &self.model {

@@ -158,7 +158,7 @@ impl Wave<'_, '_> {
             for q in self.inputs.requests {
                 for column in 0..if self.inputs.verification.is_some() { q.tokens } else { 1 } {
                     let index = row + if self.inputs.verification.is_some() { column } else { q.tokens - 1 };
-                    let hidden = self.state_layout.mtp_hidden(self.state, q.slot - 1, column)?;
+                    let hidden = self.state_layout.mtp_hidden(self.state, q.slot - 1, column);
                     write(Step::Copy { source: target.address() + u64::from(index) * bytes,
                         destination: hidden.address(), bytes: hidden.bytes() as u32 })?;
                 }
@@ -186,15 +186,6 @@ impl Wave<'_, '_> {
         let head = hidden.end..count;
         Ok(CopyPorts { operands: unsafe { storage[..count].assume_init_ref() }, initialize, histories, hidden, head })
     }
-    /// Requests in this round: the prompt plan's sequences, the verified
-    /// Requests, or one per row.
-    fn requests(&self, prompt: Option<&super::prompt_tables::Plan>) -> u32 {
-        match (prompt, self.inputs.verification) {
-            (Some(plan), _) => plan.shape().sequences,
-            (None, Some(_)) => self.inputs.requests.len() as u32,
-            (None, None) => self.scratch.rows(),
-        }
-    }
     fn verify_gdn(&self, i: u32, o: &[Resolved], ports: &mut CopyPorts<'_>, sink: &mut impl FnMut(Step<'_, (u32, Op)>, Option<usize>) -> Result<()>) -> Result<()> {
         let m = self.model;
         let s = &self.scratch;
@@ -210,7 +201,7 @@ impl Wave<'_, '_> {
         let state = o.iter().find(|r| r.kind == modelos_core::model::graph::Operand::STATE);
         let state = state.map_or(self.state, |r| self.state.sub(r.value - self.state.address(), r.bytes));
         let (conv, recurrent) = self.state_layout.gdn(self.layers[i as usize].state_rank, state);
-        self.recipe_stage(b"gdn_projections", i, s, o, &mut |c| sink(c, None))?;
+        self.recipe_stage(b"gdn_projections", i, o, &mut |c| sink(c, None))?;
         let start = ports.histories.start;
         let count = self.inputs.requests.len() * 2 + self.inputs.requests.iter().map(|q| q.tokens as usize).sum::<usize>();
         let mut port = start;
@@ -228,11 +219,17 @@ impl Wave<'_, '_> {
             let copy = if matches!(command, Step::Copy { .. }) { let index = port; port += 1; Some(index) } else { None };
             sink(command, copy)
         })?;
-        self.recipe_stage(b"gdn_output", i, s, o, &mut |c| sink(c, None))?;
+        self.recipe_stage(b"gdn_output", i, o, &mut |c| sink(c, None))?;
         Ok(())
     }
-    fn recipe_stage(&self, name: &[u8], layer: u32, scratch: &Scratch<'_>, o: &[Resolved], sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
+    fn recipe_stage(&self, name: &[u8], layer: u32, o: &[Resolved], sink: &mut impl FnMut(Step<'_, (u32, Op)>) -> Result<()>) -> Result<()> {
         let l = &self.layers[layer as usize];
+        let requests = match &self.round {
+            Round::Prompt(plan, _) => plan.shape().sequences,
+            Round::Draft { .. } if !self.inputs.requests.is_empty() => self.inputs.requests.len() as u32,
+            _ if self.inputs.verification.is_some() => self.inputs.requests.len() as u32,
+            _ => self.scratch.rows(),
+        };
         let input = |name: &[u8]| -> Result<i64> {
             let name = core::str::from_utf8(name).map_err(|_| Error::Invalid)?;
             if let Some(field) = name.strip_prefix("prompt.") {
@@ -245,24 +242,22 @@ impl Wave<'_, '_> {
                 "first_layer" => i64::from(layer == 0),
                 "max_threads_per_sm" => self.device.max_threads_per_sm.into(),
                 "tokens" => self.inputs.summary.rows.into(),
-                "requests" => match &self.round {
-                    Round::Draft { .. } if !self.inputs.requests.is_empty() => self.inputs.requests.len() as i64,
-                    Round::Prompt(p,_) => self.requests(Some(p)).into(), _ => self.requests(None).into(),
-                },
+                "requests" => requests.into(),
                 "partition" => i64::from(self.inputs.summary.partition),
                 "blocks" => self.inputs.summary.blocks.into(),
                 "cores" => self.device.compute_units.into(),
                 "causal" => i64::from(self.inputs.causal),
                 "kv_slots" => i64::from(self.state_layout.kv_tokens())+1,
                 "materialized" => i64::from(matches!(self.round, Round::Prompt(..)) || l.kind == Kind::Attention),
-                "semaphore_bytes" => scratch.get(B::Semaphores).bytes() as i64,
-                "zero_bytes" => scratch.get(B::Zeros).bytes() as i64,
+                "semaphore_bytes" => self.scratch.get(B::Semaphores).bytes() as i64,
+                "zero_bytes" => self.scratch.get(B::Zeros).bytes() as i64,
                 _ => return Err(Error::Invalid),
             })
         };
         let mut addresses = [0; modelos_core::model::graph::OPERANDS];
         for (at, r) in addresses.iter_mut().zip(o) { *at = r.value; }
-        super::commands::stage(&self.model.schema().recipe, name, scratch.rows(), self.device.compute_units, input, &addresses[..o.len()], sink)
+        let rows = if name == b"sample" { self.scratch.layout().sample_rows() } else { self.scratch.rows() };
+        super::commands::stage(&self.model.schema().recipe, name, rows, self.device.compute_units, input, &addresses[..o.len()], sink)
     }
 
 
@@ -279,31 +274,24 @@ impl Wave<'_, '_> {
         sink: &mut impl FnMut(Step<'_, (u32, Op)>, Option<usize>) -> Result<()>,
     ) -> Result<()> {
         let s = &self.scratch;
-        let prompt = match &self.round {
-            Round::Prompt(plan, tables) => Some((plan, *tables)),
-            _ => None,
-        };
         match op {
             "embedding" => {
                 ports.emit(ports.initialize.clone(), sink)?;
-                self.recipe_stage(b"embedding", 0, s, o, &mut |c| sink(c, None))
+                self.recipe_stage(b"embedding", 0, o, &mut |c| sink(c, None))
             },
-            "input_norm" => self.recipe_stage(b"input_norm", layer, s, o, &mut |c| sink(c, None)),
-            "gated_delta" if prompt.is_some() => self.recipe_stage(b"gdn_prompt", layer, s, o, &mut |c| sink(c, None)),
+            "gated_delta" if matches!(self.round, Round::Prompt(..)) => self.recipe_stage(b"gdn_prompt", layer, o, &mut |c| sink(c, None)),
             "gated_delta" if self.inputs.verification.is_some() => self.verify_gdn(layer, o, ports, sink),
-            "gated_delta" | "attention" => self.recipe_stage(op.as_bytes(), layer, s, o, &mut |c| sink(c, None)),
-            "feed_forward" => self.recipe_stage(b"feed_forward", layer, s, o, &mut |c| sink(c, None)),
+            "input_norm" | "gated_delta" | "attention" | "feed_forward" => self.recipe_stage(op.as_bytes(), layer, o, &mut |c| sink(c, None)),
             "final_norm" => {
-                self.recipe_stage(b"final_norm", 0, s, if o.last().is_some_and(|r| r.kind == modelos_core::model::graph::Operand::STATE) { &o[..o.len()-2] } else { o }, &mut |c| sink(c, None))?;
+                self.recipe_stage(b"final_norm", 0, if o.last().is_some_and(|r| r.kind == modelos_core::model::graph::Operand::STATE) { &o[..o.len()-2] } else { o }, &mut |c| sink(c, None))?;
                 if o.last().is_some_and(|r| r.kind == modelos_core::model::graph::Operand::STATE) { ports.emit(ports.hidden.clone(), sink)?; }
                 Ok(())
             },
-            "draft" => self.recipe_stage(b"draft", 0, s, o, &mut |c| sink(c, None)),
-            "sample" if s.layout().is_prompt() => {
-                ports.emit(ports.head.clone(), sink)?;
-                self.recipe_stage(b"sample", 0, &s.sample(), o, &mut |c| sink(c, None))
+            "draft" => self.recipe_stage(b"draft", 0, o, &mut |c| sink(c, None)),
+            "sample" => {
+                if s.layout().is_prompt() { ports.emit(ports.head.clone(), sink)?; }
+                self.recipe_stage(b"sample", 0, o, &mut |c| sink(c, None))
             }
-            "sample" => self.recipe_stage(b"sample", 0, s, o, &mut |c| sink(c, None)),
             _ => Err(Error::Invalid),
         }
     }
@@ -349,7 +337,7 @@ impl Places for Wave<'_, '_> {
             21 => i.tables.merge_indptr, 22 => i.tables.output_indptr, 23 => i.tables.valid,
             24 => i.tables.chunk_size, 25 => i.tables.total_rows,
             26 | 27 => {
-                let (k, v) = if matches!(self.round, Round::Draft { .. }) { self.state_layout.mtp_kv(self.state).map_err(|_| modelos_core::Error::Invalid)? }
+                let (k, v) = if matches!(self.round, Round::Draft { .. }) { self.state_layout.mtp_kv(self.state) }
                     else { self.state_layout.kv(self.layers[layer as usize].state_rank, self.state) };
                 if role == 26 { k } else { v }
             }

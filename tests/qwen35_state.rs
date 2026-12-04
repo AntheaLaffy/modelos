@@ -249,14 +249,14 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
             }
         }
     }
-    let (k, v) = small.mtp_kv(range).unwrap();
+    let (k, v) = small.mtp_kv(range);
     for r in [k, v] {
         spans.push((r.address(), r.address() + r.bytes()));
     }
     for slot in 0..16 {
         for column in 0..3 {
-            let r = small.mtp_hidden(range, slot, column).unwrap();
-            let g = grown.mtp_hidden(range, slot, column).unwrap();
+            let r = small.mtp_hidden(range, slot, column);
+            let g = grown.mtp_hidden(range, slot, column);
             assert_eq!(r.address(), g.address());
             assert_eq!(r.bytes(), u64::from(schema.facts().hidden) * 2);
             spans.push((r.address(), r.address() + r.bytes()));
@@ -264,7 +264,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     }
     // The persistent MTP tail ends at the target hidden rows. The draft
     // workspace and proposal ports are already owned by the Step.
-    let last = small.mtp_hidden(range, small.state_slots() - 2, small.mtp_columns() - 1).unwrap();
+    let last = small.mtp_hidden(range, small.state_slots() - 2, small.mtp_columns() - 1);
     let first_kv = small.kv(0, range).0;
     assert_eq!((last.address() + last.bytes()).next_multiple_of(256), first_kv.address());
     spans.sort();
@@ -358,8 +358,8 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
             expected.push((rec.address() + u64::from(layout.recurrent_slot(2, keep - 1)) * recurrent_bytes,
                 rec.address() + u64::from(slot) * recurrent_bytes, recurrent_bytes));
         }
-        expected.push((layout.mtp_hidden(state, 2, keep - 1).unwrap().address(),
-            layout.mtp_hidden(state, 2, 0).unwrap().address(), layout.hidden_row_bytes()));
+        expected.push((layout.mtp_hidden(state, 2, keep - 1).address(),
+            layout.mtp_hidden(state, 2, 0).address(), layout.hidden_row_bytes()));
         assert_eq!(selected, expected);
     }
     owner.retire(indices);

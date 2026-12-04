@@ -440,7 +440,7 @@ impl<'a> Binding<'a> {
                     rounds.state.address() + slot * conv,
                     rounds.state.address() + slot * u64::from(geometry.mtp_columns()) * conv,
                     rounds.state.address() + slot * recurrent,
-                    geometry.mtp_hidden(rounds.state, w.handle.slot, 0)?.address(),
+                    geometry.mtp_hidden(rounds.state, w.handle.slot, 0).address(),
                     readback.address() + row as u64 * 8, u64::from(w.count), 0, 0,
                 ]);
                 if round.verify {

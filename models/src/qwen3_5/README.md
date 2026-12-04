@@ -363,6 +363,11 @@ attention plan must obtain its actual larger layout before use. A maximum
 this maximum once through its existing workspace port; each round takes views
 inside that same Mapping.
 
+Sampling reads `sample_rows` from that same layout; it borrows the original
+buffer geometry. State views and split-K workspace sizing return their
+constructed ranges and sizes directly. Activation lays out its layer table
+and binding slot with the same Rust allocation layouts as dense activation.
+
 `forward::Wave` lowers the prompt GDN stage to seventeen original kernels: projection, BA multiply and
 reduction, convolution, QKV materialization, two L2 calls, gating, cumulative
 sum, KKT, recomputation, recurrent state, output, gated normalization and output

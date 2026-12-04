@@ -5,10 +5,9 @@ use modelos_core::gpu::program::{zero_copies, CopyOperands, Step};
 use crate::qwen::binding::Model;
 use super::image::{Layer, Schema};
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::gpu::{Error, Result};
+use modelos_core::gpu::Result;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
-    key: u64,
     kv_tokens: u32,
     state_slots: u32,
     requests: u32,
@@ -107,7 +106,6 @@ impl Layout {
         // pair of FP8 planes no longer inherits the old32-plane alignment.
         let bytes = (bytes + 4095) & !4095;
         Ok(Self {
-            key: f.key,
             kv_tokens: tokens,
             state_slots: slots,
             requests: f.batch,
@@ -216,11 +214,11 @@ impl Layout {
     pub fn mtp_kv<'a>(
         &self,
         state: MappedRange<'a>,
-    ) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
-        Ok((
+    ) -> (MappedRange<'a>, MappedRange<'a>) {
+        (
             state.sub(self.mtp_kv_offset, self.kv_plane),
             state.sub(self.mtp_kv_offset + self.kv_plane, self.kv_plane),
-        ))
+        )
     }
     /// True-target rows survive Step retirement for accepted-prefix promotion
     /// and checkpoints. Draft intermediates belong to the Step workspace.
@@ -229,10 +227,10 @@ impl Layout {
         state: MappedRange<'a>,
         lease: u32,
         column: u32,
-    ) -> Result<MappedRange<'a>> {
+    ) -> MappedRange<'a> {
         let slot = self.canonical_slot(lease);
         let index = (slot as u64 * self.columns as u64) + column as u64;
-        Ok(state.sub(self.hidden_offset + index * self.hidden_row, self.hidden_row))
+        state.sub(self.hidden_offset + index * self.hidden_row, self.hidden_row)
     }
 }
 impl Model<'_, Schema<'_>> {
@@ -266,7 +264,7 @@ impl Model<'_, Schema<'_>> {
             select(recurrent, recurrent.sub(u64::from(slot) * layout.recurrent_cell, layout.recurrent_cell),
                 layout.recurrent_slots, 1)?;
         }
-        let hidden = layout.mtp_hidden(state, lease, 0)?;
+        let hidden = layout.mtp_hidden(state, lease, 0);
         select(state.sub(hidden.address() - state.address(), u64::from(layout.columns) * layout.hidden_row),
             hidden, layout.columns, 0)
     }

@@ -160,11 +160,11 @@ impl<'a> Descriptor<'a> {
 impl Projection {
     /// Conservative split-K extent for the original1/16-row draft entries.
     /// The original factory may use fewer than the requested split count.
-    pub fn workspace_bytes(&self, rows: u32) -> Result<u64> {
+    pub fn workspace_bytes(&self, rows: u32) -> u64 {
         if !matches!(self.mode, 2 | 3) {
-            return Ok(0);
+            return 0;
         }
-        Ok(rows as u64 * self.columns as u64 * self.splits as u64 * 2)
+        rows as u64 * self.columns as u64 * self.splits as u64 * 2
     }
     /// Exact serial tensor semaphore table from the existing launch geometry.
     pub(crate) fn semaphore_bytes(&self, recipe: &Recipe<'_>, rows: u32) -> Result<u64> {

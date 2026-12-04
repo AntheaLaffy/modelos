@@ -483,7 +483,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         assert_eq!(offset, l.space.payload_bytes);
         let kv_roles = usize::from(tokens > 1);
         assert_eq!(roles, [48, 48, 16, 16, kv_roles, kv_roles, 1]);
-        let (k, v) = geometry.mtp_kv(range).unwrap();
+        let (k, v) = geometry.mtp_kv(range);
         for role in [4, 5] {
             if tokens > 1 {
                 let part = regions.iter().find(|r| r.role == role).unwrap();
@@ -499,8 +499,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         }
         let last = regions.last().unwrap();
         let hidden = geometry
-            .mtp_hidden(range, 3, 0)
-            .unwrap();
+            .mtp_hidden(range, 3, 0);
         assert_eq!(
             (last.role, last.address, last.bytes),
             (6, hidden.address(), 10240)

@@ -808,12 +808,12 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         match &mut *self.model.get() {
             Live::Dense { model, arguments } => {
                 *arguments = None;
-                model.attach(&[]);
+                model.binding.attach(&[]);
             }
             Live::Hybrid { model, arguments } => {
                 if let Some(preparation) = preparation.as_ref() { (&mut *preparation.template.cache.get()).clear(); }
                 *arguments = None;
-                model.attach(&[]);
+                model.binding.attach(&[]);
             }
         }
         *self.inputs.get() = None;
@@ -832,8 +832,8 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         let slot = &mut *self.parts.get();
         let parts: &'a [MappedPart<'a>] = &*(slot.insert([part(0)?, part(1)?]) as *const [MappedPart<'a>]);
         match unsafe { &*self.model.get() } {
-            Live::Dense { model: m, .. } => m.attach(parts),
-            Live::Hybrid { model: m, .. } => m.attach(parts),
+            Live::Dense { model: m, .. } => m.binding.attach(parts),
+            Live::Hybrid { model: m, .. } => m.binding.attach(parts),
         }
         Ok(())
     }

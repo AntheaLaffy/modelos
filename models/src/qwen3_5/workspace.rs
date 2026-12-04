@@ -81,7 +81,6 @@ pub fn prompt_rows(tokens: u32) -> Result<u32> {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
-    key: u64,
     rows: u32,
     sample_rows: u32,
     requests: u32,
@@ -112,10 +111,10 @@ impl Layout {
         let mut workspace = 1;
         let mtp = schema.mtp();
         for weight in super::mtp::Weight::ALL {
-            workspace = workspace.max(mtp.projection(weight, sample_rows)?.workspace_bytes(sample_rows)?);
+            workspace = workspace.max(mtp.projection(weight, sample_rows)?.workspace_bytes(sample_rows));
             if prompt {
                 let projection = mtp.projection(weight, rows)?;
-                workspace = workspace.max(projection.workspace_bytes(rows)?);
+                workspace = workspace.max(projection.workspace_bytes(rows));
                 semaphores = semaphores.max(projection.semaphore_bytes(&schema.recipe, rows)?);
             }
         }
@@ -133,7 +132,7 @@ impl Layout {
         for (i, bytes) in sizes.iter_mut().enumerate() {
             *bytes = graph.buffer_bytes(i as u32, rows).map_err(Error::from)?;
         }
-        Ok(Self { key: schema.facts().key, rows, sample_rows, requests, chunks,
+        Ok(Self { rows, sample_rows, requests, chunks,
             prompt, bytes: (bytes + 255) & !255, sizes, facts,
             offsets: core::array::from_fn(|i| offsets[i]) })
     }
@@ -152,20 +151,8 @@ impl Layout {
     pub fn sample_rows(&self) -> u32 {
         self.sample_rows
     }
-    pub fn requests(&self) -> u32 {
-        self.requests
-    }
-    pub fn chunks(&self) -> u32 {
-        self.chunks
-    }
     pub fn is_prompt(&self) -> bool {
         self.prompt
-    }
-    pub(super) fn sample_layout(&self) -> Self {
-        let mut result = *self;
-        result.rows = self.sample_rows;
-        result.prompt = false;
-        result
     }
     pub fn bytes(&self) -> u64 {
         self.bytes

@@ -9,25 +9,16 @@ use super::{
     metadata, state, workspace,
 };
 use crate::qwen3::execution::{InputsLayout, Binding};
-use core::{
-    alloc::Layout,
-    mem::{align_of, size_of},
-};
+use core::{alloc::Layout, mem::size_of};
 use modelos_core::{
     model::{self as port, graph::ShapeClass},
     Error, Result,
 };
 
 fn frame_layout(m: &Model<'_, Schema<'_>>) -> Result<(Layout, usize)> {
-    let end = m.schema().facts().layers as usize * size_of::<Layer>();
-    let runtime = (end + align_of::<Option<Binding<'_>>>() - 1)
-        & !(align_of::<Option<Binding<'_>>>() - 1);
-    let layout = Layout::from_size_align(
-        runtime + size_of::<Option<Binding<'_>>>(),
-        align_of::<Layer>().max(align_of::<Option<Binding<'_>>>()),
-    )
-    .map_err(|_| Error::Capacity)?;
-    Ok((layout, runtime))
+    Layout::array::<Layer>(m.schema().facts().layers as usize)
+        .and_then(|layers| layers.extend(Layout::new::<Option<Binding<'_>>>()))
+        .map_err(|_| Error::Capacity)
 }
 
 /// The layer table and runtime slot in the owner's argument frame.
@@ -97,8 +88,7 @@ impl<'a> Model<'a, Schema<'a>> {
     ) -> Result<(Arguments<'a>, u32)> {
         let row = state::Layout::for_tokens(self.schema(), 1)?
             .kv_row_bytes();
-        let tokens = state::Layout::for_tokens(self.schema(), (stride / row - 1) as u32)?
-            .kv_tokens();
+        let tokens = (stride / row - 1) as u32;
         let (_, runtime) = frame_layout(self)?;
         let count = self.schema().facts().layers as usize;
         let layers = frame.as_mut_ptr().cast::<Layer>();

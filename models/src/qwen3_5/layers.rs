@@ -32,15 +32,7 @@ impl<'a> Scratch<'a> {
         }
     }
 
-    pub fn layout(&self) -> Layout {
-        self.layout
-    }
-    pub fn sample(&self) -> Self {
-        Self {
-            layout: self.layout.sample_layout(),
-            range: self.range,
-            zeros: self.zeros,
-            tokens: self.tokens,
-        }
+    pub fn layout(&self) -> &Layout {
+        &self.layout
     }
 }

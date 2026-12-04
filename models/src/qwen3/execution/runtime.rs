@@ -50,7 +50,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
         Ok(self.inputs.prompt(w))
     }
     fn consumed(&self, w: Work) -> Result<&[u32]> {
-        self.inputs.consumed(w)
+        Ok(self.inputs.consumed(w))
     }
     fn committed_output(&self, w: Work) -> Result<Option<u32>> {
         let inputs = &self.inputs;

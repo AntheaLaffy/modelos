@@ -30,10 +30,6 @@ impl<'a, Family> Model<'a, Family> {
             graph,
         })
     }
-    /// Attach the owner's mapped banks after their residency fence.
-    pub unsafe fn attach(&self, parts: &'a [modelos_core::image::MappedPart<'a>]) {
-        self.binding.attach(parts);
-    }
     pub fn architecture(&self) -> Graph<'a> {
         self.graph
     }
