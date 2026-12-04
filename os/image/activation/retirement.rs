@@ -9,6 +9,7 @@ use crate::{
 };
 /// One Image allocation slot shared by initialization and retirement owners.
 /// It stores original capabilities, not another object table or allocator.
+#[derive(Default)]
 pub(crate) struct Allocation {
     pub id: Option<ObjectId>,
     // Direct allocator grants (KV and native targets) have no RAM region owner.
@@ -23,18 +24,6 @@ pub(crate) struct Allocation {
     pub(crate) kept: Option<ObjectId>,
 }
 impl Allocation {
-    pub fn new() -> Self {
-        Self {
-            id: None,
-            owns_object: false,
-            reservation: None,
-            pending: None,
-            mapped: None,
-            retiring: None,
-            keep: false,
-            kept: None,
-        }
-    }
     /// Keep this slot's direct grant charged when it retires (`kept`).
     pub(crate) fn keep_backing(&mut self) {
         self.keep = true;
@@ -194,7 +183,7 @@ mod backing_tests {
             .unwrap();
         let backing = KvBacking::reserve(&mut memory, Tier::Ram, 8 * MIB, ALIGN, 8192, 1).unwrap();
         let extent = backing.extents()[0];
-        let mut slot = Allocation::new();
+        let mut slot = Allocation::default();
         slot.adopt(extent.id);
         slot.keep_backing();
         assert_eq!(slot.release_backing(extent, |id| memory.free(id)), Ok(()));
@@ -203,7 +192,7 @@ mod backing_tests {
         assert_eq!(slot.kept.take(), Some(extent.id));
         assert_eq!(slot.kept.take(), None);
         // A slot not told to keep frees its grant.
-        let mut slot = Allocation::new();
+        let mut slot = Allocation::default();
         slot.adopt(extent.id);
         assert_eq!(slot.release_backing(extent, |id| memory.free(id)), Ok(()));
         assert!(memory.get(extent.id).is_err());
@@ -249,7 +238,7 @@ mod backing_tests {
             let mut slots: alloc::vec::Vec<_> = extents
                 .iter()
                 .map(|extent| {
-                    let mut slot = Allocation::new();
+                    let mut slot = Allocation::default();
                     slot.adopt(extent.id);
                     slot
                 })
@@ -334,7 +323,7 @@ mod backing_tests {
         let mut slots: alloc::vec::Vec<_> = extents
             .iter()
             .map(|extent| {
-                let mut slot = Allocation::new();
+                let mut slot = Allocation::default();
                 slot.adopt(extent.id);
                 slot
             })
@@ -477,7 +466,7 @@ mod backing_tests {
         let _host = HostPool::new((32 * MIB) as usize);
         let mut buffer = Some(unsafe { MemoryRegion::allocate(crate::memory::Kind::KvBlock, 8 * MIB, ALIGN) }.unwrap());
         let borrowed = buffer.as_ref().unwrap().object();
-        let mut alias = Allocation::new();
+        let mut alias = Allocation::default();
         alias.id = Some(borrowed);
         unsafe {
             objects::with_memory(|memory| {
@@ -490,7 +479,7 @@ mod backing_tests {
                     .unwrap();
                 let object = memory.get(target).unwrap();
                 let pin = memory.pin(target).unwrap();
-                let mut owned = Allocation::new();
+                let mut owned = Allocation::default();
                 owned.adopt(target);
                 assert_eq!(
                     owned.release_backing(object, |id| memory.free(id)),

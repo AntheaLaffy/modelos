@@ -100,7 +100,44 @@ impl Activation {
         factory: &'static dyn crate::model::activation::Factory,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let mut owner = Self::frame(first_step, factory)?;
-        match owner.prepare(source) {
+        match (|| -> Result<()> {
+            let part = source.initializer();
+            let (device, bytes, part_sector) = (part.device, part.bytes, part.sector);
+            let index = u16::try_from(device - 1).map_err(|_| Error::Capacity)?;
+            let port = ModelDisk::source(index)?;
+            let capacity = port.bytes;
+            let logical = port.logical;
+            (*owner.state).reader = Some(port.reader);
+            let part_base = part_sector.checked_mul(512).ok_or(Error::Invalid)?;
+            if part_base
+                .checked_add(bytes)
+                .filter(|end| *end <= capacity)
+                .is_none()
+            {
+                return Err(Error::Invalid);
+            }
+            (*owner.state).source_id = Some(port.object);
+            (*owner.state).source_pin =
+                Some(objects::with_memory(|m| m.pin(port.object)).map_err(|_| Error::State)?);
+            owner.extent.write(SourceExtent {
+                logical,
+                physical: 0,
+                bytes: capacity,
+            });
+            // Immutable extent and current Move live OUTSIDE State, so advancing
+            // State never creates a mutable alias over a borrowed Step/extent.
+            let extents: &'static [SourceExtent] = core::slice::from_raw_parts(owner.extent, 1);
+            // The one source disk type, over this identity extent: the locator
+            // and directory read on its lane 0, and the body that takes it reads
+            // through the same lanes a weight disk has.
+            let reader = (*owner.state).reader.as_ref().ok_or(Error::State)?;
+            (*owner.state).disk = Some(SourceDisk::whole(reader, extents, capacity)?);
+            (*owner.state).segment = Some(source);
+            owner.start_read(FileRange {
+                offset: part_base + bytes.checked_sub(512).ok_or(Error::Invalid)?,
+                bytes: 512,
+            })
+        })() {
             Ok(()) => Ok(owner),
             Err(e) => {
                 (*owner.state).failed = Some(e);
@@ -215,44 +252,7 @@ impl Activation {
             }
         }
     }
-    unsafe fn prepare(&mut self, source: ModelSource) -> Result<()> {
-        let part = source.initializer();
-        let (device, bytes, part_sector) = (part.device, part.bytes, part.sector);
-        let index = u16::try_from(device - 1).map_err(|_| Error::Capacity)?;
-        let port = ModelDisk::source(index)?;
-        let capacity = port.bytes;
-        let logical = port.logical;
-        (*self.state).reader = Some(port.reader);
-        let part_base = part_sector.checked_mul(512).ok_or(Error::Invalid)?;
-        if part_base
-            .checked_add(bytes)
-            .filter(|end| *end <= capacity)
-            .is_none()
-        {
-            return Err(Error::Invalid);
-        }
-        (*self.state).source_id = Some(port.object);
-        (*self.state).source_pin =
-            Some(objects::with_memory(|m| m.pin(port.object)).map_err(|_| Error::State)?);
-        self.extent.write(SourceExtent {
-            logical,
-            physical: 0,
-            bytes: capacity,
-        });
-        // Immutable extent and current Move live OUTSIDE State, so advancing
-        // State never creates a mutable alias over a borrowed Step/extent.
-        let extents: &'static [SourceExtent] = core::slice::from_raw_parts(self.extent, 1);
-        // The one source disk type, over this identity extent: the locator
-        // and directory read on its lane 0, and the body that takes it reads
-        // through the same lanes a weight disk has.
-        let reader = (*self.state).reader.as_ref().ok_or(Error::State)?;
-        (*self.state).disk = Some(SourceDisk::whole(reader, extents, capacity)?);
-        (*self.state).segment = Some(source);
-        self.start_read(FileRange {
-            offset: part_base + bytes.checked_sub(512).ok_or(Error::Invalid)?,
-            bytes: 512,
-        })
-    }
+
     unsafe fn start_read(&mut self, source: FileRange) -> Result<()> {
         let state = &mut *self.state;
         let first = source.offset & !511;
@@ -299,64 +299,64 @@ impl Activation {
         if state.phase == Phase::Done || state.phase == Phase::Taken {
             return Ok(true);
         }
-        let result = unsafe { self.advance() };
+        let result = (|| unsafe {
+            let state = &mut *self.state;
+            let step = self.step.as_mut().ok_or(Error::State)?;
+            let disk = &mut state.disk.as_mut().ok_or(Error::State)?.devices[0];
+            if let Some(completion) = disk.poll()? {
+                step.complete(0, completion)?;
+            }
+            if step.status() != Status::Complete {
+                step.post_ready(&mut [disk])?;
+                return Ok(false);
+            }
+            let buffer = state.pending.as_ref().ok_or(Error::State)?;
+            let payload = buffer.slice(state.leading as u64, state.logical as u64);
+            let bytes: &'static [u8] =
+                core::slice::from_raw_parts(payload.cpu(), payload.bytes() as usize);
+            self.step = None; // release the exact Move borrow before moving its backing holder.
+            let buffer = state.pending.take();
+            match state.phase {
+                Phase::Header => {
+                    state.directory_buffer = buffer;
+                    let part = state.segment.unwrap().initializer();
+                    let range = Directory::directory_range(bytes, part.bytes)?;
+                    MemoryRegion::retire_slot(&mut state.directory_buffer).map_err(|_| Error::Engine)?;
+                    state.phase = Phase::Directory;
+                    self.start_read(FileRange { offset: part.sector * 512 + range.offset, bytes: range.bytes })?;
+                    Ok(false)
+                }
+                Phase::Directory | Phase::Payload => {
+                    state.directory_buffer = buffer;
+                    let part = state.segment.unwrap().initializer();
+                    let directory = Directory::from_suffix(bytes, part.bytes)?;
+                    if state.phase == Phase::Directory {
+                        let range = directory.retained_range()?;
+                        if range.bytes > bytes.len() as u64 {
+                            MemoryRegion::retire_slot(&mut state.directory_buffer).map_err(|_| Error::Engine)?;
+                            state.phase = Phase::Payload;
+                            self.start_read(FileRange { offset: part.sector * 512 + range.offset, bytes: range.bytes })?;
+                            return Ok(false);
+                        }
+                    }
+                    if let Some(native) = directory.native {
+                        self.factory.native_layout(&native)?;
+                    } else {
+                        self.factory.graph_layout(&directory)?;
+                    }
+                    state.directory = Some(directory);
+                    state.phase = Phase::Done;
+                    Ok(true)
+                }
+                _ => Err(Error::State),
+            }
+        })();
         if let Err(e) = result {
             unsafe { (*self.state).failed = Some(e) };
         }
         result
     }
-    unsafe fn advance(&mut self) -> Result<bool> {
-        let state = &mut *self.state;
-        let step = self.step.as_mut().ok_or(Error::State)?;
-        let disk = &mut state.disk.as_mut().ok_or(Error::State)?.devices[0];
-        if let Some(completion) = disk.poll()? {
-            step.complete(0, completion)?;
-        }
-        if step.status() != Status::Complete {
-            step.post_ready(&mut [disk])?;
-            return Ok(false);
-        }
-        let buffer = state.pending.as_ref().ok_or(Error::State)?;
-        let payload = buffer.slice(state.leading as u64, state.logical as u64);
-        let bytes: &'static [u8] =
-            core::slice::from_raw_parts(payload.cpu(), payload.bytes() as usize);
-        self.step = None; // release the exact Move borrow before moving its backing holder.
-        let buffer = state.pending.take();
-        match state.phase {
-            Phase::Header => {
-                state.directory_buffer = buffer;
-                let part = state.segment.unwrap().initializer();
-                let range = Directory::directory_range(bytes, part.bytes)?;
-                MemoryRegion::retire_slot(&mut state.directory_buffer).map_err(|_| Error::Engine)?;
-                state.phase = Phase::Directory;
-                self.start_read(FileRange { offset: part.sector * 512 + range.offset, bytes: range.bytes })?;
-                Ok(false)
-            }
-            Phase::Directory | Phase::Payload => {
-                state.directory_buffer = buffer;
-                let part = state.segment.unwrap().initializer();
-                let directory = Directory::from_suffix(bytes, part.bytes)?;
-                if state.phase == Phase::Directory {
-                    let range = directory.retained_range()?;
-                    if range.bytes > bytes.len() as u64 {
-                        MemoryRegion::retire_slot(&mut state.directory_buffer).map_err(|_| Error::Engine)?;
-                        state.phase = Phase::Payload;
-                        self.start_read(FileRange { offset: part.sector * 512 + range.offset, bytes: range.bytes })?;
-                        return Ok(false);
-                    }
-                }
-                if let Some(native) = directory.native {
-                    self.factory.native_layout(&native)?;
-                } else {
-                    self.factory.graph_layout(&directory)?;
-                }
-                state.directory = Some(directory);
-                state.phase = Phase::Done;
-                Ok(true)
-            }
-            _ => Err(Error::State),
-        }
-    }
+
     /// Return the original fenced Body reader for a later activation. Retain the
     /// exact metadata/source pin and logical Instance; never reopen the device.
     pub(crate) fn return_parts(&mut self, disk: SourceDisk, next: u64) {

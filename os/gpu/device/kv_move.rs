@@ -52,7 +52,7 @@ impl BlockMove {
         };
         Ok(Some(Box::new(Self {
             instance, source, plan: Some(plan), lease, device: None,
-            frame: None, command: Allocation::new(), alias: None, update: None,
+            frame: None, command: Allocation::default(), alias: None, update: None,
             step: None, operands: Vec::new(),
             phase: Phase::Setup,
         })))

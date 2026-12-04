@@ -1062,7 +1062,7 @@ impl Owner {
                 self.stages.set(Stage::Uploaded);
                 if !body.is_native() { return; }
                 let upload = upload.as_ref().ok().unwrap();
-                let parts = upload.tensor_parts().unwrap();
+                let parts = upload.tensor_parts();
                 crate::log::note(b"ROLE_NATIVE_UPLOAD tensors_fenced queue=", &[
                     (b"", upload.queue as u64),
                     (b" weights_bytes=", parts[0].source.bytes),

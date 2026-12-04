@@ -54,7 +54,7 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
         let object = memory
             .allocate(Kind::Program, Tier::Vram, 4096, 4096)
             .unwrap();
-        let mut allocation = Allocation::new();
+        let mut allocation = Allocation::default();
         allocation.id = Some(object);
         let data = alloc::boxed::Box::leak(crate::image::tests::directory_bytes(|h, _, _| h.key = 9).into_boxed_slice());
         let directory = NativeDirectory::embedded(data, 5 * 4096).unwrap();

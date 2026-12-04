@@ -201,7 +201,7 @@ impl Residency {
             failed: None,
         };
         for i in 0..count {
-            this.slots.add(i).write(Allocation::new());
+            this.slots.add(i).write(Allocation::default());
         }
         for i in 0..count {
             this.parts.add(i).write(part(i)?);

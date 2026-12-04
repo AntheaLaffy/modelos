@@ -24,7 +24,6 @@ use core::{
     ptr,
 };
 
-
 use super::large;
 /// A VRAM allocation or VA reservation that found no room is Capacity, which
 /// a cold Code waits out (`unposted_capacity`); any other refusal is Engine.
@@ -142,9 +141,6 @@ impl<'c> Code<'c> {
             return Ok(None);
         }
         let id = body.step.as_ref().map(|step| step.step.id()).ok_or((Error::State, None))?;
-        let channel = (tensors.queue, tensors.rm_handle, tensors.compute);
-        let instance = body.instance;
-        let (queue, rm_handle, compute) = channel;
         let mut code = Self {
             metadata: None,
             source: None,
@@ -161,16 +157,55 @@ impl<'c> Code<'c> {
             layout,
             map: SlotStep::default(),
             id,
-            queue,
-            instance,
-            rm_handle,
-            compute,
+            queue: tensors.queue,
+            instance: body.instance,
+            rm_handle: tensors.rm_handle,
+            compute: tensors.compute,
             device: None,
             failed: None,
             tensors_step: 0,
             fence: None,
         };
-        match code.prepare(space, ram, &asks[2..]) {
+        let modules = &asks[2..];
+        match (|| -> Result<()> {
+            let held = [&mut code.metadata, &mut code.source];
+            for (index, (bytes, alignment)) in ram.asks.into_iter().enumerate() {
+                match MemoryRegion::allocate(Kind::Program, bytes, alignment) {
+                    Ok(owner) => *held[index] = Some(owner),
+                    Err(error) => {
+                        // Refused rollback stays in its original field for recovery.
+                        for owner in held {
+                            MemoryRegion::retire_slot(owner).map_err(|_| Error::Engine)?;
+                        }
+                        return Err(room(error));
+                    }
+                }
+            }
+            let count = code.layout.modules;
+            let [_, bound, tensor_refs, slots, refs, uploaded] = ram.offsets;
+            code.bound = bound;
+            code.tensor_refs = tensor_refs;
+            let base = code.metadata.as_ref().unwrap().pointer();
+            code.slots = base.add(slots).cast();
+            code.refs = base.add(refs).cast();
+            code.uploaded = base.add(uploaded).cast();
+            code.uploaded.write(None);
+            for i in 0..count {
+                code.slots.add(i).write(Allocation::default());
+            }
+            let mut modules = modules.iter();
+            for i in 0..count {
+                if code.modules[i].owner != i {
+                    continue;
+                }
+                let (_, ask) = modules.next().unwrap();
+                let id = space.allocate(Kind::Program, Tier::Vram, ask.bytes, ask.alignment).map_err(room)?;
+                let slot = &mut *code.slots.add(i);
+                slot.id = Some(id);
+                slot.reservation = Some(space.reserve_object(id, ask.alignment).map_err(room)?);
+            }
+            Ok(())
+        })() {
             Ok(()) => Ok(Some(code)),
             Err(e) => {
                 code.failed = Some(e);
@@ -178,51 +213,7 @@ impl<'c> Code<'c> {
             }
         }
     }
-    unsafe fn prepare(
-        &mut self,
-        space: &mut Space<'_>,
-        ram: RamLayout,
-        modules: &[(Tier, memory::Ask)],
-    ) -> Result<()> {
-        let held = [&mut self.metadata, &mut self.source];
-        for (index, (bytes, alignment)) in ram.asks.into_iter().enumerate() {
-            match MemoryRegion::allocate(Kind::Program, bytes, alignment) {
-                Ok(owner) => *held[index] = Some(owner),
-                Err(error) => {
-                    // Refused rollback stays in its original field for recovery.
-                    for owner in held {
-                        MemoryRegion::retire_slot(owner).map_err(|_| Error::Engine)?;
-                    }
-                    return Err(room(error));
-                }
-            }
-        }
-        let count = self.layout.modules;
-        let [_, bound, tensor_refs, slots, refs, uploaded] = ram.offsets;
-        self.bound = bound;
-        self.tensor_refs = tensor_refs;
-        let base = self.metadata.as_ref().unwrap().pointer();
-        self.slots = base.add(slots).cast();
-        self.refs = base.add(refs).cast();
-        self.uploaded = base.add(uploaded).cast();
-        self.uploaded.write(None);
-        for i in 0..count {
-            self.slots.add(i).write(Allocation::new());
-        }
-        let mut modules = modules.iter();
-        for i in 0..count {
-            if self.modules[i].owner != i {
-                continue;
-            }
-            let (_, ask) = modules.next().unwrap();
-            let id = space.allocate(Kind::Program, Tier::Vram, ask.bytes, ask.alignment).map_err(room)?;
-            let alignment = ask.alignment;
-            let slot = &mut *self.slots.add(i);
-            slot.id = Some(id);
-            slot.reservation = Some(space.reserve_object(id, alignment).map_err(room)?);
-        }
-        Ok(())
-    }
+
     /// Keep immutable uploaded modules at their original VA while parking an
     /// Instance of either Image kind. Caller has drained/retired Acceptance
     /// and Resources, and called Model::retire before releasing any tensor
@@ -392,24 +383,20 @@ impl<'c> Code<'c> {
             self.operands = mappings;
             return Ok(());
         }
-        let parts = tensors.tensor_parts()?;
+        let parts = tensors.tensor_parts();
         let (directory, layout) = self.native.ok_or(Error::State)?;
         let base = self.metadata.as_ref().ok_or(Error::State)?.pointer();
-        let bound = base.add(self.bound).cast::<MappedPart>();
+        let bound = base.add(self.bound).cast::<[MappedPart; 2]>();
+        bound.write(parts);
         let refs = base.add(self.tensor_refs).cast::<&'static gpu::page_tables::Mapping>();
         let mut count = 0;
-        for (i, p) in parts.iter().enumerate() {
-            bound.add(i).write(MappedPart {
-                source: p.source,
-                mapping: p.mapping,
-                more: p.more,
-            });
+        for p in &*bound {
             for mapping in core::iter::once(p.mapping).chain(p.more.iter().copied()) {
                 refs.add(count).write(mapping);
                 count += 1;
             }
         }
-        let binding = NativeBinding::new(directory, core::slice::from_raw_parts(bound, 2));
+        let binding = NativeBinding::new(directory, &*bound);
         self.model = Some(self.factory.bind_native(
             binding,
             core::slice::from_raw_parts_mut(base, layout.size()),
@@ -431,46 +418,42 @@ impl<'c> Code<'c> {
         if self.fence.is_some() {
             return Ok(true);
         }
-        let result = unsafe { self.advance(body, tensors, space) };
+        let result = (|| unsafe {
+            let count = self.layout.modules;
+            // Relocation and BAR publication use only module VAs. Prepare them
+            // beside tensor DMA; only the final model binding borrows tensors.
+            if (&*self.uploaded).is_none() {
+                if !self.map.map(SlotBatch::new(self.slots, 0, count), space)? {
+                    return Ok(false);
+                }
+                if !space.bar_ready().map_err(|_| Error::Engine)? { return Ok(false); }
+                for i in 0..count {
+                    let first = self.modules[i].owner;
+                    let mapping = (*self.slots.add(first)).mapped.as_ref().ok_or(Error::State)?.mapping();
+                    self.refs.add(i).write(mapping);
+                }
+                let code = core::slice::from_raw_parts(self.refs, count);
+                let scratch = self.source.as_ref().unwrap();
+                let scratch = core::slice::from_raw_parts_mut(scratch.pointer(), self.layout.scratch_bytes);
+                let uploaded = Uploaded::load(self.modules, code, self.layout, scratch, |mapping, bytes| {
+                    space.write_code(mapping, bytes);
+                    Ok(())
+                }).map_err(|_| Error::Invalid)?;
+                self.uploaded.write(Some(uploaded));
+                MemoryRegion::retire_slot(&mut self.source).map_err(|_| Error::Engine)?;
+            }
+            if tensors.completed_step().is_err() { return Ok(false); }
+            self.bind_model(body, tensors)?;
+            self.fence = Some(self.id);
+            Ok(true)
+
+        })();
         if let Err(e) = result {
             self.failed = Some(e);
         }
         result
     }
-    unsafe fn advance(
-        &mut self,
-        body: &mut Body,
-        tensors: &Upload<'c>,
-        space: &mut Space<'_>,
-    ) -> Result<bool> {
-        let count = self.layout.modules;
-        // Relocation and BAR publication use only module VAs. Prepare them
-        // beside tensor DMA; only the final model binding borrows tensors.
-        if (&*self.uploaded).is_none() {
-            if !self.map.map(SlotBatch::new(self.slots, 0, count), space)? {
-                return Ok(false);
-            }
-            if !space.bar_ready().map_err(|_| Error::Engine)? { return Ok(false); }
-            for i in 0..count {
-                let first = self.modules[i].owner;
-                let mapping = (*self.slots.add(first)).mapped.as_ref().ok_or(Error::State)?.mapping();
-                self.refs.add(i).write(mapping);
-            }
-            let code = core::slice::from_raw_parts(self.refs, count);
-            let scratch = self.source.as_ref().unwrap();
-            let scratch = core::slice::from_raw_parts_mut(scratch.pointer(), self.layout.scratch_bytes);
-            let uploaded = Uploaded::load(self.modules, code, self.layout, scratch, |mapping, bytes| {
-                space.write_code(mapping, bytes);
-                Ok(())
-            }).map_err(|_| Error::Invalid)?;
-            self.uploaded.write(Some(uploaded));
-            MemoryRegion::retire_slot(&mut self.source).map_err(|_| Error::Engine)?;
-        }
-        if tensors.completed_step().is_err() { return Ok(false); }
-        self.bind_model(body, tensors)?;
-        self.fence = Some(self.id);
-        Ok(true)
-    }
+
 }
 
 #[cfg(test)]

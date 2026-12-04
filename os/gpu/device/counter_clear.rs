@@ -44,7 +44,7 @@ impl Clear {
         let meta = (taken.id, taken.rm_handle, taken.compute);
         Self {
             frame: None,
-            mapping: Allocation::new(),
+            mapping: Allocation::default(),
             taken: Some(taken),
             device: None,
             step: None,

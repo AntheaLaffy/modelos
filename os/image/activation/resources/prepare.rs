@@ -333,7 +333,7 @@ mod tests {
         PrepareBackings {
             requirements,
             ram: Rc::new(UnsafeCell::new((0..PREPARE_BACKINGS).map(|_| None).collect())),
-            allocations: alloc::boxed::Box::leak(alloc::boxed::Box::new(core::array::from_fn(|_| Allocation::new()))),
+            allocations: alloc::boxed::Box::leak(alloc::boxed::Box::new(core::array::from_fn(|_| Allocation::default()))),
             map: SlotStep::default(),
             relocations_initialized: false,
             sources: None,

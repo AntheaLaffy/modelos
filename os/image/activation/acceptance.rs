@@ -39,17 +39,6 @@ struct MetadataLayout {
 #[path = "acceptance_tests.rs"]
 mod tests;
 
-// Match physical and virtual alignment so the original PageTables can use
-// large leaves for the argument frame's full granules and small leaves for
-// its tail. The command and template spans live in this same frame.
-fn metadata_alignment(bytes: usize) -> usize {
-    let granule = crate::gpu::page_tables::BACKING_ALIGNMENT as usize;
-    if bytes >= granule {
-        granule
-    } else {
-        4096
-    }
-}
 /// Retains every command Object, mapping and refused runtime through recovery.
 /// A successful bind transfers the original Channel and compiler to Core only.
 #[must_use = "Keep command and Mapping owners through the last accepted reader or actual reset"]
@@ -89,7 +78,11 @@ impl Acceptance {
         )?;
         let (arguments, end) = region(end, 1, execution.frame.size(), execution.frame.align())?;
         let bytes = end.checked_next_multiple_of(4096).ok_or(Error::Capacity)?;
-        let alignment = metadata_alignment(bytes)
+        // Match physical and virtual alignment so the original PageTables can use
+        // large leaves for the argument frame's full granules and small leaves for
+        // its tail. The command and template spans live in this same frame.
+        let granule = crate::gpu::page_tables::BACKING_ALIGNMENT as usize;
+        let alignment = (if bytes >= granule { granule } else { 4096 })
             .max(align_of::<Allocation>())
             .max(execution.frame.align());
         Ok(MetadataLayout {
@@ -138,7 +131,50 @@ impl Acceptance {
             input: None,
             input_va: None,
         };
-        match this.prepare(resources, space, backing) {
+        match (|| -> Result<()> {
+            this.metadata = Some(
+                MemoryRegion::allocate(
+                    crate::memory::Kind::Program,
+                    backing.allocation.size() as u64,
+                    backing.allocation.align() as u64,
+                )
+                .map_err(|_| Error::Capacity)?,
+            );
+            this.arguments = backing.arguments;
+            let cpu = this.metadata.as_ref().unwrap().pointer();
+            this.slots = cpu.add(backing.slots).cast();
+            this.refs = cpu.add(backing.refs).cast();
+            // A zero-sized frame is a model with no argument block of its own
+            // (Flash: its views are the Live port's arrays), so nothing to fill.
+            if this.execution.frame.size() != 0 {
+                resources.model.initialize_arguments(
+                    resources.registry(),
+                    core::slice::from_raw_parts_mut(
+                        cpu.add(backing.arguments),
+                        this.execution.frame.size(),
+                    ),
+                    resources.kv_mapped()?,
+                    resources.kv_layout.state.kv_stride,
+                )?;
+            }
+            for i in 0..MAPS {
+                this.slots.add(i).write(Allocation::default());
+            }
+            let Ask { bytes, alignment: workspace_alignment, .. } = backing.workspace;
+            let workspace = &mut *this.slots;
+            workspace.id = Some(space.allocate(Kind::Tensor, Tier::Vram, bytes, workspace_alignment)
+                .map_err(|_| Error::Capacity)?);
+            workspace.reservation = Some(space.reserve_object(workspace.id.unwrap(), workspace_alignment)
+                .map_err(|_| Error::Capacity)?);
+            if this.execution.frame.size() != 0 {
+                let metadata = this.metadata.as_ref().unwrap();
+                let arguments = &mut *this.slots.add(1);
+                arguments.id = Some(metadata.object());
+                arguments.reservation = Some(space.reserve_object(metadata.object(), backing.allocation.align() as u64)
+                    .map_err(|_| Error::Capacity)?);
+            }
+            Ok(())
+        })() {
             Ok(()) => Ok(Some(this)),
             Err(e) => {
                 this.failed = Some(e);
@@ -146,62 +182,7 @@ impl Acceptance {
             }
         }
     }
-    unsafe fn prepare(
-        &mut self,
-        resources: &Resources<'static>,
-        space: &mut Space<'_>,
-        backing: MetadataLayout,
-    ) -> Result<()> {
-        self.metadata = Some(
-            MemoryRegion::allocate(
-                crate::memory::Kind::Program,
-                backing.allocation.size() as u64,
-                backing.allocation.align() as u64,
-            )
-            .map_err(|_| Error::Capacity)?,
-        );
-        self.arguments = backing.arguments;
-        let cpu = self.metadata.as_ref().unwrap().pointer();
-        self.slots = cpu.add(backing.slots).cast();
-        self.refs = cpu.add(backing.refs).cast();
-        // A zero-sized frame is a model with no argument block of its own
-        // (Flash: its views are the Live port's arrays), so nothing to fill.
-        if self.execution.frame.size() != 0 {
-            resources.model.initialize_arguments(
-                resources.registry(),
-                core::slice::from_raw_parts_mut(
-                    cpu.add(backing.arguments),
-                    self.execution.frame.size(),
-                ),
-                resources.kv_mapped()?,
-                resources.kv_layout.state.kv_stride,
-            )?;
-        }
-        for i in 0..MAPS {
-            self.slots.add(i).write(Allocation::new());
-        }
-        let Ask { bytes, alignment: workspace_alignment, .. } = backing.workspace;
-        (*self.slots.add(0)).id = Some(
-            space
-                .allocate(Kind::Tensor, Tier::Vram, bytes, workspace_alignment)
-                .map_err(|_| Error::Capacity)?,
-        );
-        (*self.slots.add(0)).reservation = Some(
-            space
-                .reserve_object((*self.slots.add(0)).id.unwrap(), workspace_alignment)
-                .map_err(|_| Error::Capacity)?,
-        );
-        if self.execution.frame.size() != 0 {
-            let metadata = self.metadata.as_ref().unwrap();
-            (*self.slots.add(1)).id = Some(metadata.object());
-            (*self.slots.add(1)).reservation = Some(
-                space
-                    .reserve_object(metadata.object(), backing.allocation.align() as u64)
-                    .map_err(|_| Error::Capacity)?,
-            );
-        }
-        Ok(())
-    }
+
     unsafe fn mapping(&self, i: usize) -> Result<&'static Mapping> {
         (*self.slots.add(i))
             .mapped
@@ -228,106 +209,100 @@ impl Acceptance {
             if !resources.model.poll_weights()? {
                 return Ok(false);
             }
-            self.advance(resources, space)
+
+            if self.mapped != MAPS {
+                if !self.map.map(SlotBatch::new(self.slots, 0, MAPS), space)? {
+                    return Ok(false);
+                }
+                self.mapped = MAPS;
+            }
+            let upstream = resources.mappings();
+            for (i, m) in upstream.iter().enumerate() {
+                self.refs.add(i).write(*m);
+            }
+            let mut map_count = upstream.len();
+            for i in 0..MAPS {
+                if let Some(mapping) = (*self.slots.add(i)).mapped.as_ref() {
+                    self.refs.add(map_count).write(mapping.mapping());
+                    map_count += 1;
+                }
+            }
+            let preparation_mappings = resources.prepare_backings.as_ref().map(|owner| owner.mappings()).transpose()?.unwrap_or_default();
+            for mapping in preparation_mappings.into_iter().flatten() {
+                self.refs.add(map_count).write(mapping);
+                map_count += 1;
+            }
+            let maps = core::slice::from_raw_parts(self.refs, map_count);
+            if self.execution.frame.size() != 0 {
+                let arguments = MappedRange::new(
+                        self.mapping(1)?,
+                        self.arguments as u64,
+                        self.execution.frame.size() as u64,
+                    );
+                resources.model.bind_argument_mapping(arguments)?;
+                if !cfg!(feature = "no-demand-paging") {
+                    if let Some(range) = resources.model.argument_demand() {
+                        let source = arguments.sub(range.address, range.bytes);
+                        let reserved = space.reserve(range.bytes, 4096)?;
+                        crate::log::note(b"ROLE_GPU_FAULT input_range instance=", &[(b"", self.instance),
+                            (b" address=", reserved.range().address), (b" bytes=", range.bytes)]);
+                        resources.model.bind_argument_demand(source.alias(reserved.range().address));
+                        self.input = Some(crate::gpu::page_tables::demand::Input::new(source, reserved.range().address));
+                        self.input_va = Some(reserved);
+                    }
+                }
+            }
+            // Publish the initialized argument frame before the model can record.
+            core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
+            let scratch = MappedRange::new(self.mapping(0)?, 0, self.execution.workspace_bytes);
+            let windows = resources.windows()?;
+            let local = resources.local()?;
+            let registry = resources.registry();
+            let model = resources.model;
+            let kv_slots = resources.kv_layout.state.kv_tokens + 1;
+            let preparation = resources.prepare_backings.as_mut().map(|owner| owner.handoff()).transpose()?;
+            let activation = resources.completed_step()?;
+            let Taken { id, channel, .. } = resources.take_channel()?;
+            if let Some(handoff) = preparation {
+                if let Err(error) =
+                    model.initialize_program_preparation(activation, handoff)
+                {
+                    self.refused_channel = Some(resources.original_channel(channel));
+                    return Err(error);
+                }
+            }
+            match model.bind_execution(
+                channel,
+                id,
+                registry,
+                windows,
+                local,
+                maps,
+                scratch,
+                kv_slots,
+                self.compute_units,
+            ) {
+                Ok(binding) => {
+                    self.binding = Some(binding);
+                    self.done = true;
+                    Ok(true)
+                }
+                Err(BindFailure::Channel(e, channel)) => {
+                    self.refused_channel = Some(resources.original_channel(channel));
+                    Err(e)
+                }
+                Err(BindFailure::Runtime(e, binding)) => {
+                    self.binding = Some(binding);
+                    Err(e)
+                }
+            }
         })();
         if let Err(e) = result {
             self.failed = Some(e);
         }
         result
     }
-    unsafe fn advance(
-        &mut self,
-        resources: &mut Resources<'static>,
-        space: &mut Space<'_>,
-    ) -> Result<bool> {
-        let count = MAPS;
-        if self.mapped != count {
-            if !self.map.map(SlotBatch::new(self.slots, 0, count), space)? {
-                return Ok(false);
-            }
-            self.mapped = count;
-        }
-        let upstream = resources.mappings();
-        for (i, m) in upstream.iter().enumerate() {
-            self.refs.add(i).write(*m);
-        }
-        let mut map_count = upstream.len();
-        for i in 0..MAPS {
-            if let Some(mapping) = (*self.slots.add(i)).mapped.as_ref() {
-                self.refs.add(map_count).write(mapping.mapping());
-                map_count += 1;
-            }
-        }
-        let preparation_mappings = resources.prepare_backings.as_ref().map(|owner| owner.mappings()).transpose()?.unwrap_or_default();
-        for mapping in preparation_mappings.into_iter().flatten() {
-            self.refs.add(map_count).write(mapping);
-            map_count += 1;
-        }
-        let maps = core::slice::from_raw_parts(self.refs, map_count);
-        if self.execution.frame.size() != 0 {
-            let arguments = MappedRange::new(
-                    self.mapping(1)?,
-                    self.arguments as u64,
-                    self.execution.frame.size() as u64,
-                );
-            resources.model.bind_argument_mapping(arguments)?;
-            if !cfg!(feature = "no-demand-paging") {
-                if let Some(range) = resources.model.argument_demand() {
-                    let source = arguments.sub(range.address, range.bytes);
-                    let reserved = space.reserve(range.bytes, 4096)?;
-                    crate::log::note(b"ROLE_GPU_FAULT input_range instance=", &[(b"", self.instance),
-                        (b" address=", reserved.range().address), (b" bytes=", range.bytes)]);
-                    resources.model.bind_argument_demand(source.alias(reserved.range().address));
-                    self.input = Some(crate::gpu::page_tables::demand::Input::new(source, reserved.range().address));
-                    self.input_va = Some(reserved);
-                }
-            }
-        }
-        // Publish the initialized argument frame before the model can record.
-        core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        let scratch = MappedRange::new(self.mapping(0)?, 0, self.execution.workspace_bytes);
-        let windows = resources.windows()?;
-        let local = resources.local()?;
-        let registry = resources.registry();
-        let model = resources.model;
-        let kv_slots = resources.kv_layout.state.kv_tokens + 1;
-        let preparation = resources.prepare_backings.as_mut().map(|owner| owner.handoff()).transpose()?;
-        let activation = resources.completed_step()?;
-        let Taken { id, channel, .. } = resources.take_channel()?;
-        if let Some(handoff) = preparation {
-            if let Err(error) =
-                model.initialize_program_preparation(activation, handoff)
-            {
-                self.refused_channel = Some(resources.original_channel(channel));
-                return Err(error);
-            }
-        }
-        match model.bind_execution(
-            channel,
-            id,
-            registry,
-            windows,
-            local,
-            maps,
-            scratch,
-            kv_slots,
-            self.compute_units,
-        ) {
-            Ok(binding) => {
-                self.binding = Some(binding);
-                self.done = true;
-                Ok(true)
-            }
-            Err(BindFailure::Channel(e, channel)) => {
-                self.refused_channel = Some(resources.original_channel(channel));
-                Err(e)
-            }
-            Err(BindFailure::Runtime(e, binding)) => {
-                self.binding = Some(binding);
-                Err(e)
-            }
-        }
-    }
+
     /// Return the original model binding after every resource/MMU fence.
     /// The caller owns registry publication and must retain a refused binding.
     pub fn take_binding(&mut self) -> Result<&'static mut dyn Runtime<'static>> {

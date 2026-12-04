@@ -59,6 +59,8 @@ Both parsed formats transfer through `Activation::take_parts`; their registered
 Instance and source reader have one handoff. Binding moves the completed stage
 owners directly into Resident before the same owner advances the catalogue.
 Code and Resources borrow Body's Step and Mover directly for node submission.
+Each stage prepares its allocations in its constructor and advances them in its
+poll entry, retaining the same partial owner on failure.
 The owner reads retained stage identity and geometry directly; fence-bearing
 accessors still qualify mappings, uploaded modules and completed bindings.
 Upload and retained state write each Move's COPY operands into their charged

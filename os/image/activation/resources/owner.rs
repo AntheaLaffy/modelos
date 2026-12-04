@@ -1000,7 +1000,7 @@ impl<'c> Resources<'c> {
                 .and_then(|n| n.checked_add(state.metadata_bytes.div_ceil(ZERO_BYTES)))
                 .and_then(|n| usize::try_from(n).ok())
                 .ok_or(Error::Capacity)?;
-            let retained = code.mappings()?.len() + code.operands.len() + SLOTS
+            let retained = upstream.len() + code.operands.len() + SLOTS
                 + kv.tail().map_or(0, |tail| tail.head_pieces(KV_EXTENTS) as usize);
             let metadata = Metadata::new(retained, layout.entries,
                 copy_capacity)?;
@@ -1097,7 +1097,138 @@ impl<'c> Resources<'c> {
             map: SlotStep::default(),
             done: false,
         };
-        match this.prepare(space, metadata) {
+        match (|| -> Result<()> {
+            let [slots, refs, entries, copies, pool] = metadata.offsets;
+            let asks = this.requirements.ram;
+            this.metadata = Some(MemoryRegion::allocate(crate::memory::Kind::Program, asks[0].bytes, asks[0].alignment)
+                .map_err(|_| Error::Capacity)?);
+            let base = this.metadata.as_ref().unwrap().pointer();
+            this.slots = base.add(slots).cast();
+            this.refs = base.add(refs).cast();
+            this.entries = base.add(entries).cast();
+            this.copies = base.add(copies).cast();
+            this.pool = base.add(pool).cast();
+            this.pool.write(None);
+            for i in 0..SLOTS + PREPARE_BACKINGS {
+                this.slots.add(i).write(Allocation::default());
+            }
+            for i in 0..this.copy_capacity {
+                this.copies.add(i).write(CopyOperands {
+                    source: 0,
+                    destination: 0,
+                    bytes: 0,
+                });
+            }
+            // Preserve captured apertures; other models lease two disjoint 4GiB windows.
+            let ranges = this.model.driver_windows().map(|windows| Ok::<_, Error>([
+                (windows.local, windows.local.checked_add(1 << 32).ok_or(Error::Invalid)?.min(
+                    if windows.shared > windows.local { windows.shared } else { u64::MAX },
+                ) - windows.local),
+                (windows.shared, 1 << 32),
+            ])).transpose()?;
+            for (index, window) in this.windows.iter_mut().enumerate() {
+                *window = Some(match ranges {
+                    Some(ranges) => {
+                        let (address, bytes) = ranges[index];
+                        space.reserve_at(crate::memory::Range { address, bytes }, 4096)
+                    }
+                    None => space.reserve(1 << 32, 1 << 32),
+                }.map_err(|_| Error::Capacity)?);
+            }
+            for (slot, ask) in [
+                &mut this.templates, &mut this.zero, &mut this.command,
+                &mut this.input_arena, &mut this.native_arena,
+            ].into_iter().zip(&asks[1..]) {
+                if ask.bytes != 0 {
+                    *slot = Some(MemoryRegion::allocate(crate::memory::Kind::Program, ask.bytes, ask.alignment)
+                        .map_err(|_| Error::Capacity)?);
+                }
+            }
+            ptr::write_bytes(this.zero.as_ref().unwrap().pointer(), 0, ZERO_BYTES as usize);
+            if let Some(arena) = this.input_arena.as_ref() {
+                ptr::write_bytes(arena.pointer(), 0, this.kv_layout.state.input_bytes);
+            }
+            if let Some(arena) = this.native_arena.as_ref() {
+                ptr::write_bytes(arena.pointer(), 0, this.kv_layout.state.metadata_source_bytes as usize);
+            }
+            let pool = if let Some(held) = this.reserved.as_mut() {
+                let backing = held.backing.take().ok_or(Error::State)?;
+                match Pool::from_backing(backing) {
+                    Ok(pool) => pool,
+                    Err((_, backing)) => {
+                        held.backing = Some(backing);
+                        return Err(Error::Capacity);
+                    }
+                }
+            } else {
+                objects::with_memory(|m| {
+                    let backing = KvBacking::reserve(
+                        m,
+                        this.kv_tier,
+                        this.kv_bytes,
+                        ZERO_BYTES,
+                        this.kv_layout.state.kv_tokens,
+                        this.kv_layout.state.page_tokens,
+                    )?;
+                    Pool::from_backing(backing).map_err(|(error, backing)| {
+                        let _ = backing.retire(m);
+                        error
+                    })
+                })
+                .map_err(|_| Error::Capacity)?
+            };
+            this.pool.write(Some(pool));
+            for i in 0..MAPS {
+                if this.absent(i) {
+                    continue;
+                }
+                if i == 4 {
+                    this.reserve_kv(space)?;
+                    this.declare_tail()?;
+                    continue;
+                }
+                if i == 1 {
+                    this.reserve_local(space)?;
+                    continue;
+                }
+                let (id, align) = if i == 7 {
+                    let ask = this.requirements.device[2];
+                    let id = space.allocate(Kind::Tensor, Tier::Vram, ask.bytes, ask.alignment)
+                        .map_err(|_| Error::Capacity)?;
+                    (id, ask.alignment)
+                } else {
+                    let ram = match i {
+                        0 => this.templates.as_ref().unwrap(),
+                        2 => this.zero.as_ref().unwrap(),
+                        5 => this.input_arena.as_ref().unwrap(),
+                        6 => this.native_arena.as_ref().unwrap(),
+                        _ => this.command.as_ref().unwrap(),
+                    };
+                    (
+                        ram.object(),
+                        if matches!(i, 2 | 5 | 6) {
+                            ZERO_BYTES
+                        } else {
+                            4096
+                        },
+                    )
+                };
+                let slot = &mut *this.slots.add(i);
+                slot.id = Some(id);
+                slot.reservation = Some(space.reserve_object(id, align).map_err(|_| Error::Capacity)?);
+            }
+            if let Some(requirements) = this.requirements.prepare {
+                match prepare::PrepareBackings::allocate(requirements, space, &mut *this.slots.add(SLOTS).cast()) {
+                    Ok(owner) => this.prepare_backings = Some(owner),
+                    Err((error, owner)) => {
+                        this.prepare_backings = Some(owner);
+                        return Err(error);
+                    }
+                }
+            }
+            this.reserve_experts()?;
+            Ok(())
+        })() {
             Ok(()) => Ok(Some(this)),
             Err(e) => {
                 this.failed = Some(e);
@@ -1105,157 +1236,7 @@ impl<'c> Resources<'c> {
             }
         }
     }
-    unsafe fn prepare(&mut self, space: &mut Space<'_>, metadata: Metadata) -> Result<()> {
-        let [slots, refs, entries, copies, pool] = metadata.offsets;
-        let asks = self.requirements.ram;
-        self.metadata = Some(MemoryRegion::allocate(crate::memory::Kind::Program, asks[0].bytes, asks[0].alignment)
-            .map_err(|_| Error::Capacity)?);
-        let base = self.metadata.as_ref().unwrap().pointer();
-        self.slots = base.add(slots).cast();
-        self.refs = base.add(refs).cast();
-        self.entries = base.add(entries).cast();
-        self.copies = base.add(copies).cast();
-        self.pool = base.add(pool).cast();
-        self.pool.write(None);
-        for i in 0..SLOTS + PREPARE_BACKINGS {
-            self.slots.add(i).write(Allocation::new());
-        }
-        for i in 0..self.copy_capacity {
-            self.copies.add(i).write(CopyOperands {
-                source: 0,
-                destination: 0,
-                bytes: 0,
-            });
-        }
-        // NativeContext v2 contains no driver windows. Lease new disjoint 4GiB
-        // apertures in the actual private VA broker; original context methods in
-        // the first model Program bind them. They consume no physical data backing.
-        // A model whose code was captured with its own windows keeps them: the
-        // same apertures are reserved where its constants name them, the local
-        // one up to the shared one when they are closer than 4 GiB.
-        match self.model.driver_windows() {
-            None => {
-                for w in &mut self.windows {
-                    *w = Some(space.reserve(1 << 32, 1 << 32).map_err(|_| Error::Capacity)?);
-                }
-            }
-            Some(windows) => {
-                let local_end = windows
-                    .local
-                    .checked_add(1 << 32)
-                    .ok_or(Error::Invalid)?
-                    .min(if windows.shared > windows.local {
-                        windows.shared
-                    } else {
-                        u64::MAX
-                    });
-                let ranges = [
-                    (windows.local, local_end - windows.local),
-                    (windows.shared, 1u64 << 32),
-                ];
-                for (w, (address, bytes)) in self.windows.iter_mut().zip(ranges) {
-                    *w = Some(
-                        space
-                            .reserve_at(crate::memory::Range { address, bytes }, 4096)
-                            .map_err(|_| Error::Capacity)?,
-                    );
-                }
-            }
-        }
-        for (slot, ask) in [
-            &mut self.templates, &mut self.zero, &mut self.command,
-            &mut self.input_arena, &mut self.native_arena,
-        ].into_iter().zip(&asks[1..]) {
-            if ask.bytes != 0 {
-                *slot = Some(MemoryRegion::allocate(crate::memory::Kind::Program, ask.bytes, ask.alignment)
-                    .map_err(|_| Error::Capacity)?);
-            }
-        }
-        ptr::write_bytes(self.zero.as_ref().unwrap().pointer(), 0, ZERO_BYTES as usize);
-        if let Some(arena) = self.input_arena.as_ref() {
-            ptr::write_bytes(arena.pointer(), 0, self.kv_layout.state.input_bytes);
-        }
-        if let Some(arena) = self.native_arena.as_ref() {
-            ptr::write_bytes(arena.pointer(), 0, self.kv_layout.state.metadata_source_bytes as usize);
-        }
-        let pool = if let Some(held) = self.reserved.as_mut() {
-            let backing = held.backing.take().ok_or(Error::State)?;
-            match Pool::from_backing(backing) {
-                Ok(pool) => pool,
-                Err((_, backing)) => {
-                    held.backing = Some(backing);
-                    return Err(Error::Capacity);
-                }
-            }
-        } else {
-            objects::with_memory(|m| {
-                let backing = KvBacking::reserve(
-                    m,
-                    self.kv_tier,
-                    self.kv_bytes,
-                    ZERO_BYTES,
-                    self.kv_layout.state.kv_tokens,
-                    self.kv_layout.state.page_tokens,
-                )?;
-                Pool::from_backing(backing).map_err(|(error, backing)| {
-                    let _ = backing.retire(m);
-                    error
-                })
-            })
-            .map_err(|_| Error::Capacity)?
-        };
-        self.pool.write(Some(pool));
-        for i in 0..MAPS {
-            if self.absent(i) {
-                continue;
-            }
-            if i == 4 {
-                self.reserve_kv(space)?;
-                self.declare_tail()?;
-                continue;
-            }
-            if i == 1 {
-                self.reserve_local(space)?;
-                continue;
-            }
-            let (id, align) = if i == 7 {
-                let ask = self.requirements.device[2];
-                let id = space.allocate(Kind::Tensor, Tier::Vram, ask.bytes, ask.alignment)
-                    .map_err(|_| Error::Capacity)?;
-                (id, ask.alignment)
-            } else {
-                let ram = match i {
-                    0 => self.templates.as_ref().unwrap(),
-                    2 => self.zero.as_ref().unwrap(),
-                    5 => self.input_arena.as_ref().unwrap(),
-                    6 => self.native_arena.as_ref().unwrap(),
-                    _ => self.command.as_ref().unwrap(),
-                };
-                (
-                    ram.object(),
-                    if matches!(i, 2 | 5 | 6) {
-                        ZERO_BYTES
-                    } else {
-                        4096
-                    },
-                )
-            };
-            let slot = &mut *self.slots.add(i);
-            slot.id = Some(id);
-            slot.reservation = Some(space.reserve_object(id, align).map_err(|_| Error::Capacity)?);
-        }
-        if let Some(requirements) = self.requirements.prepare {
-            match prepare::PrepareBackings::allocate(requirements, space, &mut *self.slots.add(SLOTS).cast()) {
-                Ok(owner) => self.prepare_backings = Some(owner),
-                Err((error, owner)) => {
-                    self.prepare_backings = Some(owner);
-                    return Err(error);
-                }
-            }
-        }
-        self.reserve_experts()?;
-        Ok(())
-    }
+
     unsafe fn reserve_experts(&mut self) -> Result<()> {
         if let Some(grant) = self.requirements.expert.as_mut() {
             for (slot, backing) in self.expert_grant.iter_mut().zip(&mut grant.backings[..grant.len]) {
@@ -1344,13 +1325,6 @@ impl<'c> Resources<'c> {
     }
     fn local_listed(&self) -> usize {
         self.local_count.saturating_sub(1)
-    }
-    unsafe fn local_mapped(&self) -> Result<MappedRange<'static>> {
-        let more = core::slice::from_raw_parts(
-            self.refs.add(self.own() + MAPS + self.kv_listed()),
-            self.local_listed(),
-        );
-        Ok(MappedRange::over(self.mapping(1)?, more, 0, self.local_bytes))
     }
     /// Reserve the KV's one VA range and hand each extent its Reservation at
     /// its offset (`Space::reserve_run`) in its slot (`kv_slot`). The slots
@@ -1506,19 +1480,6 @@ impl<'c> Resources<'c> {
         }
         self.kv_count.saturating_sub(1)
     }
-    /// The Mappings of the KV's extents after its first, in VA order, where
-    /// `fill_refs` keeps them: after the format roles.
-    unsafe fn kv_more(&self) -> &'static [&'static Mapping] {
-        core::slice::from_raw_parts(self.refs.add(self.own() + MAPS), self.kv_listed())
-    }
-    /// The KV's first Mapping, which format role 4 names: slot 4's, or a
-    /// declared tail's first head.
-    unsafe fn kv_first(&self) -> Result<&'static Mapping> {
-        if let Some(tail) = self.tail.as_deref() {
-            return tail.mappings().first().copied().ok_or(Error::State);
-        }
-        self.mapping(4)
-    }
     /// The KV's one range over its Mappings, from its first: its extents' in
     /// VA order, or with a declared tail the KV's whole laid-out VA over the
     /// heads' and each placed extent's Mapping (`MappedRange::over`).
@@ -1527,7 +1488,7 @@ impl<'c> Resources<'c> {
             let (first, more) = tail.mappings().split_first().ok_or(Error::State)?;
             return Ok(MappedRange::over(*first, more, 0, self.kv_layout.va_bytes()?));
         }
-        Ok(MappedRange::over(self.mapping(4)?, self.kv_more(), 0, self.kv_bytes))
+        Ok(MappedRange::over(self.mapping(4)?, core::slice::from_raw_parts(self.refs.add(self.own() + MAPS), self.kv_listed()), 0, self.kv_bytes))
     }
     /// A slot the model declared no bytes for: the input arena (5), the
     /// native arena (6) and the native metadata destination (7).
@@ -1561,7 +1522,10 @@ impl<'c> Resources<'c> {
     /// Original LocalStorage contract over its retained actual backing Mapping.
     pub fn local(&self) -> Result<LocalStorage> {
         unsafe {
-            let m = self.local_mapped()?;
+            let more = core::slice::from_raw_parts(
+                self.refs.add(self.own() + MAPS + self.kv_listed()), self.local_listed(),
+            );
+            let m = MappedRange::over(self.mapping(1)?, more, 0, self.local_bytes);
             Ok(LocalStorage {
                 address: m.address(),
                 bytes: m.bytes(),
@@ -1582,69 +1546,69 @@ impl<'c> Resources<'c> {
         if self.done {
             return Ok(true);
         }
-        let r = unsafe { self.advance(body, space) };
+        let r = (|| unsafe {
+            if self.state_phase == StatePhase::Restoring {
+                // The map and the listed Move come first, once.
+                if !self.appended {
+                    let plan = self.state_layout()?;
+                    let batch = SlotBatch::of(self.slots, plan.spans[..plan.count].iter().map(|span| span.slot));
+                    if !self.map.map(batch, space).map_err(|_| Error::Engine)? {
+                        return Ok(false);
+                    }
+                    // A declared tail's heads map over the KV's extents.
+                    if self.tail.is_some() {
+                        if !self.map_kv(space)? {
+                            return Ok(false);
+                        }
+                    }
+                    self.state_move(crate::memory::state::transfer::Direction::Restore)?;
+                    body.append_gpu(&*ptr::addr_of!(self.movement))?;
+                    body.seal_gpu()?;
+                    self.appended = true;
+                }
+            } else {
+                if let Some(owner) = self.prepare_backings.as_mut() {
+                    if !owner.poll(space)? {
+                        return Ok(false);
+                    }
+                }
+                while self.mapped < MAPS {
+                    if self.absent(self.mapped) {
+                        self.mapped += 1;
+                        continue;
+                    }
+                    let index = self.mapped;
+                    let step = if index == 1 {
+                        let first = MAPS + KV_EXTENTS;
+                        let batch = SlotBatch::new(self.slots, first, first + self.local_count.saturating_sub(1));
+                        self.map.map(batch.headed(local_slot(0)), space)
+                    } else if index == 4 {
+                        self.map_kv(space)
+                    } else {
+                        self.map.map(SlotBatch::new(self.slots, index, index + 1), space)
+                    };
+                    if !mapping_progress(&mut self.map_waiting, step)? {
+                        return Ok(false);
+                    }
+                    self.mapped += 1;
+                }
+                if !self.appended { self.prepare_step(body)?; }
+            }
+            body.step_pass()?;
+            let Some((device, step)) = body.take_gpu_step()? else { return Ok(false) };
+            self.device = Some(device);
+            self.activation = Some(step.step.id());
+            self.attach_model_views()?;
+            self.state_phase = StatePhase::Active;
+            self.done = true;
+            Ok(true)
+        })();
         if let Err(e) = r {
             self.failed = Some(e);
         }
         r
     }
-    unsafe fn advance(&mut self, body: &mut Body, space: &mut Space<'_>) -> Result<bool> {
-        if self.state_phase == StatePhase::Restoring {
-            // The map and the listed Move come first, once.
-            if !self.appended {
-                let plan = self.state_layout()?;
-                let batch = SlotBatch::of(self.slots, plan.spans[..plan.count].iter().map(|span| span.slot));
-                if !self.map.map(batch, space).map_err(|_| Error::Engine)? {
-                    return Ok(false);
-                }
-                // A declared tail's heads map over the KV's extents.
-                if self.tail.is_some() {
-                    if !self.map_kv(space)? {
-                        return Ok(false);
-                    }
-                }
-                self.state_move(crate::memory::state::transfer::Direction::Restore)?;
-                body.append_gpu(&*ptr::addr_of!(self.movement))?;
-                body.seal_gpu()?;
-                self.appended = true;
-            }
-        } else {
-            if let Some(owner) = self.prepare_backings.as_mut() {
-                if !owner.poll(space)? {
-                    return Ok(false);
-                }
-            }
-            while self.mapped < MAPS {
-                if self.absent(self.mapped) {
-                    self.mapped += 1;
-                    continue;
-                }
-                let index = self.mapped;
-                let step = if index == 1 {
-                    let first = MAPS + KV_EXTENTS;
-                    let batch = SlotBatch::new(self.slots, first, first + self.local_count.saturating_sub(1));
-                    self.map.map(batch.headed(local_slot(0)), space)
-                } else if index == 4 {
-                    self.map_kv(space)
-                } else {
-                    self.map.map(SlotBatch::new(self.slots, index, index + 1), space)
-                };
-                if !mapping_progress(&mut self.map_waiting, step)? {
-                    return Ok(false);
-                }
-                self.mapped += 1;
-            }
-            if !self.appended { self.prepare_step(body)?; }
-        }
-        body.step_pass()?;
-        let Some((device, step)) = body.take_gpu_step()? else { return Ok(false) };
-        self.device = Some(device);
-        self.activation = Some(step.step.id());
-        self.attach_model_views()?;
-        self.state_phase = StatePhase::Active;
-        self.done = true;
-        Ok(true)
-    }
+
     unsafe fn attach_model_views(&mut self) -> Result<()> {
         // Only this actual whole initialization Step may expose the original
         // KV source and initialize fresh logical Versions on later reserve.
@@ -1697,7 +1661,10 @@ impl<'c> Resources<'c> {
             let m = if self.absent(i) {
                 self.mapping(0)?
             } else if i == 4 {
-                self.kv_first()?
+                match self.tail.as_deref() {
+                    Some(tail) => tail.mappings().first().copied().ok_or(Error::State)?,
+                    None => self.mapping(4)?,
+                }
             } else {
                 self.mapping(i)?
             };
@@ -1754,7 +1721,6 @@ impl<'c> Resources<'c> {
                 self.entry_count += 1;
             }
         }
-        self.local()?.layout().map_err(|_| Error::Invalid)?;
         let mut next = 0;
         let copies = self.copies;
         let mut zero = |destination: u64, bytes: u64| {
@@ -1910,7 +1876,10 @@ impl<'c> Resources<'c> {
             // Serialized with the registry owner, as this owner pass is.
             let share =
                 unsafe { crate::engine::owner::registry::vram_share(self.instance) }.unwrap_or(0);
-            let first = if self.growth_over_share(layout, share)? {
+            let first = if share != 0 && kv_over_room(
+                Self::device_bytes(layout, self.local_bytes, false)?[0].bytes,
+                [self.fixed_vram_bytes(), 0, 0], share,
+            ) {
                 Tier::Ram
             } else {
                 Tier::Vram
@@ -2135,20 +2104,6 @@ impl<'c> Resources<'c> {
             })
         }
     }
-    /// Whether this live activation's KV grown to `state` goes straight to
-    /// RAM: its Instance's VRAM `share` (design.md 6, quote 186), less the
-    /// VRAM the activation keeps besides the KV the growth replaces (its
-    /// code, weight and rotary mappings, its shader-local storage, native
-    /// metadata and every other slot and buffer, each Object once), cannot
-    /// hold it. No share (0): never.
-    fn growth_over_share(&self, state: KvLayout, share: u64) -> Result<bool> {
-        if share == 0 || !self.done {
-            return Ok(false);
-        }
-        let kv = Self::device_bytes(state, self.local_bytes, false)?[0].bytes;
-        let held = self.fixed_vram_bytes();
-        Ok(kv_over_room(kv, [held, 0, 0], share))
-    }
     /// The KV this activation holds in VRAM, for the VRAM budget's held
     /// bytes (`policy::budget::Measured::vram_bytes`): its charged KV while
     /// reserved in VRAM and not parked, plus independently placed tail blocks
@@ -2269,16 +2224,13 @@ impl<'c> Resources<'c> {
             }
         }
         for slot in &mut self.expert_grant { MemoryRegion::retire_slot(slot).map_err(|_| Error::Engine)?; }
-        MemoryRegion::retire_slot(&mut self.templates).map_err(|_| Error::Engine)?;
-        MemoryRegion::retire_slot(&mut self.zero).map_err(|_| Error::Engine)?;
-        MemoryRegion::retire_slot(&mut self.command).map_err(|_| Error::Engine)?;
-        MemoryRegion::retire_slot(&mut self.input_arena).map_err(|_| Error::Engine)?;
-        MemoryRegion::retire_slot(&mut self.native_arena).map_err(|_| Error::Engine)?;
-        MemoryRegion::retire_slot(&mut self.backup).map_err(|_| Error::Engine)?;
-        MemoryRegion::retire_slot(&mut self.metadata).map_err(|_| Error::Engine)?;
-        {
-            self.tail = None;
-            MemoryRegion::retire_slot(&mut self.tail_buffer).map_err(|_| Error::Engine)?;
+        self.tail = None;
+        for owner in [
+            &mut self.templates, &mut self.zero, &mut self.command,
+            &mut self.input_arena, &mut self.native_arena, &mut self.backup,
+            &mut self.metadata, &mut self.tail_buffer,
+        ] {
+            MemoryRegion::retire_slot(owner).map_err(|_| Error::Engine)?;
         }
         Ok(true)
     }
