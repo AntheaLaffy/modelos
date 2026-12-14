@@ -460,9 +460,22 @@ fn send(index: usize, connection: &mut Connection, bytes: &[u8]) -> usize {
     if rest.is_empty() {
         return taken;
     }
-    if (owed.len() - connection.send_at).saturating_add(rest.len()) > UNSENT_BYTES
-        || owed.try_reserve(rest.len()).is_err()
+    let pending = owed.len() - connection.send_at;
+    if pending.saturating_add(rest.len()) > UNSENT_BYTES {
+        connection.gone = true;
+        owed.clear();
+        return taken;
+    }
+    // Reclaim transmitted bytes only when appending would grow storage or
+    // retain more than the queue limit, rather than shifting on every write.
+    if connection.send_at != 0
+        && owed.len() + rest.len() > owed.capacity().min(UNSENT_BYTES)
     {
+        owed.copy_within(connection.send_at.., 0);
+        owed.truncate(pending);
+        connection.send_at = 0;
+    }
+    if owed.try_reserve(rest.len()).is_err() {
         connection.gone = true;
         owed.clear();
         return taken;

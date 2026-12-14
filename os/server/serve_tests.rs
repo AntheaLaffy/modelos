@@ -756,14 +756,9 @@ fn token(session: u64, request: u32, sequence: u32, output: u32) -> Event {
 
 #[test]
 fn a_frame_the_send_buffer_takes_in_parts_reaches_the_peer_whole_and_in_order() {
-    // R14j: Flash's frame 934 left with 1,265 of its 7.9 KB and drain
-    // returned; the rest was never sent, the next frame's chunk header
-    // landed inside it, the client's chunked reader stopped there and
-    // closed, `cancel_gone` cancelled the Request and only then was the
-    // idle Flash parked. Each frame's unsent bytes now wait on their
-    // connection and leave first, and the terminal releases its Request
-    // only after its own bytes left.
-    const OUTPUT: u32 = 12;
+    // Retain partial frames in order, then sustain a queue across enough
+    // output to require reclaiming its already transmitted prefix.
+    const OUTPUT: u32 = 128;
     let mut c = streaming(7);
     c.text_id = 101;
     let mut connections = [c];
@@ -771,12 +766,10 @@ fn a_frame_the_send_buffer_takes_in_parts_reaches_the_peer_whole_and_in_order() 
     let (client, _) = p.connect();
     let mut output = std::vec![0u8; 8192];
     let mut released = 0;
-    // Three tokens a pass to a client that reads nothing: the frames pass the
-    // send buffer's 32 KB in the fourth pass, which leaves with only part of
-    // a frame. Then the client reads and the passes only drain what is owed.
-    for pass in 0..30 {
-        let first = 3 * pass + 1;
-        let events: std::vec::Vec<Option<Event>> = (first..first + 3)
+    // Fill TCP first, then append one frame per pass while the client reads.
+    for pass in 0..400 {
+        let (first, count) = if pass < 4 { (3 * pass + 1, 3) } else { (pass + 9, 1) };
+        let events: std::vec::Vec<Option<Event>> = (first..first + count)
             .filter(|s| *s <= OUTPUT)
             .map(|s| Some(token(7, 101, s, OUTPUT)))
             .collect();
@@ -797,6 +790,7 @@ fn a_frame_the_send_buffer_takes_in_parts_reaches_the_peer_whole_and_in_order() 
             |id| assert_eq!(id, 101),
         )
         .unwrap();
+        assert!(connections[0].unsent.len() <= UNSENT_BYTES, "sent prefixes must be reclaimed");
         if pass == 3 {
             assert!(!connections[0].unsent.is_empty(), "pass {pass} owes bytes");
             assert_eq!(released, 0, "no release while its bytes are owed");

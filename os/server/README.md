@@ -61,7 +61,9 @@ clock endpoints. Terminal flush records retain the framing and transport-poll
 endpoints before release; these are owner-clock boundaries, not peer ACKs.
 A frame the transport takes only in part keeps its remainder on its
 connection (`stage::Connection::unsent`); `send_at` advances over accepted bytes
-without shifting its tail, and the queue clears only when fully sent. Pending
+without shifting its tail on every write. Appending reclaims that sent prefix
+before growing storage or exceeding the queue's byte limit; the queue clears
+only when fully sent. Pending
 bytes leave before any later byte, so no chunk is ever cut; the terminal
 releases its Request only after its own bytes left. A stream that cannot go on whole (more than `serve::UNSENT_BYTES` owed,
 or a frame that cannot be built) is written no more, its Requests are
