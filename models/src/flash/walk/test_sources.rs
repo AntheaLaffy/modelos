@@ -46,11 +46,7 @@ impl Filler {
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
 
-/// Device check 27: a prompt chunk's planner put a blob an earlier chunk's
-/// fill had read (held, not kept) on the PCIe share; after the layer's fill
-/// the worker found no GPU address for it, failed, and left the layer's
-/// `flag_a` unpublished, so the Program waited forever. The planner and
-/// the worker's copy now take the same kept rule.
+/// Bounded helper turns retain disjoint rows and the kept-only PCIe rule.
 #[test]
 fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     const GPU: u64 = 0x7a_0000_0000;
@@ -59,8 +55,6 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     let pool = unsafe { filler.test_source_pool(STRIDE, 2, 8) };
     let mut owner = support::Owner::new();
     let alias = owner.map(GPU, pool.range.bytes);
-    // The earlier chunk's request for layer 1 reads Expert 3 into a slot
-    // the clock may later hand to another key.
     let source = &filler.fills.source;
     let (counts, offsets, pairs, computed) = ([31, 0, 19, 23, 17, 9, 1, 0], [0; 9], [0; 1], &[const { AtomicU32::new(0) }; 8]);
     let (n, request, _) = filler.fills.begin_dispatch(1, &[0, 1, 2, 3, 4, 5, 6, 7], Share {
@@ -72,16 +66,23 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     assert!((0..8).all(|expert| source.tier.slot_of(1, expert) == Some(source.slots[expert as usize].load(Ordering::Relaxed))));
     let compute = &|_: u32, _: usize, e: i32, _: Share, batch: Rows| { let bits = ((1 << batch.count) - 1) << batch.first; assert_eq!(computed[e as usize].fetch_or(bits, Ordering::Relaxed) & bits, 0); Ok(()) };
     for entry in [0, 7] { source.ready[entry].store(3, Ordering::Release); }
-    filler.fills.take(1, compute);
-    filler.fills.take(0, |_, _, _, _, _| unreachable!());
-    assert_eq!((filler.fills.board_done.load(Ordering::Acquire), source.ready[0].load(Ordering::Acquire)), (5, 3 | modelos_core::model::experts::source::READING));
+    assert_eq!(filler.fills.take(1, 0, compute), 0);
+    filler.fills.take(0, 0, |_, _, _, _, _| unreachable!());
+    assert_eq!((filler.fills.board_done.load(Ordering::Acquire), source.ready[0].load(Ordering::Acquire)), (1, 7));
     for ready in &source.ready[1..7] { ready.store(3, Ordering::Release); }
     let board = &filler.fills as *const Fills as usize;
     let start = &std::sync::Barrier::new(4);
     std::thread::scope(|scope| {
-        for _ in 0..4 { scope.spawn(move || { start.wait(); unsafe { &*(board as *const Fills) }.take(1, compute); }); }
+        for _ in 0..4 {
+            scope.spawn(move || {
+                start.wait();
+                let fills = unsafe { &*(board as *const Fills) };
+                let mut cursor = 0;
+                while fills.board_done.load(Ordering::Acquire) < 18 { cursor = fills.take(1, cursor, compute); }
+            });
+        }
     });
-    filler.fills.take(1, compute);
+    filler.fills.take(1, 0, compute);
     assert_eq!((filler.fills.board_done.load(Ordering::Acquire), core::array::from_fn::<_, 8, _>(|i| computed[i].load(Ordering::Relaxed))), (18, counts.map(|n| (1 << n) - 1)));
     assert!(source.ready[..n].iter().all(|entry| entry.load(Ordering::Acquire) == 3 | modelos_core::model::experts::source::READING));
     source.tier.release(&source.slots[..n], &[], false);
@@ -112,7 +113,6 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     assert_eq!(return_surplus(&filler.fills.source.tier, budget(&filler.fills.source.tier, 0), |_| 0), 1);
     assert_eq!(filler.fills.source.tier.kept_gpu(1, 3), None);
     assert!(!eligible());
-    // The returned slot can be overwritten without reviving the old fact.
     let slots = [AtomicU32::new(0)];
     let mut need = [0];
     filler.fills.source.tier.set_lru(true);

@@ -129,24 +129,24 @@ impl Fills {
         self.board.store(fence << 32, Ordering::Release);
         Ok((n, request, started))
     }
-    /// Claim original eight-row batches of landed sources under the board
-    /// fence. Helpers share one Expert without sharing output rows.
-    pub(crate) fn take(&self, fence: u64, mut compute: impl FnMut(u32, usize, i32, Share, Rows) -> Result<()>) {
+    /// Claim at most one original eight-row batch per AP turn. Retain the
+    /// source cursor across turns so a long Expert does not rescan pending keys.
+    pub(crate) fn take(&self, fence: u64, from: usize, mut compute: impl FnMut(u32, usize, i32, Share, Rows) -> Result<()>) -> usize {
         use modelos_core::model::experts::source::READING;
         let cursor = self.board.load(Ordering::Acquire);
-        if cursor >> 32 != fence || cursor as u32 >= self.board_jobs.load(Ordering::Relaxed) >> 1 { return; }
+        if cursor >> 32 != fence || cursor as u32 >= self.board_jobs.load(Ordering::Relaxed) >> 1 { return from; }
         let entries = self.source.count.load(Ordering::Relaxed) as usize;
-        let start = (cursor as u32 as usize).min(entries);
+        let start = from.min(entries);
         let mask = if self.source.failed.load(Ordering::Acquire) == 0 { READING | 3 } else { READING };
-        // Visit each source once per turn, draining its original row batches.
-        // Completed sources are not searched again for every remaining batch.
+        // Resume the last source while it still has rows. A completed batch
+        // yields to other Instance rings and the cache/TLB rendezvous.
         for entry in (start..entries).chain(0..start) {
             loop {
                 let value = self.source.ready[entry].load(Ordering::Acquire);
                 if value & mask != 3 & mask { break; }
                 let cursor = self.board.load(Ordering::Acquire);
-                if cursor >> 32 != fence { return; }
-                if cursor as u32 >= self.board_jobs.load(Ordering::Relaxed) >> 1 { return; }
+                if cursor >> 32 != fence { return from; }
+                if cursor as u32 >= self.board_jobs.load(Ordering::Relaxed) >> 1 { return from; }
                 // Reserve fence credit before touching a claim bit: a late helper
                 // cannot claim from a new batch through the previous row view.
                 if self.board.compare_exchange(cursor, cursor + 1, Ordering::AcqRel, Ordering::Acquire).is_err() { continue; }
@@ -170,9 +170,10 @@ impl Fills {
                     }
                 }
                 self.board_done.fetch_add(1, Ordering::AcqRel);
-                if next & READING != 0 { break; }
+                return if next & READING != 0 { entry + 1 } else { entry };
             }
         }
+        from
     }
 
     /// Workers observe the owner's source fence without accessing its reader,
@@ -476,6 +477,8 @@ pub(crate) struct Walk<'a> {
     /// Source offset, batch size, request and uncounted CPU start across AP turns.
     pub(super) dispatch: Option<(usize, usize, u32, Option<u64>)>,
     cpu_count: usize,
+    /// This AP's next source entry, retained across bounded arithmetic turns.
+    source_cursor: usize,
 }
 
 /// Mark the residency table's entries past the cache's `filled` slots as
@@ -615,6 +618,7 @@ impl<'a> Walk<'a> {
             staging_cap: plan.staging_cap as usize,
             dispatch: None,
             cpu_count: 0,
+            source_cursor: 0,
         };
         // The device plan reads each slot's offset beside the residency table.
         let offsets = view(residency.offsets_va(), u64::from(residency.layers) * u64::from(residency.experts) * 8)?
@@ -661,13 +665,13 @@ impl<'a> Walk<'a> {
         let fills = unsafe { &*self.fills };
         let source = &fills.source;
         let mut offset = self.dispatch.map_or(0, |batch| batch.0);
-        while offset < experts.len() {
+        if offset < experts.len() {
             let (first, n, request, started) = self.dispatch.map_or_else(||
                 fills.begin_dispatch(step, &experts[offset..], rows)
                     .map(|(n, request, started)| (offset, n, request, Some(started))), Ok)?;
             self.dispatch = Some((first, n, request, started));
             fills.progress.store(step << 16 | 3 << 8 | n as u32 & 0xff, Ordering::Relaxed);
-            fills.take(fills.board.load(Ordering::Acquire) >> 32,
+            self.source_cursor = fills.take(fills.board.load(Ordering::Acquire) >> 32, self.source_cursor,
                 |step, slot, expert, rows, batch| self.compute(step, slot, expert, rows, batch));
             if fills.board_done.load(Ordering::Acquire) < fills.board_jobs.load(Ordering::Acquire) >> 1 { return Ok(false); }
             if let Some(started) = started {
@@ -681,6 +685,11 @@ impl<'a> Walk<'a> {
                 return Err(Error::Engine);
             }
             offset = first + n;
+            if offset < experts.len() {
+                let (n, request, started) = fills.begin_dispatch(step, &experts[offset..], rows)?;
+                self.dispatch = Some((offset, n, request, Some(started)));
+                return Ok(false);
+            }
         }
         Ok(true)
     }
@@ -736,7 +745,7 @@ impl<'a> Walk<'a> {
             {
                 return core::task::Poll::Ready(Ok(()));
             }
-            fills.take(fills.board.load(Ordering::Acquire) >> 32,
+            self.source_cursor = fills.take(fills.board.load(Ordering::Acquire) >> 32, self.source_cursor,
                 |step, slot, expert, rows, batch| self.compute(step, slot, expert, rows, batch));
             return core::task::Poll::Pending;
         }
@@ -774,6 +783,7 @@ impl<'a> Walk<'a> {
         let round = body.map_or(args, |body| body.ticket.get().step);
         // Layer 0's independent Expert work overlaps the owner's PLE reads;
         // its final flag still gates layer 1's first consumption of those rows.
+        let mut advanced = false;
         loop {
             let k = fills.walked.load(Ordering::Acquire);
             // A completed layer may still owe its PLE publication. Resume that
@@ -788,6 +798,7 @@ impl<'a> Walk<'a> {
                 fills.completed.store(round, Ordering::Release);
                 return Poll::Ready(Ok(()));
             }
+            if advanced { return Poll::Pending; }
             if unsafe { &*self.seq }.load(Ordering::Acquire) < k + 1 {
                 return Poll::Pending;
             }
@@ -798,6 +809,7 @@ impl<'a> Walk<'a> {
                 if !self.walk_step(k, rows)? { return Poll::Pending; }
             }
             fills.walked.store(k + 1, Ordering::Release);
+            advanced = true;
         }
     }
 
