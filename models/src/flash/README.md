@@ -582,9 +582,9 @@ The composition frame charges the shared input bytes and one coherent ready
 word per capacity row. The next layer resets those words after every preceding
 source batch and helper drains.
 
-Each CPU worker computes at most one eight-row batch per AP turn under the
-original atomic fence and claim protocol, then yields to shared rings and
-cache/TLB service. Its source cursor resumes a long Expert without rescanning
+Each CPU worker computes at most eight eight-row batches per AP turn under the
+original atomic fence and claim protocol, amortizing dispatch before yielding
+to shared rings and cache/TLB service. Its source cursor resumes without rescanning
 pending entries for every batch. Prompt GPU groups retain each
 Expert's full interval; the grouped kernels stage eight rows at a time internally.
 Resident and fetched decode outputs are written directly by the GPU down kernel;

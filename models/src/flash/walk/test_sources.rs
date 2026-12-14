@@ -65,11 +65,11 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     assert_eq!((n, source.requested.load(Ordering::Acquire), filler.fills.board.load(Ordering::Acquire), filler.fills.board_jobs.load(Ordering::Relaxed)), (8, request, 1 << 32, 36));
     assert!((0..8).all(|expert| source.tier.slot_of(1, expert) == Some(source.slots[expert as usize].load(Ordering::Relaxed))));
     let compute = &|_: u32, _: usize, e: i32, _: Share, batch: Rows| { let bits = ((1 << batch.count) - 1) << batch.first; assert_eq!(computed[e as usize].fetch_or(bits, Ordering::Relaxed) & bits, 0); Ok(()) };
-    for entry in [0, 7] { source.ready[entry].store(3, Ordering::Release); }
-    assert_eq!(filler.fills.take(1, 0, compute), 0);
+    for entry in [0, 2, 3, 7] { source.ready[entry].store(3, Ordering::Release); }
+    assert_eq!(filler.fills.take(1, 0, compute), 3);
     filler.fills.take(0, 0, |_, _, _, _, _| unreachable!());
-    assert_eq!((filler.fills.board_done.load(Ordering::Acquire), source.ready[0].load(Ordering::Acquire)), (1, 7));
-    for ready in &source.ready[1..7] { ready.store(3, Ordering::Release); }
+    assert_eq!((filler.fills.board_done.load(Ordering::Acquire), source.ready[0].load(Ordering::Acquire)), (8, 3 | modelos_core::model::experts::source::READING));
+    for entry in [1, 4, 5, 6] { source.ready[entry].store(3, Ordering::Release); }
     let board = &filler.fills as *const Fills as usize;
     let start = &std::sync::Barrier::new(4);
     std::thread::scope(|scope| {

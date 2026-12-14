@@ -60,6 +60,8 @@ const EMPTY_SWAP: Swap = Swap { gain: 0.0, layer: 0, incoming: 0, outgoing: 0, s
 /// The policy table names no PCIe share: the Image's captured one holds.
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
 pub(crate) const MAX_ROWS: usize = 8;
+/// Amortize AP dispatch over at most 64 CPU rows, then service shared rings.
+const MAX_BATCHES: usize = 8;
 /// The most layers a walk plans.
 pub(crate) const MAX_LAYERS: usize = 64;
 
@@ -129,7 +131,7 @@ impl Fills {
         self.board.store(fence << 32, Ordering::Release);
         Ok((n, request, started))
     }
-    /// Claim at most one original eight-row batch per AP turn. Retain the
+    /// Claim a bounded burst of original eight-row batches per AP turn. Retain the
     /// source cursor across turns so a long Expert does not rescan pending keys.
     pub(crate) fn take(&self, fence: u64, from: usize, mut compute: impl FnMut(u32, usize, i32, Share, Rows) -> Result<()>) -> usize {
         use modelos_core::model::experts::source::READING;
@@ -138,8 +140,9 @@ impl Fills {
         let entries = self.source.count.load(Ordering::Relaxed) as usize;
         let start = from.min(entries);
         let mask = if self.source.failed.load(Ordering::Acquire) == 0 { READING | 3 } else { READING };
-        // Resume the last source while it still has rows. A completed batch
-        // yields to other Instance rings and the cache/TLB rendezvous.
+        let mut batches = 0;
+        // Resume the last source while it still has rows. Bound each burst
+        // so other Instance rings and the cache/TLB rendezvous still run.
         for entry in (start..entries).chain(0..start) {
             loop {
                 let value = self.source.ready[entry].load(Ordering::Acquire);
@@ -170,7 +173,11 @@ impl Fills {
                     }
                 }
                 self.board_done.fetch_add(1, Ordering::AcqRel);
-                return if next & READING != 0 { entry + 1 } else { entry };
+                batches += 1;
+                if batches == MAX_BATCHES {
+                    return if next & READING != 0 { entry + 1 } else { entry };
+                }
+                if next & READING != 0 { break; }
             }
         }
         from
