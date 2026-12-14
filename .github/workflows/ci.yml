@@ -1,6 +1,8 @@
 name: ModelOS tests
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
@@ -9,12 +11,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: unit-${{ github.ref }}
-  cancel-in-progress: false
+  group: unit-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   unit:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     # A CPU runner beside the GPU runner, with the same retained host inputs.
     runs-on: [self-hosted, modelos-unit]
     timeout-minutes: 120
@@ -27,14 +29,28 @@ jobs:
       - name: Prepare the unit checkout
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -eu
           printf '%s\n' /workspaces/.agent-state/coordinator/bin /usr/sbin /sbin >> "$GITHUB_PATH"
           auth='!f(){ echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
-          git -C /workspaces/repository -c credential.helper="$auth" fetch -q origin "$GITHUB_SHA"
-          git -C /workspaces/repository worktree add --detach "$WORKTREE" "$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            merge_ref="refs/remotes/origin/pr-${PR_NUMBER}-merge"
+            if git -C /workspaces/repository -c credential.helper="$auth" fetch -q origin "+refs/pull/${PR_NUMBER}/merge:${merge_ref}"; then
+              checkout_ref="$merge_ref"
+            else
+              git -C /workspaces/repository -c credential.helper="$auth" fetch -q origin "$PR_HEAD_SHA"
+              checkout_ref="$PR_HEAD_SHA"
+            fi
+          else
+            git -C /workspaces/repository -c credential.helper="$auth" fetch -q origin "$GITHUB_SHA"
+            checkout_ref="$GITHUB_SHA"
+          fi
+          git -C /workspaces/repository worktree add --detach "$WORKTREE" "$checkout_ref"
           git -C /workspaces/repository worktree lock "$WORKTREE"
       - name: Refresh retained model declarations
+        if: github.ref == 'refs/heads/main'
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: flock --shared /workspaces/core/mtp-build.lock flock --shared /workspaces/core/mtp-build/.build.lock
         run: |
@@ -80,6 +96,8 @@ jobs:
           ./modelos test unit --output "$UNIT_OUTPUT" 2>&1 | tee "$UNIT_OUTPUT/unit.log"
       - name: Remove the unit checkout
         if: always()
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           if [ -d "$WORKTREE" ]; then
@@ -87,6 +105,9 @@ jobs:
             git -C "$WORKTREE" ls-files --others -z | tar --sparse -C "$WORKTREE" --null -T - -cf "$UNIT_OUTPUT/checkout-outputs.tar"
             git -C /workspaces/repository worktree unlock "$WORKTREE" || true
             git -C /workspaces/repository worktree remove --force "$WORKTREE"
+          fi
+          if [ -n "$PR_NUMBER" ]; then
+            git -C /workspaces/repository update-ref -d "refs/remotes/origin/pr-${PR_NUMBER}-merge" || true
           fi
       - uses: actions/upload-artifact@v4
         if: always()

@@ -1,14 +1,14 @@
 # Contributing
 
-Read [`AGENTS.md`](AGENTS.md), the operator's
-the operator's instruction log (private) and the [design](docs/design.md) first.
+Welcome! Read [`AGENTS.md`](AGENTS.md) and the [design](docs/design.md) first.
 `AGENTS.md` holds the rules that override everything else in this repository.
 
-## One tree
+## Workspace resources
 
-- One checkout, `/workspaces/repository`, on `main`. **No worktrees or clones** —
-  a second tree of the same project is forbidden (operator quotes 207, 208, 290).
-- No branches and no stashes (operator quote 321: "c不许分支、不许 stash, 不许 revert 我说的"; quote 319: "不许分支、不许 stash 我说的"; operator, 2026-11-09, in the kprog session: "以后禁止切换branch 和开不同的 tree").
+- `/workspaces/repository` remains the shared checkout on `main`; never edit it
+  directly. Develop in a short-lived feature worktree under
+  `/workspaces/worktrees/`, with a TTL strictly `<3h`, and remove it once the PR
+  is opened or updated. No clones, copied source trees, or stashes.
 - Never revert a commit; fix forward with a new commit (operator quote 288:
   "不许 revert 提交"; quote 321: "c不许分支、不许 stash, 不许 revert 我说的").
 - One kernel source, one build directory, one Image, one boot base. A new build
@@ -18,25 +18,54 @@ the operator's instruction log (private) and the [design](docs/design.md) first.
 
 ## Changing code
 
+Every code, documentation, or CI change uses a feature branch from `origin/main`
+named `fix/*`, `perf/*`, `feat/*`, `chore/*`, or `docs/*` and a Pull Request against
+`main`.
+
 ```sh
-git pull --rebase origin main
+git -C /workspaces/repository fetch origin main
+git -C /workspaces/repository worktree add -b fix/short-description /workspaces/worktrees/short-description origin/main
+cd /workspaces/worktrees/short-description
 # edit, build, test
-git add <explicit paths>        # never `git add -A`: peers are dirty in this tree
+unset RUST_MIN_STACK
+git add <explicit paths>
 git commit -m "What the change does, and why"
-git push origin main
+git fetch origin main
+git rebase origin/main
+git push -u origin fix/short-description
+gh pr create --base main
 ```
+
+Use [the PR template](.github/pull_request_template.md) to describe the problem,
+necessity, exact production/test/documentation line deltas, and verification.
+Keep one independent root cause or cohesive capability per PR and net Rust test
+lines `<= 0` unless explicitly approved; avoid fake mocks and unrelated refactors.
+Once the PR is opened or updated, leave the worktree and remove it:
+
+```sh
+cd /workspaces
+git -C /workspaces/repository worktree remove /workspaces/worktrees/short-description
+```
+
+Ensure `ModelOS tests` (`unit`) CI passes. Same-repository PRs run unit CI;
+fork PRs do not automatically run on the self-hosted runner. Maintainers review
+and land changes by squash or rebase merge onto `main`, keeping linear history
+without merge commits. Never push directly to, force-push, or revert `main`.
 
 - Stage only your own paths. Announce an edit to another lane's file in
   `COORDINATION.md`.
 - Verify with the narrowest check that exercises the change:
 
   ```sh
+  unset RUST_MIN_STACK   # default thread stack, matching unit CI
   ./modelos test unit     # cargo test --lib over os/ — the runtime's own tests
   ./modelos build         # one kernel and one Image
   ```
 
   The canonical Cargo target directory is set in `.cargo/config.toml`; do not
   override it.
+- Require zero new compiler warnings. Distinguish host unit checks from hardware
+  benchmark receipts; host-only tests do not establish hardware latency gains.
 - A commit that breaks the build is fixed in the next commit, before other work.
 
 ## Where things live
