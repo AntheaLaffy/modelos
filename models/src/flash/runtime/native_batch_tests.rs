@@ -102,8 +102,7 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(&plan.tokens[..3], &[11, 12, 21]);
     assert_eq!(&plan.positions[..3], &[0, 1, 0]);
     assert_eq!(&plan.previous[..3], &[[-1, -1], [-1, 11], [-1, -1]]);
-    assert_eq!(plan.groups[0].bank.selected(), 0);
-    assert_eq!(plan.groups[1].bank.selected(), 1);
+    assert_eq!((plan.groups[0].bank.selected(), plan.groups[1].bank.selected()), (0, 1));
     assert_eq!((slot.checkpoint_layout(works[1], StateCopy::Restore(Version::default())).unwrap().unwrap().version, slot.requests[1].as_ref().unwrap().bank), (Version::default(), 1));
     let solo = prepare_rows(&mut slot, &works[..1], StepRound::Window, 1, 0);
     assert_eq!((solo.count, solo.rows, solo.drafts, solo.lookup), (1, 2, 0, None));
@@ -245,21 +244,22 @@ pub(in crate::flash::runtime) fn exercise<'a>(
     assert_eq!(&prepared.positions[..3], &[2, 0, 1]);
     assert!(!prepared.groups[0].known && prepared.groups[1].known);
     assert_eq!(prepared.groups[..prepared.count].iter().map(|g| g.bank.selected()).collect::<Vec<_>>(), [0, 1]);
-    let saved = {
-        let r = slot.requests[1].as_mut().unwrap();
-        let saved = r.count;
-        r.count = 10;
-        saved
-    };
+    let saved = slot.requests[1].as_ref().unwrap().count;
+    slot.requests[1].as_mut().unwrap().count = 10;
     assert_eq!((slot.checkpoint_layout(works[1], StateCopy::Restore(Version::default())).unwrap().unwrap().version, slot.requests[1].as_ref().unwrap().bank), (Version::default(), 1));
     slot.filler.set_placement(modelos_core::engine::policy::abi::Placement { prefill: 1, ..slot.filler.fills.placement.get() });
     ready[1].work = works[1]; ready[1].ready_tokens = 10;
     let (n, budget) = slot.program_facts(modelos_core::Phase::Prefill,
         &mut ready[1..], &mut demands, &mut limits).unwrap();
-    assert_eq!(budget.round, StepRound::Prefill);
-    assert_eq!((n, ready[1].ready_tokens), (1, 9));
-    let r = slot.requests[1].as_mut().unwrap();
-    r.count = saved;
+    assert_eq!((budget.round, n, ready[1].ready_tokens), (StepRound::Prefill, 1, 9));
+    let intent = planner.plan_next(&ReadySnapshot {
+        ready_requests: &ready[1..], pass_demands: &demands[..n],
+    }, budget).unwrap();
+    let mut join = unsafe { alloc::boxed::Box::<modelos_core::engine::policy::abi::Join>::new_zeroed().assume_init() };
+    slot.read_join(&mut join, &works[1..], intent);
+    assert_eq!((join.pcie_supported, join.room), (1, 32));
+    assert!((0..model.experts().layers()).all(|layer| composition.device(crate::flash::runtime::DeviceBuffer::StreamRing).bytes() >= u64::from(join.room) * model.experts().format(layer).unwrap().bytes));
+    slot.requests[1].as_mut().unwrap().count = saved;
     slot.filler.set_placement(modelos_core::engine::policy::abi::Placement { prefill: 0, ..slot.filler.fills.placement.get() });
     assert_eq!(version(&slot, 0).unwrap().position, 2);
     let request = slot.requests[0].as_mut().unwrap();
