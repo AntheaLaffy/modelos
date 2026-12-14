@@ -351,6 +351,11 @@ mod tests {
         unsafe { core::ptr::write_unaligned(input[4576..].as_mut_ptr().cast(), locator) };
         input
     }
+    impl Directory<'static> {
+        pub(crate) fn graph_fixture() -> Self {
+            Self::parse(alloc::boxed::Box::leak(image(|_, _| {}).into_boxed_slice())).unwrap()
+        }
+    }
     #[test]
     fn a_minimal_graph_directory_parses_and_names_its_state_part() {
         let input = image(|_, _| {});

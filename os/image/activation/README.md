@@ -5,7 +5,10 @@ reads its locator and directory before the retained metadata/module suffix;
 disposable weight payloads stay on disk for Body's bounded stream. Body, Upload,
 Code, Resources and Acceptance retain that Image and Instance through the
 original DiskDevice/Move, MMU and GPU Steps. Failures retain their exact owners;
-no timeout grants release or reset.
+no timeout grants release or reset. A failed cold wake before Resources gives
+its original stages to Retained so a peer can use the activation pipeline.
+Graph wakes use this path only before any disk/GPU Step or Code owner exists;
+partial bank mappings retire through their original MMU fences before retry.
 
 The serialized owner records one lifecycle observation at Ready or Retained.
 It scopes existing data Op occupancy and submit intervals to that Instance,

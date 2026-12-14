@@ -74,7 +74,7 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     match images.creation_state() {
         CreationState::Catalogue => return false,
         CreationState::Occupied(current) => {
-            if images.retain_failed_native().unwrap_or(false) { return true; }
+            if images.retain_failed_wake().unwrap_or(false) { return true; }
             let queue = &mut *core::ptr::addr_of_mut!(QUEUE);
             return current.filter(|&id| queue.get(id).is_ok_and(|op| op.state == loading::State::Failed))
                 .and_then(|_| queue.next())

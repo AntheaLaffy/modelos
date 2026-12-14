@@ -473,11 +473,11 @@ impl Owner {
             body.banks.rebind = true;
         }
     }
-    /// A failed cold native activation does not own the serving pipeline
-    /// forever. Move its original partial owners to Retained without retiring
-    /// accepted work, then let another Image wake. Boot failures before Serving
-    /// and graph/resource owners are not claimed by this native early-stage path.
-    pub(crate) unsafe fn retain_failed_native(&mut self) -> crate::Result<bool> {
+    /// A failed cold wake gives the serving pipeline back while Retained
+    /// keeps its original owners. Graph failures before disk/GPU submission
+    /// use the same eviction path; later graph and resource failures stay put
+    /// until their accepted work can be drained by their original owner.
+    pub(crate) unsafe fn retain_failed_wake(&mut self) -> crate::Result<bool> {
         if !self.restore_failed
             || self.restoring.is_none()
             || self.runtime_operation.is_some()
@@ -490,7 +490,15 @@ impl Owner {
         let Some(Ok(image)) = self.native_image.as_ref() else {
             return Ok(false);
         };
-        if image.graph().is_some() {
+        if image.graph().is_some()
+            && (self.native_code.is_some()
+                || self.native_upload.as_ref().is_some_and(|upload|
+                    !matches!(upload, Err((_, None, _))))
+                || self.body.as_ref().is_some_and(|body| {
+                    let (Ok(body) | Err((_, body))) = body;
+                    body.step.is_some() || body.disk_in_flight()
+                }))
+        {
             return Ok(false);
         }
         let instance = image.instance().ok_or(crate::Error::State)?;
@@ -516,7 +524,7 @@ impl Owner {
         ].into_iter().flatten().next();
         let Some(error) = error else { return Ok(false) };
         self.retain_stages(None)?;
-        crate::log::note(b"ROLE_IMAGE failed_native_retained instance=", &[
+        crate::log::note(b"ROLE_IMAGE failed_wake_retained instance=", &[
             (b"", instance as u64), (b" code=", error as u64),
         ]);
         Ok(true)
@@ -1508,15 +1516,10 @@ mod cold_tests {
             request = instance.placement_request().unwrap();
             assert_eq!(instance.state(), crate::InstanceState::Restoring);
         }
-        let image = match crate::image::activation::Activation::frame(1000 + source, &FACTORY) {
-            Ok(image) => image,
-            Err(_) => panic!("real charged Image frame"),
-        };
-        image.done_fixture(id);
-        assert!(
-            image.graph().is_none(),
-            "native cold wake was formerly excluded"
-        );
+        let image = crate::image::activation::Activation::frame(1000 + source, &FACTORY)
+            .unwrap_or_else(|_| panic!("real charged Image frame"));
+        image.done_fixture(id, false);
+        assert!(image.graph().is_none(), "native cold wake was formerly excluded");
         let fifo = Box::leak(Box::new([0u64; 8]));
         let userd = Box::leak(Box::new([0u32; 0x90 / 4]));
         let doorbell = Box::leak(Box::new([0u32; 0x94 / 4]));
@@ -1606,7 +1609,7 @@ mod cold_tests {
                     crate::image::activation::Activation::frame(9000 + op.operation, &FACTORY)
                         .ok()
                         .unwrap();
-                image.done_fixture(id);
+                image.done_fixture(id, false);
                 let small = wake(2900 + op.operation, 8192, &mut entries);
                 let small_id = small.image.instance().unwrap();
                 let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
@@ -2064,36 +2067,34 @@ mod cold_tests {
         drop(entries);
     }
     #[test]
-    fn a_refused_upload_keeps_its_returned_channel_and_original_image_for_the_next_wake() {
-        unsafe {
-            let _pool = crate::platform::objects::HostPool::new(32 << 20);
-            let mut entries = Entries(vec![]);
-            let wake = wake(3041, 32768, &mut entries);
-            let instance = wake.instance;
-            let request = wake.request;
-            let frame = wake.image.state;
-            let channel = wake.channel.as_ref().unwrap().id;
-            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
-            owner.native_catalogue_done = true;
-            owner.serving = true;
-            owner.retained_activations = Some(super::super::Retained::evicted_fixture(vec![]));
-            owner.resume_wake(wake);
-            owner.native_upload = Some(Err((crate::Error::Capacity, None, owner.restore_channel.take())));
-            owner.restore_failed = true;
-            owner.startup_failed = true;
-            assert!(owner.retain_failed_native().unwrap());
-            assert!(!owner.startup_failed);
-            assert!(owner.native_image.is_none());
-            assert!(owner.native_upload.is_none());
-            let retained = &owner.retained_activations.as_ref().unwrap().slots[0];
-            assert_eq!(retained.image.state, frame);
-            assert_eq!(retained.channel.as_ref().unwrap().id, channel);
-            assert_eq!(retained.state_tokens, 32768);
-            assert_eq!(crate::engine::owner::registry::get(instance).unwrap().placement_request(), Some(request));
-            owner.wake(instance, request).unwrap();
-            assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().state, frame);
-            assert_eq!(owner.restore_channel.as_ref().unwrap().id, channel);
-            assert_eq!(owner.restore_tokens, 32768);
+    fn refused_cold_wakes_keep_their_owners_and_release_the_pipeline_for_a_peer() {
+        for graph in [false, true] {
+            unsafe {
+                let _pool = crate::platform::objects::HostPool::new(32 << 20);
+                let mut entries = Entries(vec![]);
+                let wake = wake(3041, 32768, &mut entries);
+                let (instance, frame) = (wake.instance, wake.image.state);
+                wake.image.done_fixture(instance, graph);
+                assert_eq!(wake.image.graph().is_some(), graph);
+                let channel = wake.channel.as_ref().unwrap().id;
+                let peer = fixture(3042, 8192, &mut entries, Stage::Waking);
+                let peer_id = peer.instance;
+                let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+                owner.native_catalogue_done = true;
+                owner.serving = true;
+                owner.retained_activations = Some(super::super::Retained::evicted_fixture(vec![peer]));
+                owner.resume_wake(wake);
+                owner.native_upload = Some(Err((crate::Error::Capacity, None, owner.restore_channel.take())));
+                owner.startup_failed = true;
+                assert!(crate::engine::image_activation::consume(&mut owner));
+                assert!(crate::engine::image_activation::service_creation(&mut owner));
+                assert!(!owner.startup_failed && owner.native_image.is_none() && owner.native_upload.is_none());
+                let retained = &owner.retained_activations.as_ref().unwrap().slots[1];
+                assert_eq!((retained.image.state, retained.channel.as_ref().unwrap().id, retained.state_tokens), (frame, channel, 32768));
+                assert_eq!(crate::engine::owner::registry::get(instance).unwrap().placement_request(), None);
+                assert!(crate::engine::image_activation::service_creation(&mut owner));
+                assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(), Some(peer_id));
+            }
         }
     }
 
