@@ -129,6 +129,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
             || ["tools", "tool_choice", "functions", "function_call", "response_format", "best_of", "suffix"]
                 .iter().any(|k| body.get(*k).is_some_and(|v| !v.is_null()))
             || ["frequency_penalty", "presence_penalty"].iter().any(|k| body.get(*k).is_some_and(|v| !v.is_null() && v.as_f64() != Some(0.0)))
+            || body.get("logit_bias").is_some_and(|v| !v.is_null() && v.as_object().is_none_or(|bias| !bias.is_empty()))
             || body.get("echo").is_some_and(|v| !v.is_null() && v != false)
             || body.get("logprobs").is_some_and(|v| !v.is_null() && !(body.get("messages").is_some() && v == false))
             || body.get("user").is_some_and(|v| !v.is_null() && !v.is_string())

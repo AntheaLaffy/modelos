@@ -152,7 +152,9 @@ methods. Chat uses the existing Qwen ChatML transcript with thinking
 disabled; tokenizers without its markers are refused. Tool calls and structured
 output are refused. The original engine is greedy: omitted/null temperature or
 `temperature: 0` and omitted/null `top_p` or `top_p: 1` are supported; other
-sampling values return a 400 error rather than being ignored.
+sampling values return a 400 error rather than being ignored. Token bias is
+unsupported: `logit_bias` accepts only omitted, null or empty-object values;
+nonempty maps and other types return 400.
 `max_completion_tokens` (or its older name `max_tokens`) is a positive u32
 (default 16 for omitted/null values); the newer field takes precedence when
 both are supplied. Empty/missing chat messages or completion prompts, blank model

@@ -208,7 +208,7 @@ fn api_streams_json_stops_and_parameter_refusals_share_decoder_ownership() {
         (bytes, wire)
     };
     for chat in [false, true] { for streaming in [false, true] {
-        let mut body = serde_json::json!({"model":"fixture","stream":streaming,"max_tokens":null,"max_completion_tokens":2,"n":1,"user":"client","seed":7,"stop":["absent","unused"],"stream_options":{"include_usage":true}});
+        let mut body = serde_json::json!({"model":"fixture","stream":streaming,"max_tokens":null,"max_completion_tokens":2,"n":1,"user":"client","seed":7,"logit_bias":if streaming { serde_json::Value::Null } else { serde_json::json!({}) },"stop":["absent","unused"],"stream_options":{"include_usage":true}});
         if chat { body["messages"] = serde_json::json!([{"role":"developer","content":"same"},{"role":"user","content":""}]); body["logprobs"] = false.into(); }
         else { body["prompt"] = "same".into(); }
         let (n, wire) = prepare(body.clone()); assert!(n > 0); let id = wire[4];
@@ -218,9 +218,8 @@ fn api_streams_json_stops_and_parameter_refusals_share_decoder_ownership() {
             if !streaming && sequence == 1 { assert_eq!(n, 0); continue; }
             assert!(n > 1);
             let n = unsafe { mos_text_http_event(id, 18, sequence, 1, out.as_mut_ptr(), out.len()) } as usize;
-            let data: serde_json::Value = if streaming {
-                serde_json::from_slice(out[..n].split(|b| *b == b'\n').next().unwrap().strip_prefix(b"data: ").unwrap()).unwrap()
-            } else { serde_json::from_slice(&out[..n]).unwrap() };
+            let frame = if streaming { out[..n].split(|b| *b == b'\n').next().unwrap().strip_prefix(b"data: ").unwrap() } else { &out[..n] };
+            let data: serde_json::Value = serde_json::from_slice(frame).unwrap();
             assert_eq!(data["choices"][0]["finish_reason"], if sequence == 2 { serde_json::json!("length") } else { serde_json::Value::Null });
             if streaming && sequence == 2 { assert!(std::str::from_utf8(&out[..n]).unwrap().contains("\"choices\":[]")); }
             if !streaming { assert_eq!(data["usage"]["completion_tokens"], 2); }
@@ -230,8 +229,9 @@ fn api_streams_json_stops_and_parameter_refusals_share_decoder_ownership() {
         }
         mos_text_http_drop(id);
         for (key, value) in [("temperature", serde_json::json!(0.5)), ("top_p", serde_json::json!(0.9)), ("stream", serde_json::json!(1)),
+            ("logit_bias", serde_json::json!({"1":-100})), ("logit_bias", serde_json::json!({"1":100})), ("logit_bias", serde_json::json!([])), ("logit_bias", serde_json::json!("invalid")),
             ("max_completion_tokens", serde_json::json!(0)), ("stop", serde_json::json!([""])), ("n", serde_json::json!(2)), ("seed", serde_json::json!(1.5)), ("user", serde_json::json!(42)), ("stop", serde_json::json!([]))] {
-            let mut invalid = body.clone(); invalid[key] = value; assert_eq!(prepare(invalid).0, -1);
+            let mut invalid = body.clone(); invalid[key] = value; assert_eq!(prepare(invalid).0, -1, "{key}");
         }
     }}
     let (_, wire) = prepare(serde_json::json!({"model":"fixture","prompt":"same","stream":true,"max_tokens":8,"stop":"same same"}));
