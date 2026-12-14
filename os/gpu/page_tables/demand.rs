@@ -88,7 +88,12 @@ impl<F> Replays<F> {
             Phase::Maps => {
                 let mut ready = true;
                 for demand in demands {
-                    ready &= match demand.pending.update.poll(hw) { Err(Error::Busy) => false, result => result? };
+                    // PTE writes are already flushed. Wait only invalidations
+                    // actually posted; the root-wide replay covers every map
+                    // deferred by MMU backpressure without serial retries.
+                    if let Some(fence) = demand.pending.update.fence.as_ref() {
+                        ready &= match hw.completed(fence) { Err(Error::Busy) => false, result => result? };
+                    }
                 }
                 if ready {
                     self.phase = Phase::Post;
@@ -868,23 +873,12 @@ mod tests {
     }
     impl Fixture {
         fn fault(&mut self, address: u64) -> Result<Served, Error> {
-            unsafe {
-                let context = &BINDING;
-                self.tail.fault(
-                    &self.pool,
-                    &mut self.tables,
-                    &mut self.memory,
-                    &mut self.mmu,
-                    context,
-                    fault(address),
-                )
-            }
+            unsafe { self.tail.fault(&self.pool, &mut self.tables, &mut self.memory,
+                &mut self.mmu, &BINDING, fault(address)) }
         }
         /// Owner passes until the replay in flight is done.
         fn replay(&mut self) -> usize {
-            (0..4)
-                .map(|_| self.tail.poll(&mut self.tables, &mut self.mmu).unwrap())
-                .sum()
+            (0..4).map(|_| self.tail.poll(&mut self.tables, &mut self.mmu).unwrap()).sum()
         }
         fn blocks(&self) -> Vec<Object> {
             self.memory
@@ -1063,40 +1057,50 @@ mod tests {
         );
     }
     #[test]
-    fn a_fault_on_the_declared_tail_is_placed_in_the_pool_mapped_and_replayed() {
-        let mut f = fixture();
-        f.memory.act_for(7);
-        // Plane 1's aligned extent: VA + 0x18000, 16 KiB.
-        assert_eq!(f.fault(VA + 0x18123), Ok(Served::Mapped));
-        let [block] = f.blocks()[..] else {
-            panic!("one block");
-        };
-        assert_eq!((block.location.tier, block.bytes), (f.pool.tier(), 0x4000));
-        // The Instance owns the block, which cannot be freed while mapped.
-        assert_eq!(f.memory.owner(block.id), Ok(7));
-        assert_eq!(f.memory.free(block.id), Err(Error::Busy));
-        // Mapped, and one replay serves the faulted work.
-        assert_eq!(f.replay(), 1);
-        assert_eq!(f.mmu.replays, 1);
-        for page in 0..4 {
-            assert_eq!(
-                f.mmu.translate(ROOT, VA + 0x18000 + page * PAGE),
-                Some(Location {
-                    tier: block.location.tier,
-                    address: block.location.address + page * PAGE,
-                })
-            );
+    fn a_fault_burst_uses_the_root_replay_instead_of_serial_mapping_invalidations() {
+        use crate::gpu::page_tables::mmu::{Mmu, Ram};
+        use crate::platform::mmio::Mmio;
+        struct Tables(Vec<u64>);
+        impl Ram for Tables {
+            fn read(&mut self, address: u64, words: &mut [u64]) -> Result<(), Error> {
+                words.copy_from_slice(&self.0[address as usize / 8..][..words.len()]); Ok(())
+            }
+            fn write(&mut self, address: u64, words: &[u64]) -> Result<(), Error> {
+                self.0[address as usize / 8..][..words.len()].copy_from_slice(words); Ok(())
+            }
+            fn flush(&mut self) -> Result<(), Error> { Ok(()) }
         }
-        let mapping = f.tail.mapping(VA + 0x18123).unwrap();
-        assert_eq!(
-            (mapping.object(), mapping.virtual_address(), mapping.bytes()),
-            (block.id, VA + 0x18000, 0x4000)
-        );
-        // The same extent again places, maps and replays nothing.
-        assert_eq!(f.fault(VA + 0x1a000), Ok(Served::Repeated));
-        assert_eq!(f.replay(), 0);
-        assert_eq!((f.blocks().len(), f.mmu.replays), (1, 1));
-        assert!(!f.tail.is_empty());
+        let mut bar = std::vec![0u32; 0xb830b0 / 4 + 1];
+        let trigger = unsafe { bar.as_mut_ptr().add(0xb830b0 / 4) };
+        let port = unsafe { Mmio::bind(bar.as_mut_ptr().cast(), bar.len() * 4) }.unwrap();
+        let mut hw = Mmu::inherit_ports(port, Tables(std::vec![0; 1 << 20])).ok().unwrap();
+        let mut memory = ObjectMemory::<128, 128>::new(78);
+        for (tier, address) in [(Tier::Ram, 0x10000), (Tier::Vram, 0x1000000)] {
+            memory.add_range(tier, Range { address, bytes: 4 << 20 }).unwrap();
+        }
+        let root = Location { tier: Tier::Ram, address: 0x1000 };
+        let mut tables = PageTables::<16>::new_in(root, Range { address: VA, bytes: 8 << 20 }, Tier::Ram);
+        let mut demands = (0..PER_REPLAY).map(|index| {
+            let va = VA + index as u64 * PAGE;
+            let id = memory.allocate(Kind::KvBlock, Tier::Vram, PAGE, PAGE).unwrap();
+            unsafe { tables.first_touch(&mut memory, &mut hw, &BINDING, fault(va), id, 0, PAGE, va) }.ok().unwrap()
+        }).collect::<Vec<_>>();
+        assert_eq!(demands.iter().filter(|d| d.pending.update.fence.is_some()).count(), 1);
+        let mut replays = Replays::new();
+        assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Ok(Progress::Pending));
+        unsafe { core::ptr::write_volatile(trigger, 0); } // Device completes the first map invalidation.
+        assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Ok(Progress::Pending));
+        assert_eq!(unsafe { core::ptr::read_volatile(trigger) }, 0, "no per-extent invalidate retries");
+        assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Ok(Progress::Pending));
+        assert_eq!((unsafe { core::ptr::read_volatile(trigger) }, replays.fence), (0x800000d1, Some(2)));
+        assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Ok(Progress::Pending));
+        assert!(demands.iter().all(|d| !d.replayed));
+        unsafe { core::ptr::write_volatile(trigger, 0); } // Only the actual replay fence releases mappings.
+        assert_eq!(replays.poll(demands.iter_mut(), &mut tables, &mut hw), Ok(Progress::Replayed));
+        for demand in demands {
+            let mapping = demand.into_mapping().ok().unwrap();
+            assert_eq!(memory.free(mapping.object()), Err(Error::Busy));
+        }
     }
     #[test]
     fn faults_keep_their_declared_owner_and_initialized_input_alias() {

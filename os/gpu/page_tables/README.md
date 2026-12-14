@@ -50,3 +50,10 @@ ordinary `map_part` pin, large-page selection and MMU fence path; replay reads
 that PageTables root. Initialized input aliases retain their original source
 Mapping through replay and retirement. `map_part` requires the serialized
 owner to exclude prior users or hold absent-translation faults for replay.
+
+Fault batches wait for already-posted mapping invalidations, then use one
+root-wide replay to cover all flushed PTE writes deferred by MMU backpressure.
+They do not retry a separate invalidation for every deferred extent. Mapping
+pins stay retained until the real replay fence completes. The burst regression
+uses the production MMU and MMIO adapters with emulated BAR completion; it
+does not qualify physical GPU latency.
