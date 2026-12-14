@@ -585,7 +585,10 @@ source batch and helper drains.
 Each CPU worker computes at most eight eight-row batches per AP turn under the
 original atomic fence and claim protocol, amortizing dispatch before yielding
 to shared rings and cache/TLB service. Its source cursor resumes without rescanning
-pending entries for every batch. Prompt GPU groups retain each
+pending entries for every batch. The prompt walk also claims ready CPU batches
+while its expert COPY is pending, using the same board and private scratch as
+its ordinary dispatch turns. GPU group publication still waits for COPY, and
+CPU source drainage still precedes the output transfer and combine. Prompt GPU groups retain each
 Expert's full interval; the grouped kernels stage eight rows at a time internally.
 Resident and fetched decode outputs are written directly by the GPU down kernel;
 only explicitly skipped CPU rows are zeroed by the worker. The layer walk retains

@@ -678,8 +678,7 @@ impl<'a> Walk<'a> {
                     .map(|(n, request, started)| (offset, n, request, Some(started))), Ok)?;
             self.dispatch = Some((first, n, request, started));
             fills.progress.store(step << 16 | 3 << 8 | n as u32 & 0xff, Ordering::Relaxed);
-            self.source_cursor = fills.take(fills.board.load(Ordering::Acquire) >> 32, self.source_cursor,
-                |step, slot, expert, rows, batch| self.compute(step, slot, expert, rows, batch));
+            self.take();
             if fills.board_done.load(Ordering::Acquire) < fills.board_jobs.load(Ordering::Acquire) >> 1 { return Ok(false); }
             if let Some(started) = started {
                 fills.pool_ns.fetch_add(super::runtime::now_ns().saturating_sub(started), Ordering::Relaxed);
@@ -699,6 +698,13 @@ impl<'a> Walk<'a> {
             }
         }
         Ok(true)
+    }
+
+    /// Share ready CPU batches while source or COPY work is in flight.
+    pub(crate) fn take(&mut self) {
+        let fills = unsafe { &*self.fills };
+        self.source_cursor = fills.take(fills.board.load(Ordering::Acquire) >> 32, self.source_cursor,
+            |step, slot, expert, rows, batch| self.compute(step, slot, expert, rows, batch));
     }
 
     /// The preceding layer drained; helpers elect one input producer per row.
@@ -752,8 +758,7 @@ impl<'a> Walk<'a> {
             {
                 return core::task::Poll::Ready(Ok(()));
             }
-            self.source_cursor = fills.take(fills.board.load(Ordering::Acquire) >> 32, self.source_cursor,
-                |step, slot, expert, rows, batch| self.compute(step, slot, expert, rows, batch));
+            self.take();
             return core::task::Poll::Pending;
         }
         let result = match kernel {

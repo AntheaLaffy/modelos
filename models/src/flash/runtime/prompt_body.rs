@@ -122,7 +122,12 @@ impl<'a> PromptBody<'a> {
             self.groups.set(Some((summary, gpu)));
         }
         if let Some(gpu) = gpu {
-            if gpu != 0 && !self.copy(&Move::EMPTY.listed(list as u64, gpu))? { return Ok(false); }
+            if gpu != 0 && !self.copy(&Move::EMPTY.listed(list as u64, gpu))? {
+                // The source board is already published. This AP can share its
+                // ready CPU rows just like the helpers while COPY progresses.
+                walk.take();
+                return Ok(false);
+            }
             self.groups.set(Some((summary, Some(0))));
             fence(Ordering::SeqCst);
             (*walk.flag_a).store(layer + 1, Ordering::Release);
