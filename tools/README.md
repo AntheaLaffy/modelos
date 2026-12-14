@@ -34,9 +34,10 @@ a rotating test slot. Its release optimization level is 2, matching the role.
 
 ## Test
 
-`python3 -m unittest tests.test_watchdog` checks interrupted recovery and
-incident retention without a guest. The command that exercises the build path
-is `./modelos build`, and the full test path is `./modelos test unit`.
+`python3 -m unittest tests.test_framework tests.test_watchdog` checks packing
+path errors, interrupted recovery and incident retention without a guest. The
+command that exercises the build path is `./modelos build`, and the full test
+path is `./modelos test unit`.
 
 `./modelos build --debug-info` keeps DWARF in the same canonical runtime and
 kernel for debugger observations. It preserves the release optimization level,
@@ -73,7 +74,9 @@ outputs, measurements, captures or other raw evidence.
 
 Each parsed command prints JSON (`pass_`, command, result or error), returns 0
 on success and 1 on a failed check, and optionally creates a new receipt without
-overwriting one. Invalid command syntax writes a usage error to stderr and
+overwriting one. Path resolution failures, including symlink loops on Python
+3.11 and 3.12, also produce JSON errors and retain the requested failure receipt.
+Invalid command syntax writes a usage error to stderr and
 returns 2. `verify` uses the existing directory serializer to compare the
 header, file size and published metadata with `image.json`. It does not compare
 weight/ELF bodies or establish numerical correctness. `boot-tape-check` reads

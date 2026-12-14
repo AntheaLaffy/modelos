@@ -21,6 +21,25 @@ from eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_pack_image_symlink_loop_retains_failure_receipt(self):
+        root_dir = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            loop = root / 'loop'
+            loop.symlink_to(loop.name)
+            receipt = root / 'verify.json'
+            run = subprocess.run([
+                sys.executable, str(root_dir / 'tools/pack_image.py'),
+                'verify', str(loop), '--receipt', str(receipt)],
+                capture_output=True, text=True, timeout=10)
+            self.assertEqual(run.returncode, 1, (run.stdout, run.stderr))
+            self.assertEqual(run.stderr, '')
+            result = json.loads(run.stdout)
+            self.assertEqual(result['command'], 'verify')
+            self.assertFalse(result['pass_'])
+            self.assertIn(str(loop), result['error'])
+            self.assertEqual(json.loads(receipt.read_text()), result)
+
     def test_a_corpus_record_with_a_line_separator_in_its_text_stays_one_record(self):
         # JSON leaves U+2028 unescaped inside a string, and str.splitlines()
         # breaks there: nine RQ1 corpora (ShareGPT text) failed to parse.
