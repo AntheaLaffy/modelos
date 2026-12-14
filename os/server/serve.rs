@@ -625,6 +625,7 @@ pub fn drain(
         }
         if connection.live == 0 && connection.ended != 0 && connection.count == connection.ended {
             let gone = connection.gone;
+            connection.served = true;
             connection.restart();
             if gone {
                 connection.phase = Phase::Lost;

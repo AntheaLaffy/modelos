@@ -107,6 +107,9 @@ An accepted socket keeps its input buffer across polls with no incoming bytes;
 idle reads skip head parsing, while restart presents retained next-request bytes once.
 Request restart retains input and drained output capacity, moves pipelined bytes
 in place and resets their actual received extent; connection retirement releases both buffers.
+Completed streaming and JSON generation replies mark the connection as served
+only after terminal release, allowing the existing idle-socket reclamation to
+free capacity under connection pressure.
 
 A full Instance or private KV pool leaves a complete POST in `Adopt`. The
 already charged per-socket input span retains its encoded wire and original

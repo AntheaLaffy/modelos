@@ -665,40 +665,40 @@ fn streaming(session: u64) -> Connection {
 }
 
 #[test]
-fn a_reset_peer_gets_no_frames_and_its_cancelled_row_still_releases() {
-    let event = Event { handle: Handle { slot: 4 }, token: 0, cancelled: true, ..token(7, 9, 3, 3) };
-    let mut connections = [streaming(7)];
-    let mut p = Peer::new(4);
-    let (client, _) = p.connect();
-    p.abort(client);
-    let mut output = std::vec![0u8; 1024];
-    let mut released = 0;
-    assert_eq!(
-        drain(
-            p.now,
+fn terminal_streams_release_reset_peers_and_yield_idle_slots_under_pressure() {
+    for reset in [false, true] {
+        let event = Event { handle: Handle { slot: 4 }, token: 0, cancelled: reset, ..token(7, 9, 3, 3) };
+        let mut connections = [streaming(7)];
+        let mut p = Peer::new(2);
+        let (client, _) = p.connect();
+        if reset { p.abort(client); }
+        let mut output = std::vec![0u8; 1024];
+        let mut released = 0;
+        let written = drain(
+            p.now, &mut connections, &[Some(event)], &mut output,
+            |_, e| { assert_eq!(e.handle, event.handle); released += 1; Ok(()) },
+            |_, _, _, _, _| Ok(None), |_| {},
+        ).unwrap();
+        assert_eq!((released, connections[0].live), (1, 0));
+        if reset {
+            assert_eq!(written, 0);
+            assert_eq!(connections[0].phase, Phase::Lost);
+            assert!(p.received(client).is_empty());
+        } else {
+            assert_eq!(connections[0].phase, Phase::Head);
+            assert_eq!(chunked_frames(&p.received(client)), Some((std::vec!["data: [DONE]\n\n".into()], true)));
+        }
+        p.pump();
+        assert_eq!(retire_connections(
             &mut connections,
-            &[Some(event)],
-            &mut output,
-            |_, e| {
-                assert_eq!(e.handle, event.handle);
-                released += 1;
-                Ok(())
-            },
-            |_, _, _, _, _| Ok(None),
-            |_| {},
-        ),
-        Ok(0),
-        "a failed write ends nobody else's stream"
-    );
-    assert_eq!(released, 1);
-    assert_eq!(connections[0].live, 0);
-    assert_eq!(
-        connections[0].phase,
-        Phase::Lost,
-        "reset by retirement, never a quiet end of an unfinished response"
-    );
+            |index, lost| if lost { crate::net::abort(index) } else { crate::net::close(index) },
+            crate::net::reclaim_idle,
+        ), 1, "completed streams must yield their idle transport slot under pressure");
+        assert!(!connections[0].used);
+        p.connect();
+        assert_eq!(p.connect().1, 0, "the retired slot accepts a fresh connection");
+    }
 }
-
 /// The SSE frames a chunked response carries after its head, in order, and
 /// whether its zero chunk ended it; `None` when a chunk is cut or a byte
 /// stands outside one, where a client's chunked reader stops (R14j).
@@ -1057,5 +1057,5 @@ fn nonstreaming_completion_waits_and_returns_one_json_body() {
         if sequence == 1 { assert!(wire.is_empty()); }
         else { assert!(wire.starts_with(http::OK)); assert!(wire.ends_with(b"\r\n\r\n{}")); assert!(!wire.windows(5).any(|s| s == b"data:")); }
     }
-    assert_eq!(c[0].phase, Phase::Head);
+    assert_eq!((c[0].phase, c[0].served), (Phase::Head, true));
 }
