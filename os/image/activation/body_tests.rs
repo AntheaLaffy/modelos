@@ -10,7 +10,6 @@ mod paths {
     ));
     extern crate std;
 }
-use crate::disk::weights::FRONT;
 use crate::image::FileRange;
 
 #[test]
@@ -509,7 +508,6 @@ mod staging_reservation_tests {
 mod metadata_admission_tests {
     extern crate std;
     use super::*;
-    use std::io::{Read as _, Seek, SeekFrom};
     mod paths {
         extern crate std;
         include!(concat!(
@@ -639,15 +637,17 @@ mod metadata_admission_tests {
             use crate::engine::owner::registry;
             let image = crate::Image::declared(&body.directory().native.unwrap().envelope(), body.source(0).bytes).unwrap();
             body.instance = registry::prepare(image, crate::Policy::Deadline, false).unwrap();
-            registry::set_vram_share(body.instance, free).unwrap();
-            let expected = crate::image::activation::upload::Upload::room_asks(&mut body).unwrap();
-            let filler = objects::with_memory(|m| m.allocate(crate::memory::Kind::Tensor, Tier::Vram, free, 2 << 20)).unwrap();
-            let asks = crate::image::activation::upload::Upload::room_asks(&mut body).unwrap();
-            assert_eq!(asks, expected, "an admitted share waits for reclaim instead of becoming a smaller RAM placement");
-            assert_ne!(crate::image::activation::resources::resource_plan(
-                &*objects::with_memory(|m| m as *const _), 0, None, asks.into_iter()).unwrap(),
-                crate::image::activation::resources::ResourcePlan::Ready);
-            objects::with_memory(|m| m.free(filler)).unwrap();
+            for (share, owner) in [(0, 0), (free, 0), (0, body.instance), (free, body.instance)] {
+                registry::set_vram_share(body.instance, share).unwrap();
+                let expected = crate::image::activation::upload::Upload::room_asks(&mut body).unwrap();
+                objects::with_memory(|m| m.act_for(owner));
+                let filler = objects::with_memory(|m| m.allocate(crate::memory::Kind::Tensor, Tier::Vram, free, 2 << 20)).unwrap();
+                objects::with_memory(|m| m.act_for(0));
+                let asks = crate::image::activation::upload::Upload::room_asks(&mut body).unwrap();
+                assert_eq!(asks.map(|(_, a)| a.bytes), if owner == 0 { expected.map(|(_, a)| a.bytes) } else { [0; 4] }, "peer residency waits for reclaim; retained backing reduces the budget");
+                assert_eq!(crate::image::activation::resources::resource_plan(&*objects::with_memory(|m| m as *const _), 0, None, asks.into_iter()).unwrap(), if owner == 0 { crate::image::activation::resources::ResourcePlan::NeedsRoom(Tier::Vram) } else { crate::image::activation::resources::ResourcePlan::Ready });
+                objects::with_memory(|m| m.free(filler)).unwrap();
+            }
             registry::tests::discard_unbound_fixture(body.instance).unwrap();
             assert!(body.next_step_id().is_ok());
             assert!(body.retire().unwrap());

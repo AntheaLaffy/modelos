@@ -151,9 +151,12 @@ impl<'c> Upload<'c> {
         let (compiled, code, _) = unsafe { body.code_requests()? };
         let (_, local) = super::resources::Resources::local_layout(compiled.local_bytes)?;
         let mandatory = local + code.iter().map(|ask| ask.bytes).sum::<u64>();
-        let room = unsafe { objects::with_memory(|m|
-            crate::memory::tier::share_room(share, m.owned(body.instance, Tier::Vram).1)
-                .min(if share == 0 { m.stats(Tier::Vram).free_bytes } else { u64::MAX })) }.saturating_sub(mandatory);
+        // Size uncapped demand before physical admission so temporary peer
+        // residency requests reclaim rather than permanently selecting RAM.
+        let room = unsafe { objects::with_memory(|m| {
+            let budget = if share == 0 { m.stats(Tier::Vram).total_bytes } else { share };
+            budget.saturating_sub(m.owned(body.instance, Tier::Vram).1)
+        }) }.saturating_sub(mandatory);
         Ok(Self::part_targets(bytes, room,
             core::array::from_fn(|i| body.source(i as u32).offset % 512 == 0)))
     }

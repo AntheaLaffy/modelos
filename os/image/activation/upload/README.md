@@ -7,9 +7,10 @@ is the piece offset minus that extent offset.
 All reserved sources join the targets in one MMU slot batch beside disk reads,
 including when some targets borrow RAM staging instead of allocating VRAM;
 the final upload fence still waits for every disk load.
-The native prefix fits both the Instance share and current free VRAM after
-already owned VRAM, code and shader-local demand. Zero physical room keeps tensors in their RAM
-staging; it does not mean an unlimited share. KV also falls back to RAM when
+The native prefix fits the Instance share, or device capacity when uncapped, after
+already owned VRAM, code and shader-local demand. Physical admission requests reclaim
+when peers occupy that capacity; a zero placement budget keeps tensors in their RAM
+staging. KV also falls back to RAM when
 the remaining physical VRAM cannot hold it beside local storage and metadata.
 mapping references are published once when that batch fences. Each COPY borrows
 its payload directly from Body only after that piece's disk fence, without a
@@ -115,4 +116,5 @@ is recorded as `ROLE_WEIGHT_BLOCK`; access-counter KV records stay separate.
 Native admission sizes a finite share independently of transient free VRAM,
 less its held objects and upcoming code/local allocations. The same physical
 admission then requests reclaim before allocation. An uncapped activation uses
-currently free VRAM; both keep the ordinary partial placement in RAM.
+device capacity so temporary peer residency does not select a lasting RAM tail;
+both keep the ordinary partial placement in RAM when the budget cannot fit all tensors.
