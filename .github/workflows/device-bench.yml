@@ -160,10 +160,14 @@ jobs:
               'content': base64.b64encode(result.read_bytes()).decode(),
               'branch': 'main',
           }
+          env = os.environ.copy()
+          token = Path('/run/coder-owner-workspace-auth/github-token')
+          if token.is_file():
+              env['GH_TOKEN'] = token.read_text().strip()
           subprocess.run(['gh', 'api', '--method', 'PUT',
                           f"repos/{os.environ['GITHUB_REPOSITORY']}/contents/results/bench/{result.name}",
                           '--input', '-'], input=json.dumps(body), text=True,
-                         stdout=subprocess.DEVNULL, check=True)
+                         stdout=subprocess.DEVNULL, check=True, env=env)
           PYTHON
       - name: Retain g485 receipts and remove its temporary worktree
         if: always() && env.DEVICE == 'modelos-g485'
