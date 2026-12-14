@@ -97,6 +97,12 @@ pub struct Resident {
     pub(crate) instance: u64,
 }
 impl Resident {
+    fn staging_bytes(&self) -> u64 {
+        match (&self.upload, &self.body) {
+            (Some(upload), Some(body)) => upload.staging_bytes(body),
+            _ => 0,
+        }
+    }
     /// Parked or fully evicted with nothing in flight: the one activation
     /// pipeline wakes it over whatever its park retained (`take_wake`).
     pub(crate) fn wakeable(&self) -> bool {
@@ -700,7 +706,7 @@ impl Retained {
         })
     }
     /// Admit table growth before transferring any original stage owner.
-    pub fn push(&mut self, mut completed: Resident) -> core::result::Result<(), (Error, Resident)> {
+    pub fn push(&mut self, completed: Resident) -> core::result::Result<(), (Error, Resident)> {
         if let Err(error) = self.slots.try_reserve(1).map_err(|_| Error::Capacity)
         {
             return Err((error, completed));
@@ -718,12 +724,6 @@ impl Retained {
                     instance.note_state_ceiling(u64::from(resources.state_ceiling()));
                 }
             }
-        }
-        // Completed upload sources are duplicate RAM, not a serving floor.
-        // Retire their aliases through the existing MMU fence before freeing
-        // them; cache shares must not wait for a physical allocation failure.
-        if completed.upload.as_ref().is_some_and(Upload::has_staging) {
-            completed.down = Some(Down::Staging);
         }
         self.slots.push(completed);
         unsafe { self.write_shares(); }
@@ -816,12 +816,27 @@ impl Retained {
             }
         }
         if changed { self.write_shares(); }
+        // Caches size from physical room, but duplicate upload sources are
+        // available on demand. Ask only when reclaim would enable more slots;
+        // a solo Image keeps its RAM mirror for the ordinary warm wake.
+        for i in 0..self.slots.len() {
+            let owner = &self.slots[i];
+            if owner.down.is_some() || owner.operation.is_some() || owner.growing
+                || !crate::engine::owner::registry::get(owner.instance).is_ok_and(|instance|
+                    instance.state() == crate::InstanceState::Ready && !instance.step_in_flight()) { continue; }
+            let reclaimable = self.slots.iter().filter(|peer| peer.instance != owner.instance)
+                .map(Resident::staging_bytes).sum();
+            if owner.resources.as_ref().is_some_and(|r| r.expert_needs_reclaim(reclaimable).unwrap_or(false)) {
+                let id = owner.instance;
+                moved |= self.shed_staging(id);
+            }
+        }
         moved |= self.reclaim_suspended();
         moved
     }
     /// Recompute live RAM/VRAM shares with `budget::divide` (design.md 6).
-    /// RAM floors exclude saved prefixes; the remaining RAM, less holds,
-    /// follows measured value per byte and bounds every RAM cache.
+    /// RAM floors exclude saved prefixes and duplicate upload staging. The rest,
+    /// less holds, follows measured value per byte and bounds every RAM cache.
     /// VRAM floors cover fixed Objects and one full Request's KV.
     /// All viable registered Instances participate, including activating and
     /// suspended members; explicit VRAM shares stay as set. Log RAM changes
@@ -841,11 +856,12 @@ impl Retained {
             let held = objects::with_memory(|m| m.owned(info.id, crate::memory::Tier::Ram).1);
             self.ram_shares.push((info.id, 0));
             let bounds = instance.image().bounds();
-            let (resident, kv_vram, state) = self.slots.iter().find(|o| o.instance == info.id)
-                .and_then(|o| o.resources.as_ref()).map_or((0, 0, None), |r|
+            let owner = self.slots.iter().find(|o| o.instance == info.id);
+            let (resident, kv_vram, state) = owner.and_then(|o| o.resources.as_ref()).map_or((0, 0, None), |r|
                     (r.fixed_vram_bytes(), r.kv_vram_bytes(), Some((&r.kv_layout.state, bounds.max_sequence))));
             self.claims.push([budget::Claim {
-                floor: held.saturating_sub(instance.engine.prefix.ram_bytes()),
+                floor: held.saturating_sub(instance.engine.prefix.ram_bytes())
+                    .saturating_sub(owner.map_or(0, Resident::staging_bytes)),
                 value: budget::value(measured.in_ram(held)),
                 fixed: None,
             }, native_vram_claim(
@@ -1059,6 +1075,20 @@ impl Retained {
             true
         })
     }
+    /// Optional cache growth may shed duplicates, without parking a peer.
+    fn shed_staging(&mut self, exclude: u64) -> bool {
+        if self.slots.iter().any(|owner| owner.instance != exclude && owner.down == Some(Down::Staging)) {
+            return true;
+        }
+        if let Some(owner) = self.slots.iter_mut().find(|owner| owner.instance != exclude
+            && owner.suspended.is_none() && owner.down.is_none() && owner.operation.is_none()
+            && !owner.growing && owner.body.as_ref().is_some_and(Body::is_native)
+            && owner.upload.as_ref().is_some_and(Upload::has_staging)) {
+            owner.down = Some(Down::Staging);
+            return true;
+        }
+        false
+    }
     /// Reclaim only the requested tier, least valuable and coldest first.
     /// A RAM wake needs a cover before any neighbour is displaced; parked
     /// bodies keep the same value ordering as Ready Instances.
@@ -1068,15 +1098,7 @@ impl Retained {
         if self.settling(exclude) {
             return true;
         }
-        if tier == crate::memory::Tier::Ram {
-            if let Some(owner) = self.slots.iter_mut().find(|owner| owner.instance != exclude
-                && owner.suspended.is_none() && owner.down.is_none() && owner.operation.is_none()
-                && !owner.growing && owner.body.as_ref().is_some_and(Body::is_native)
-                && owner.upload.as_ref().is_some_and(Upload::has_staging)) {
-                owner.down = Some(Down::Staging);
-                return true;
-            }
-        }
+        if tier == crate::memory::Tier::Ram && self.shed_staging(exclude) { return true; }
         let now = crate::platform::envelope::role_now_ns();
         let waiter = crate::engine::owner::registry::get(exclude).ok();
         let demanded = waiter.as_ref().is_some_and(|i| i.holds_requests() || i.pending_state_tokens() != 0);

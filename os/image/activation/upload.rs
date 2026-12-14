@@ -459,6 +459,15 @@ impl<'c> Upload<'c> {
         self.map_count = first;
         Ok(true)
     }
+    /// Exact duplicate sources freed by `shed_staging`, excluding RAM targets.
+    pub(crate) fn staging_bytes(&self, body: &Body) -> u64 {
+        if !self.has_staging() { return 0; }
+        // SAFETY: the completed upload retains Body's original read table.
+        let reads = unsafe { core::slice::from_raw_parts(body.reads, body.count) };
+        [(1, self.weights_count), (2, self.source_count - self.weights_count)].into_iter()
+            .flat_map(|(bank, count)| reads.iter().filter(move |read| read.arena == bank).take(count))
+            .filter_map(|read| read.buffer.as_ref()).map(MemoryRegion::bytes).sum()
+    }
     pub(crate) fn has_staging(&self) -> bool {
         self.cache.is_none() && self.map_count > self.base_maps()
     }

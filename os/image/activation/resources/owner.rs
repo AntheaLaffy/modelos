@@ -830,7 +830,7 @@ pub(crate) struct Resources<'c> {
     pub(crate) id: u64,
     requirements: Requirements,
     expert_grant: [Option<MemoryRegion<CoherentRam>>; POOL_BACKINGS],
-    expert_step: u64,
+    expert_step: (u64, u64),
     /// Fixed compiler preparation storage when the model declares it.
     pub(crate) prepare_backings: Option<prepare::PrepareBackings>,
     pub(crate) instance: u64,
@@ -1068,7 +1068,7 @@ impl<'c> Resources<'c> {
             id,
             requirements,
             expert_grant: [const { None }; POOL_BACKINGS],
-            expert_step: 0,
+            expert_step: (0, 0),
             prepare_backings: None,
             instance: code.instance,
             queue,
@@ -1249,11 +1249,24 @@ impl<'c> Resources<'c> {
             (0..POOL_BACKINGS).filter_map(|i| tier.chunk(i)).map(|(_, bytes)| bytes).sum());
         objects::with_memory(|m| m.cache_room(self.instance, memory::tier::POOL_RESERVE, held))
     }
+    /// Whether a peer's duplicate staging would enable cache slots which
+    /// physical free RAM cannot yet supply. Ordinary sizing stays physical.
+    pub(crate) unsafe fn expert_needs_reclaim(&self, reclaimable: u64) -> Result<bool> {
+        if reclaimable == 0 { return Ok(false); }
+        let Some(tier) = self.model.ram_tier().filter(|tier| tier.ready()) else { return Ok(false) };
+        let held = (0..POOL_BACKINGS).filter_map(|i| tier.chunk(i)).map(|(_, bytes)| bytes).sum();
+        let room = objects::with_memory(|m|
+            m.cache_room_after_reclaim(self.instance, memory::tier::POOL_RESERVE, held, reclaimable));
+        let Some(grant) = self.model.expert_requirements(room)? else { return Ok(false) };
+        let physical = self.model.expert_requirements(self.expert_room())?.map_or(tier.slots(), |g| g.slots);
+        Ok(grant.slots > tier.slots().max(physical))
+    }
     /// Optional growth uses the same C7 grant owner as activation, at a Step
-    /// boundary, once per completed Step. C6 only attaches the original pins.
+    /// boundary, once per completed Step or RAM change. C6 attaches the original pins.
     pub(crate) unsafe fn grow_experts(&mut self, step: u64) -> Result<bool> {
-        if step == self.expert_step { return Ok(false) }
-        self.expert_step = step;
+        let stamp = (step, objects::with_memory(|m| m.stats(Tier::Ram).free_bytes));
+        if stamp == self.expert_step { return Ok(false) }
+        self.expert_step = stamp;
         let Some(tier) = self.model.ram_tier().filter(|tier| tier.ready()) else { return Ok(false) };
         let room = self.expert_room();
         let Some(grant) = self.model.expert_requirements(room)? else { return Ok(false) };

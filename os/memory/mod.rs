@@ -515,9 +515,15 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     /// `owner`'s RAM share less the RAM `owner` holds besides the cache;
     /// with no share written, the free RAM bound alone.
     pub fn cache_room(&self, owner: u64, reserve: u64, cache: u64) -> u64 {
+        self.cache_room_after_reclaim(owner, reserve, cache, 0)
+    }
+    /// Prospective cache capacity after a peer returns duplicate staging.
+    /// This is demand planning only: allocation still requires fenced free RAM.
+    pub(crate) fn cache_room_after_reclaim(&self, owner: u64, reserve: u64, cache: u64, reclaimable: u64) -> u64 {
         let free = self
             .stats(Tier::Ram)
             .free_bytes
+            .saturating_add(reclaimable)
             .saturating_add(cache)
             .saturating_sub(reserve)
             .saturating_sub(self.held());
@@ -1140,33 +1146,32 @@ mod tests {
     #[test]
     fn a_cache_takes_only_what_its_ram_share_leaves() {
         let mut m = ledger();
-        // Without a share a cache sizes from the free RAM less the holds.
         m.hold(3, 8 * MIB).unwrap();
         assert_eq!(m.cache_room(1, 0, 0), 56 * MIB);
         assert_eq!(m.cache_room(1, 6 * MIB, 0), 50 * MIB);
-        // Instance 1 holds a 12 MiB body and a 4 MiB cache; its 20 MiB
-        // share leaves the cache 8 MiB in all.
         m.act_for(1);
         let body = m.allocate(Kind::Tensor, Tier::Ram, 12 * MIB, MIB).unwrap();
         let cache = m.allocate(Kind::Program, Tier::Ram, 4 * MIB, MIB).unwrap();
         m.replace_ram_shares(alloc::vec![(1, 20 * MIB)]);
         assert_eq!(m.cache_room(1, 0, 4 * MIB), 8 * MIB);
         assert_eq!(m.cache_room(1, 0, 0), 4 * MIB, "what more it may take");
-        // A share below what it holds leaves the cache less than it holds:
-        // the cache gives the rest back.
         m.replace_ram_shares(alloc::vec![(1, 14 * MIB)]);
         assert_eq!(m.cache_room(1, 0, 4 * MIB), 2 * MIB);
         assert_eq!(m.cache_room(1, 0, 0), 0);
-        // The free RAM less the holds still bounds a larger share.
         m.replace_ram_shares(alloc::vec![(1, 64 * MIB)]);
         assert_eq!(m.cache_room(1, 0, 4 * MIB), 44 * MIB);
         assert_eq!(m.cache_room(2, 0, 0), 40 * MIB, "no share: free less holds");
+        m.act_for(2);
+        let staging = m.allocate(Kind::Tensor, Tier::Ram, 40 * MIB, MIB).unwrap();
+        assert_eq!(m.cache_room(1, 0, 4 * MIB), 4 * MIB);
+        assert_eq!(m.cache_room_after_reclaim(1, 0, 4 * MIB, 40 * MIB), 44 * MIB);
+        m.replace_ram_shares(alloc::vec![(1, 20 * MIB)]);
+        assert_eq!(m.cache_room_after_reclaim(1, 0, 4 * MIB, 40 * MIB), 8 * MIB);
+        m.free(staging).unwrap();
         m.free(cache).unwrap();
         m.free(body).unwrap();
-        // Exiting owners lose their share; the system holds no share.
         m.replace_ram_shares(alloc::vec![(2, MIB)]);
-        assert_eq!(m.ram_share(1), None);
-        assert_eq!(m.ram_share(2), Some(MIB));
+        assert_eq!((m.ram_share(1), m.ram_share(2)), (None, Some(MIB)));
         m.replace_ram_shares((1..=97).map(|owner| (owner, MIB)).collect());
         for owner in 1..=97 { assert_eq!(m.ram_share(owner), Some(MIB)); }
     }
