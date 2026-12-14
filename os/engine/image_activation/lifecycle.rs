@@ -700,7 +700,7 @@ impl Retained {
         })
     }
     /// Admit table growth before transferring any original stage owner.
-    pub fn push(&mut self, completed: Resident) -> core::result::Result<(), (Error, Resident)> {
+    pub fn push(&mut self, mut completed: Resident) -> core::result::Result<(), (Error, Resident)> {
         if let Err(error) = self.slots.try_reserve(1).map_err(|_| Error::Capacity)
         {
             return Err((error, completed));
@@ -718,6 +718,12 @@ impl Retained {
                     instance.note_state_ceiling(u64::from(resources.state_ceiling()));
                 }
             }
+        }
+        // Completed upload sources are duplicate RAM, not a serving floor.
+        // Retire their aliases through the existing MMU fence before freeing
+        // them; cache shares must not wait for a physical allocation failure.
+        if completed.upload.as_ref().is_some_and(Upload::has_staging) {
+            completed.down = Some(Down::Staging);
         }
         self.slots.push(completed);
         unsafe { self.write_shares(); }

@@ -17,8 +17,10 @@ its payload directly from Body only after that piece's disk fence, without a
 second source descriptor table. Source/destination PTE fences precede CE submission. Final SYS release and whole-Step identity
 precede `tensor_parts` or channel hand-back. Partial and
 unknown ownership is retained; no Drop frees or resets resources.
-Under RAM pressure, the retained owner unmaps only completed native COPY
+After activation completes, the retained owner unmaps completed native COPY
 sources and waits for their MMU fence before releasing their duplicate RAM.
+This cleanup runs before allocation pressure, so duplicate sources do not
+remain in the mandatory RAM floor and constrain neighboring cache shares.
 Tensor targets, including borrowed RAM tails, remain mapped for serving.
 A later park of a Body whose duplicates were reclaimed returns its reader
 through the existing eviction path; growth that keeps weights mapped can
