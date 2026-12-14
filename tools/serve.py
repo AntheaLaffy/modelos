@@ -23,6 +23,28 @@ async def forward(reader, writer):
         writer.write_eof()
 
 
+async def wait_ready(vm, url, timeout, log):
+    deadline = time.monotonic() + timeout
+    while vm.poll() is None:
+        ready = await asyncio.to_thread(fetch, url, 0.5)
+        if vm.poll() is not None:
+            break
+        if ready['status'] == 200:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f'Model readiness timeout; see {log}')
+        await asyncio.sleep(0.5)
+    code = vm.poll()
+    try:
+        with log.open('rb') as stream:
+            stream.seek(0, 2)
+            stream.seek(max(0, stream.tell() - 4096))
+            tail = stream.read(4096).decode('utf-8', errors='replace')
+    except OSError as error:
+        tail = f'Log unavailable: {error}'
+    raise RuntimeError(f'VM exited before readiness (return code {code}); see {log}\n{tail}')
+
+
 async def serve(args, settings, directory):
     from eval.guest import launch
     connections = set()
@@ -64,16 +86,8 @@ async def serve(args, settings, directory):
                     data_disks=[row['path'] for row in settings.get('model_disks', [])]) as vm:
             watchdog = None
             try:
-                deadline = time.monotonic() + args.startup_timeout
-                while vm.poll() is None:
-                    ready = await asyncio.to_thread(fetch, 'http://10.0.2.15:8000/readyz', 0.5)
-                    if ready['status'] == 200:
-                        break
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError(f'Model readiness timeout; see {directory / "guest/eval-boot.log"}')
-                    await asyncio.sleep(0.5)
-                if vm.poll() is not None:
-                    raise RuntimeError(f'VM exited before readiness; see {directory / "guest/eval-boot.log"}')
+                await wait_ready(vm, 'http://10.0.2.15:8000/readyz', args.startup_timeout,
+                                 directory / 'guest/eval-boot.log')
                 await server.start_serving()
                 if args.watchdog:
                     with (directory / 'watchdog.jsonl').open('x') as log:

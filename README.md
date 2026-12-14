@@ -151,6 +151,8 @@ per model when updating an existing deployment.
    The receipt selects the boot disk, model disks and memory. The command waits
    for readiness before exposing HTTP. `--dry-run` prints its plan; Ctrl-C or
    SIGTERM tears down serving and keeps logs in the reported evidence directory.
+   If the VM exits before readiness, the error includes its return code, boot
+   log path and last 4 KiB of boot output.
 
 3. Probe readiness, select a registered model, and send a request:
 

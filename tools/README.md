@@ -34,10 +34,11 @@ a rotating test slot. Its release optimization level is 2, matching the role.
 
 ## Test
 
-`python3 -m unittest tests.test_framework tests.test_watchdog` checks packing
-path errors, interrupted recovery and incident retention without a guest. The
-command that exercises the build path is `./modelos build`, and the full test
-path is `./modelos test unit`.
+`python3 -m unittest tests.test_framework tests.test_watchdog tests.test_serve`
+checks packing path errors, interrupted recovery, incident retention and
+readiness diagnostics using local subprocesses and HTTP servers without a
+guest. The command that exercises the build path is `./modelos build`, and the
+full test path is `./modelos test unit`.
 
 `./modelos build --debug-info` keeps DWARF in the same canonical runtime and
 kernel for debugger observations. It preserves the release optimization level,
@@ -122,6 +123,11 @@ the reverse proxy, buffer chunked request bodies, and remove Expect headers.
 The guest immediately rejects Transfer-Encoding and Expect with HTTP 400. An
 unreachable guest produces a JSON 503 with `Retry-After: 1` for the client
 before any upstream bytes are forwarded.
+
+If the VM exits before readiness, serving fails with exit status 1 and reports
+the VM return code, boot log path and last 4 KiB of boot output. An exit detected
+after a probe takes precedence over its HTTP status or the readiness timeout;
+an unreadable boot log is reported without hiding the VM return code.
 Ctrl-C closes the listener and guest and returns 130; SIGTERM does the same
 and returns 143. The watchdog and its recovery processes are terminated too.
 Launch settings and guest logs remain under a fresh `serve-TIMESTAMP` in
