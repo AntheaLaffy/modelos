@@ -135,17 +135,21 @@ def main():
                                                      offset=max(0, size - (1 << 20)))
                     except OSError as error:
                         row['flight_recorder'] = dict(error=str(error))
-                if command and not args.dry_run:
-                    try:
+                try:
+                    if command and not args.dry_run:
                         with (evidence / 'recovery.log').open('xb') as log:
                             run = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
                             try:
                                 row['recovery_returncode'] = run.wait(timeout=args.restart_timeout)
                             finally:
                                 stop_group(run)
-                    except (OSError, subprocess.TimeoutExpired) as error:
-                        row['recovery_error'] = str(error)
-                (evidence / 'incident.json').write_text(json.dumps(row, indent=2) + '\n')
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    row['recovery_error'] = str(error)
+                except (KeyboardInterrupt, SystemExit):
+                    row['recovery_error'] = 'Recovery interrupted'
+                    raise
+                finally:
+                    (evidence / 'incident.json').write_text(json.dumps(row, indent=2) + '\n')
             print(json.dumps(row), flush=True)
             if args.samples == 0 or sample < args.samples:
                 time.sleep(max(0, args.interval - (time.monotonic() - round_start)))

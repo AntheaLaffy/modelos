@@ -34,8 +34,9 @@ a rotating test slot. Its release optimization level is 2, matching the role.
 
 ## Test
 
-`tools/` has no test suite of its own; the command that exercises the build
-path is `./modelos build`, and the test path is `./modelos test unit`.
+`python3 -m unittest tests.test_watchdog` checks interrupted recovery and
+incident retention without a guest. The command that exercises the build path
+is `./modelos build`, and the full test path is `./modelos test unit`.
 
 `./modelos build --debug-info` keeps DWARF in the same canonical runtime and
 kernel for debugger observations. It preserves the release optimization level,
@@ -175,4 +176,6 @@ HTTP server and `--dry-run --samples 2 --evidence-root JOB_DIR` to exercise the
 failure path without launching or restarting a guest. Each round prints one
 JSON line. A finite run returns 0 when its final round is healthy, 1 otherwise;
 Ctrl-C returns 130 and SIGTERM returns 143. This is a foreground tool, not an
-installed scheduled audit. Retain CLI and mock-run receipts under the job directory.
+installed scheduled audit. Interrupting an active recovery still writes
+`incident.json` with `recovery_error: "Recovery interrupted"` after stopping
+the recovery processes. Retain CLI and mock-run receipts under the job directory.
