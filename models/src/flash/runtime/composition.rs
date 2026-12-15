@@ -67,8 +67,6 @@ pub struct CompositionLayout<'a> {
     pub experts: u32,
     pub top_k: u32,
     pub units: u32,
-    /// Whole blobs the prompt StreamRing holds; the policy room and COPY list bound.
-    pub ring_blobs: u32,
     pub arena_bytes: u64,
     pub frame: Layout,
     pub staging: StagingLayout,
@@ -197,7 +195,6 @@ impl<'a> CompositionLayout<'a> {
             experts: g.experts,
             top_k: g.top_k,
             units,
-            ring_blobs: (stream_bytes * 2 / blob).min(u64::from(g.experts)).min(copies as u64) as u32,
             arena_bytes: device_layout.pad_to_align().size() as u64,
             frame: frame.pad_to_align(),
             staging,

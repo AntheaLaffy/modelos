@@ -1,22 +1,18 @@
 # Flash prompt StreamRing room
 
-The 22:00Z RQ5-M1 run (`results/bench/20261214T220010Z-b92f1570e-modelos-g485.json`)
-completes the 448-, 27,648- and 48,064-token requests with TTFT 3.3 s, 85.6 s
-and 149.9 s (about 320 prompt tokens/s, linear in length). The 75,520- and
-156,224-token requests reach the 180 s request timeout without a first
-token, so `ttft_p99_ms` stays the only missing output. Engine counters are null
-in that job, so the split between stages is not recorded.
-
 Prompt Expert placement offers the PCIe path `room = 2 * GROUP` (32) blobs per
-layer, although the StreamRing is sized as the larger of `GROUP` blobs and
-half of the row/activation scratch, doubled. Every other routed Expert runs on
-the CPU in eight-row batches. The ring therefore usually holds many more blobs
-than the policy was allowed to fill.
+layer; every other routed Expert runs on the CPU in eight-row batches. The ring
+is sized larger than that, but filling it is not faster.
 
-The layout now records the whole blobs the ring holds (bounded by the Expert
-count) and both the policy `room` and the COPY operand list bound use it. No
-allocation changes; the CPU/PCIe split still follows the policy's PCIe share.
+Raising the room to the whole ring (PR #76) regressed the single-model Flash
+device benchmarks between consecutive hourly runs:
 
-Host checks: default-stack `models --lib flash` (102), kernel-feature
-`flash::runtime` (14), and the `x86_64-unknown-none` role release build pass.
-No latency gain is claimed; the hourly device benchmark measures it.
+| Benchmark | Before | After |
+| --- | --- | --- |
+| RQ5-M1 (`20261215T030011Z` -> `20261215T080012Z`) | 3/5 complete, 708.6 s | 1/5 complete, 933.5 s, up to 8.66 s per prompt chunk |
+| RQ4 (`20261214T210011Z` -> `20261215T070028Z`) | prefill 7.74 s, decode 1.53 s | prefill 48.87 s, decode 23.51 s |
+| RQ1-large Flash (`20261215T060038Z`) | n/a | decode 367.75 s, prefill 66.46 s |
+
+The room bound is restored to `2 * GROUP` and the ring-capacity field and COPY
+list bound added by #76 are removed. No other placement change is made; the
+hourly device benchmark measures the recovery.

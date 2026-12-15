@@ -477,9 +477,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         } else { plan.request_passes().next().unwrap()[0].target_rows };
         join.pcie_supported = u32::from(prompt || (join.window != 0 && request.bank == 0
             && unsafe { &*self.native_execution.captured.get() }.get(rows.saturating_sub(1) as usize).is_some_and(Option::is_some)));
-        // Prompt composition owns the whole StreamRing independently of
+        // Prompt composition owns two GROUP-sized intervals independently of
         // the captured window's staging capacity.
-        join.room = if prompt { self.composition.layout().ring_blobs }
+        join.room = if prompt { 2 * super::walk::prompt::GROUP as u32 }
             else { self.model.live().plan.staging_cap.min(64) };
     }
     fn placement_counters(&self) -> Option<modelos_core::engine::policy::Counters> {
