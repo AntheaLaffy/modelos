@@ -1,6 +1,7 @@
 """Qwen4-35B-A3B Image inputs: GGUF metadata arrays, fused tensor parts, PLE table."""
 import json
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from models.flash import live, tier, weights
+from models.flash.prompt import encode
 from kernels.capture.image.catalog import tensor_bytes
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
@@ -136,6 +138,22 @@ class RealCatalog(unittest.TestCase):
         self.assertEqual((report['layers'], report['tensors']), (40, 900))
         self.assertTrue(tier.native_catalogue(report['geometry'], names['objects']))
         self.assertTrue(live.native(report['geometry'], ['--max-context', '262144'], cache_blob=0))
+        # Without --mtp the binding carries no draft block; the typed Image reader accepts it.
+        build = subprocess.run(['cargo', 'build', '--manifest-path', 'models/Cargo.toml', '--example',
+                                'flash-image-decoder', '--message-format=json'],
+                               check=True, capture_output=True, text=True)
+        decoder = next(Path(row['executable']) for line in build.stdout.splitlines()
+                       if (row := json.loads(line)).get('target', {}).get('name') == 'flash-image-decoder'
+                       and row.get('executable'))
+        prompt = encode([b'a', b'b'], [(0, 'mmq'), (0, 'fixup'), (0, 'quantize')], [(8, 0, 64, 128, 256, 1, 16384, 0, 0, 1)], [(2, 2)],
+                        nv_module=0, nv_asm=1, chunk=2949, parallel=False, weights=binding)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'prompt.bin'
+            path.write_bytes(prompt)
+            run = subprocess.run([str(decoder), '--prompt', str(path)], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        decoded = json.loads(run.stdout)
+        self.assertEqual(decoded['rotary_table_bytes'], 262144 * 256)
 
 
 if __name__ == '__main__':

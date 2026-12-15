@@ -89,9 +89,12 @@ file becomes one `source/PATH` blob and each tensor a typed `tensor/NAME`
 slice, compiled by `kernels/capture/image/catalog.py`. On the real two-file
 Qwen4-35B-A3B set (914 objects), `weights.prepare` (40 layers, 900 tensors),
 `tier.native_catalogue` and `live.native` run from that catalogue; the host
-test reads the files directly rather than from an ext4 disk. Still missing
-before an Image can be published: an MTP input from `mtp-*.gguf`
-(`draft_weights` reads the older `dense.txt` layout, not `nextn.*` tensors).
+test reads the files directly rather than from an ext4 disk. Without `--mtp` the
+resulting weight record has no draft block and `flash-image-decoder` reads it
+as a version 7 prompt record. The `mtp-*.gguf` `nextn.*` tensors are not
+accepted as the draft input: MTP needs `dense.txt`/`dense.bin` views and the
+CPU-planar `experts.bin` asset, which the GGUF layout does not provide, so
+Qwen4-35B-A3B Images are packed without MTP until that asset exists.
 
 Each parsed command prints JSON (`pass_`, command, result or error), returns 0
 on success and 1 on a failed check, and optionally creates a new receipt without
