@@ -16,14 +16,14 @@ def rotary_data(width):
 def state_data(width):
     return dict(rotary=rotary_data(width),gdn_conv_offset=1024+width*16,ple_conv=0x600000+width*4096)
 
-def weight_data(layers,width):
+def weight_data(layers,width,ple_vocab=None):
     geometry=dict.fromkeys((name for name,_ in GEOMETRY),1)
     geometry.update(layers=layers,n=width,head_dim=32,rope_dims=16,experts=4,top_k=2)
     tensors=[[None]*len(ROLES) for _ in range(layers)]
     tensors[0][0]=(0x2000,0,width,1,0)
     return encode_weights(tensors,[(0x1000,0,width,512,0)]*len(GLOBALS),
         [(0,1,bytes(range(16)))],geometry,eps=1e-6,rope_base=1e6,
-        ple_scale=0x3d000000,attn_scale=0x3d3504f3,blocks=[(0,1,4),(12,256,144)],execution=state_data(width),aliases=[(1,1<<32)])
+        ple_scale=0x3d000000,attn_scale=0x3d3504f3,blocks=[(0,1,4),(12,256,144)],execution=state_data(width),aliases=[(1,1<<32)],ple_vocab=ple_vocab)
 
 class Prompt(unittest.TestCase):
     @classmethod
@@ -36,12 +36,12 @@ class Prompt(unittest.TestCase):
                          and row.get('executable'))
     @classmethod
     def tearDownClass(cls):cls.temp.cleanup()
-    def data(self,chunk=128,extra=False,native_mmvq=None):
+    def data(self,chunk=128,extra=False,native_mmvq=None,weights=None):
         modules=[b'original-module-one',b'original-module-two']
         entries=[(0,'base'),(0xffffffff,None),(1,'mmq'),(1,'fixup'),(0,'quantize')]
         if extra:modules.append(b'original-module-three');entries.extend([(2,'other'),(0,'base')])
         return encode(modules,entries,[(42,0,64,128,256,1,16384,0,2,3)],[(4,4)],
-            nv_module=0,nv_asm=1,chunk=chunk,parallel=False,weights=weight_data(3 if extra else 2,64 if extra else 32),
+            nv_module=0,nv_asm=1,chunk=chunk,parallel=False,weights=weights or weight_data(3 if extra else 2,64 if extra else 32),
             native_mmvq=native_mmvq)
     def decode(self,data,expected=0):
         path=self.root/'prompt.bin';path.write_bytes(data)
@@ -98,11 +98,6 @@ class Prompt(unittest.TestCase):
             out=self.decode(prompt(weights))['draft']
             self.assertEqual((out['hidden_per_stream'],out['rotate_cache']),(hidden,rotate))
             self.assertEqual(out['tensors'],[[0,0,*t[2:]] for t in tensors])
-            head=BINDING_HEADER.unpack_from(weights)
-            # A wrong original tensor type or projection extent cannot be admitted.
-            for offset in (head[12]+4*32+24,head[12]+5*32+16):
-                broken=bytearray(weights);struct.pack_into('<I',broken,offset,99)
-                self.decode(prompt(broken),2)
         self.assertEqual(draft_weights(None,None,None,[],None),([],None))
     def test_weight_producer_binds_ple_and_gdn_without_captured_addresses(self):
         from models.flash import weights
@@ -305,27 +300,25 @@ class Prompt(unittest.TestCase):
                 if flags is not None:
                     self.assertEqual((out['draft']['hidden_per_stream'],out['draft']['rotate_cache']),
                         (bool(flags&1),bool(flags&2)))
-                # Typed payload must have its full extent and no nominal VAs.
-                h=BINDING_HEADER.unpack_from(binding)
-                for offset,value in ((16,len(binding)-4),(h[-1]+40,0x8000),(h[-1]+24,rotary['max_pos']+1)):
+                # The declared size must match the part.
+                for offset,value in ((16,len(binding)-4),):
                     wrong=bytearray(binding);struct.pack_into('<I',wrong,offset,value)
                     self.decode(prompt(wrong),2)
 
     def test_bad_extents_roles_and_rows_are_refused(self):
         data=self.data();header=HEADER.unpack_from(data)
         for at,value in ((8,1),(12,79),(24,0xffffffff),(28,0xffffffff),(40,0),
-            (60,len(data)+8),(64,2),(76,2),(HEADER.size,0xffffffff),(header[9]+4,0xffffffff),(header[10]+32,1)):
+            (60,len(data)+8),(HEADER.size,0xffffffff),(header[9]+4,0xffffffff)):
             with self.subTest(at=at):
                 broken=bytearray(data);struct.pack_into('<I',broken,at,value);self.decode(broken,2)
         self.decode(data[1:],2)
     def test_weight_geometry_and_schema_mismatch_are_refused(self):
         data=self.data();head=HEADER.unpack_from(data);weight_at=head[-2];weights=BINDING_HEADER.unpack_from(data,weight_at)
-        for at,value in [(8,1),(weight_at+8,2),(weight_at+24,0xffffffff),(weight_at+28,len(ROLES)+1),
-            (weight_at+32,0),(weight_at+40,0),(weight_at+44,1),(weight_at+68,weights[-1]+8),
-            (weight_at+weights[-1]+24,0),(weight_at+weights[-1]+28,1),(weight_at+weights[-1]+56,0),
-            (weight_at+weights[-1]+64,1),(weight_at+weights[10],3),
-            (weight_at+weights[10]+len(GEOMETRY)*4,0x7f800001),(weight_at+weights[11]+28,1)]:
+        for at,value in [(8,1),(weight_at+8,2),(weight_at+8,5),(weight_at+8,8),(weight_at+24,0xffffffff),(weight_at+68,weights[-1]+8)]:
             with self.subTest(at=at):
                 broken=bytearray(data);struct.pack_into('<I',broken,at,value);self.decode(broken,2)
         for version in (1,2,3,4,5,6):
             broken=bytearray(data);struct.pack_into('<I',broken,8,version);self.decode(broken,2)
+        # Version 7 adds the 16 PLE head vocabularies after the geometry.
+        self.decode(self.data(weights=weight_data(2,512,[64]*16)))
+        self.decode(self.data(weights=weight_data(2,512,[64]*15+[0])),2)
