@@ -755,26 +755,40 @@ impl Body {
             return Ok(());
         }
         self.waiting_ram = None;
-        for &index in &self.arena_order {
-            let arena = &mut self.arenas[index];
-            let bytes = arena.bytes;
-            if bytes == 0 {
-                continue;
+        // The room query is a snapshot: a refusal of these allocations returns
+        // every unposted backing and waits for RAM reclaim, like a refused
+        // room query, instead of failing the wake.
+        let staged = (|| -> Result<()> {
+            for &index in &self.arena_order {
+                let arena = &mut self.arenas[index];
+                let bytes = arena.bytes;
+                if bytes == 0 {
+                    continue;
+                }
+                arena.buffer = Some(MemoryRegion::allocate(crate::memory::Kind::Program, bytes, BANK_ALIGN).map_err(|_| Error::Capacity)?);
             }
-            arena.buffer = Some(MemoryRegion::allocate(crate::memory::Kind::Program, bytes, BANK_ALIGN).map_err(|_| Error::Capacity)?);
+            // Device queue records are small RAM allocations too. Open the
+            // weight port only after the mandatory arenas, or its own metadata
+            // could split the very gap the largest arena was admitted against.
+            if self.weight != 0 || self.resident.wanted_chunks() != 0 {
+                let device = match self.segment {
+                    ModelSource::Graph { source_device, .. } => source_device,
+                    _ => return Err(Error::Invalid),
+                };
+                self.weight_disk = Some(SourceDisk::open(device, catalogue)?);
+            }
+            // Disk and zero records share the activation Step and Image order.
+            self.prepare_metadata(&metadata)?;
+            Ok(())
+        })();
+        if let Err(Error::Capacity) = staged {
+            for arena in &mut self.arenas { arena.buffer = None; }
+            self.weight_disk = None;
+            self.metadata = None;
+            self.waiting_ram = Some(metadata.layout);
+            return Ok(());
         }
-        // Device queue records are small RAM allocations too. Open the
-        // weight port only after the mandatory arenas, or its own metadata
-        // could split the very gap the largest arena was admitted against.
-        if self.weight != 0 || self.resident.wanted_chunks() != 0 {
-            let device = match self.segment {
-                ModelSource::Graph { source_device, .. } => source_device,
-                _ => return Err(Error::Invalid),
-            };
-            self.weight_disk = Some(SourceDisk::open(device, catalogue)?);
-        }
-        // Disk and zero records share the activation Step and Image order.
-        self.prepare_metadata(&metadata)?;
+        staged?;
         for (count, load) in loads.iter().enumerate() {
             let (source, zero, weight) = match load.source {
                 LoadSource::Disk { range, .. } => (range, false, false),
