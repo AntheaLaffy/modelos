@@ -73,6 +73,15 @@ keep one Image per model and one boot base; replace the existing model through
 the existing in-place publisher when updating its records. Never delete job
 outputs, measurements, captures or other raw evidence.
 
+Flash-family models (`qwen4exp` GGUF) do not use `pack`: they are produced by
+`modelos capture flash`. For Qwen4-35B-A3B the host stages `weights.prepare`
+(40 main layers, 900 tensors, PLE table), the expert catalogue and the live
+record already run on the real two-file GGUF set. Still missing before an
+Image can be published: a source pack disk plus `catalog.bin`/`catalog.json`
+for these files (the Qwen3.8 catalogue producer is not in this tree), and an
+MTP input from `mtp-*.gguf` (`draft_weights` reads the older `dense.txt`
+layout, not `nextn.*` tensors).
+
 Each parsed command prints JSON (`pass_`, command, result or error), returns 0
 on success and 1 on a failed check, and optionally creates a new receipt without
 overwriting one. Path resolution failures, including symlink loops on Python

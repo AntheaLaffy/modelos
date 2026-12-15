@@ -1,6 +1,7 @@
 """Qwen4-35B-A3B Image inputs: GGUF metadata arrays, fused tensor parts, PLE table."""
 import struct
 import unittest
+from pathlib import Path
 
 from models.flash import weights
 from kernels.capture.image.catalog import tensor_bytes
@@ -67,6 +68,20 @@ class Qwen4Image(unittest.TestCase):
                 weights.ple_vocab(bad, 'qwen4exp', 2048)
         # 128 values of IQ4_NL: four 18-byte blocks, so a 72-byte row.
         self.assertEqual(tensor_bytes(20, [128]), 72)
+
+
+FIRST = Path('/local-nvme/models/gguf/unsloth/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf')
+
+
+@unittest.skipUnless(FIRST.exists(), 'real Qwen4-35B-A3B weights are not on this host')
+class RealHeader(unittest.TestCase):
+    def test_geometry_and_ple_table_of_the_shipped_file(self):
+        with FIRST.open('rb') as stream:
+            pack = type('File', (), {'file_range': lambda _, path, at, n: (stream.seek(at), stream.read(n))[1]})()
+            meta = weights.metadata(pack, str(FIRST))
+        geometry = weights.model_geometry(meta, meta['general.architecture'])
+        self.assertEqual((geometry['layers'], geometry['experts'], geometry['zv']), (40, 256, 4096))
+        self.assertEqual(weights.ple_vocab(meta, 'qwen4exp', geometry['n']), VOCAB)
 
 
 if __name__ == '__main__':
