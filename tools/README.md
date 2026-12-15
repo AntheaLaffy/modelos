@@ -149,7 +149,7 @@ The default routes are the server's `/healthz` and `/readyz`; a round succeeds
 when both return HTTP 2xx. `/healthz` reports that the HTTP owner is responding.
 `/readyz` returns 200 when at least one registered Instance is Ready, otherwise
 503, including when all models are parked. Readiness does not establish
-inference progress. `--health-path` and `--ready-path` select other probe routes.
+inference progress. `--health-path` and `--ready-path` select other probe routes; both must start with `/`.
 The base URL must name an HTTP(S) host with a valid port; malformed URLs are
 rejected before creating evidence.
 `/modelos_stats` and `/server_info` remain diagnostic routes and do not establish

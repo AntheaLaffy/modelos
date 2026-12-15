@@ -18,6 +18,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class WatchdogTests(unittest.TestCase):
+    def test_probe_paths_require_leading_slash(self):
+        for option in ('--health-path', '--ready-path'):
+            with self.subTest(option=option), tempfile.TemporaryDirectory() as temporary:
+                run = subprocess.run([sys.executable, str(ROOT / 'tools/watchdog.py'), 'http://127.0.0.1:1',
+                                      option, 'healthz', '--samples', '1', '--evidence-root', temporary],
+                                     capture_output=True, text=True)
+                self.assertEqual(run.returncode, 2)
+                self.assertIn('must start with /', run.stderr)
+                self.assertEqual(list(Path(temporary).iterdir()), [])
+
     def test_interrupted_recovery_retains_incident(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

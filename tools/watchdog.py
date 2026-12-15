@@ -87,6 +87,8 @@ def main():
     if (any(not math.isfinite(v) or v <= 0 for v in (args.interval, args.timeout, args.restart_timeout))
             or args.failures < 1 or args.samples < 0):
         parser.error('Intervals/timeouts/failures must be positive; samples must be nonnegative')
+    if not args.health_path.startswith('/') or not args.ready_path.startswith('/'):
+        parser.error('--health-path and --ready-path must start with /')
     try:
         url = urlsplit(args.url)
         url.port  # Validate the externally supplied port before creating evidence.
