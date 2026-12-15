@@ -351,7 +351,10 @@ pub unsafe extern "C" fn mos_text_http_event(
     let mut writer = Cursor::new(std::slice::from_raw_parts_mut(output, capacity));
     let rendered = if let Some(api) = &mut request.api {
         if matches!(op, 16 | 22) && !api.stopped {
-            let stop = api.stops.iter().filter_map(|s| request.text.find(s)).min();
+            // Emitted text cannot start a future stop; partial prefixes stay withheld.
+            let stop = request.text.get(api.emitted..).and_then(|pending|
+                api.stops.iter().filter_map(|s| pending.find(s)).min())
+                .map(|at| api.emitted + at);
             let eos = ["<|im_end|>", "<|endoftext|>"].iter()
                 .any(|s| request.tokenizer.token_to_id(s) == Some(value));
             if let Some(at) = stop { request.text.truncate(at); }

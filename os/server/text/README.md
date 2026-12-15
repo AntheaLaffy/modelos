@@ -17,6 +17,8 @@ growth never truncates other bindings' live decoder slots.
 The token event at the output budget decodes the complete IDs and serializes
 the final frame once. Earlier tokens use the upstream incremental stream;
 abort events consume no token. Render retries retain the same finish reason.
+Streaming stop searches scan only un-emitted text, including withheld prefixes,
+so already-published output is not searched again for each token.
 Chat messages with non-null `tool_calls` or `function_call` are refused before
 transcript encoding, which supports only role and string content.
 There is no data digest, second tokenizer cache or diagnostic export.

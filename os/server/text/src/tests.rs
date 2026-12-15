@@ -200,7 +200,7 @@ fn final_token_decodes_complete_utf8_and_render_retries_keep_length_or_abort() {
 fn api_streams_json_stops_and_parameter_refusals_share_decoder_ownership() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut json: serde_json::Value = serde_json::from_slice(&input("same")).unwrap();
-    json["model"]["vocab"] = serde_json::json!({"<unk>":0,"same":1,"<|im_start|>":2});
+    json["model"]["vocab"] = serde_json::json!({"<unk>":0,"same":1,"<|im_start|>":2,"prefix same":3});
     bind(&serde_json::to_vec(&json).unwrap(), 1, 4);
     let prepare = |body: serde_json::Value| {
         let body = serde_json::to_vec(&body).unwrap(); let mut wire = [0u32; 256];
@@ -236,13 +236,13 @@ fn api_streams_json_stops_and_parameter_refusals_share_decoder_ownership() {
     }}
     let (_, wire) = prepare(serde_json::json!({"model":"fixture","prompt":"same","stream":true,"max_tokens":8,"stop":"same same"}));
     let id=wire[4]; let mut out=[0u8;2048];
-    let n=unsafe {mos_text_http_event(id,16,1,1,out.as_mut_ptr(),out.len())};
-    assert!(n>0); assert!(!std::str::from_utf8(&out[..n as usize]).unwrap().contains("same"));
+    let n=unsafe {mos_text_http_event(id,16,1,3,out.as_mut_ptr(),out.len())};
+    assert!(n>0); let text=std::str::from_utf8(&out[..n as usize]).unwrap(); assert!(text.contains("prefix ") && !text.contains("same"));
     assert_eq!(unsafe {mos_text_http_event(id,16,2,1,out.as_mut_ptr(),out.len())},0);
     assert_eq!(unsafe {mos_text_http_event(id,20,0,0,out.as_mut_ptr(),out.len())},1);
     let n=unsafe {mos_text_http_event(id,17,2,1,out.as_mut_ptr(),out.len())};
     let row:serde_json::Value=serde_json::from_slice(&out[6..n as usize-2]).unwrap();
-    assert_eq!(row["choices"][0]["finish_reason"],"stop"); assert_eq!(row["choices"][0]["text"],"");
+    assert_eq!(row["choices"][0]["finish_reason"],"stop"); assert_eq!(row["choices"][0]["text"],""); assert_eq!(unsafe { (&*std::ptr::addr_of!(REQUESTS))[id as usize-1].as_ref().unwrap().text.as_str() },"prefix ");
     mos_text_http_drop(id);
     let (_, wire) = prepare(serde_json::json!({"model":"fixture","prompt":"same","max_tokens":8}));
     let n=unsafe {mos_text_http_event(wire[4],22,1,1,out.as_mut_ptr(),out.len())};
