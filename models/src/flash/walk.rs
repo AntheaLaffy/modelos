@@ -201,6 +201,7 @@ pub struct Filler {
     resident_sources: UnsafeCell<[u8; modelos_core::engine::policy::abi::JOIN_BITS]>,
     /// The PLE table's logical offset on the weight source disk (0: none).
     ple_base: Cell<u64>,
+    ple_dim: Cell<usize>,
     /// Borrowed sorted (row, output index) jobs; the Step retains their lifetime.
     ple_selected: Cell<&'static [[u32; 2]]>,
     /// Issued equal-row intervals, one per reader lane.
@@ -242,6 +243,7 @@ impl Filler {
             resident: Cell::new(0),
             resident_sources: UnsafeCell::new([0; modelos_core::engine::policy::abi::JOIN_BITS]),
             ple_base: Cell::new(0),
+            ple_dim: Cell::new(super::ple::HEAD_DIM),
             ple_selected: Cell::new(&[]),
             ple_next: Cell::new(0),
             ple_pending: [const { Cell::new(None) }; PLE_LANES],
@@ -262,6 +264,7 @@ impl Filler {
     ) -> core::result::Result<(), WeightReader> {
         if let Some(ple) = model.sources().find(&model.experts().ple_key()) {
             self.ple_base.set(ple.logical);
+            self.ple_dim.set(model.prompt().weights().ple().head_dim);
         }
         if self.ple_base.get() != 0 && (*self.ple_raw.get()).is_none() {
             let Ok(raw) = MemoryRegion::allocate(modelos_core::memory::Kind::Tensor, (PLE_LANES * PLE_STRIDE) as u64, 512) else { return Err(reader); };
@@ -375,14 +378,15 @@ impl Filler {
         let lane = (tag >> 8) as usize;
         let (first, end) = self.ple_pending.get(lane).and_then(|pending| pending.take()).ok_or(Error::State)?;
         let jobs = &self.ple_selected.get()[first..end];
-        let output = self.ple_out.get().add(jobs[0][1] as usize * ple::HEAD_DIM);
+        let dim = self.ple_dim.get();
+        let output = self.ple_out.get().add(jobs[0][1] as usize * dim);
         ple::dequant(
             (*self.ple_raw.get()).as_ref().unwrap().pointer().add(lane * PLE_STRIDE + 512),
             output,
-            ple::HEAD_DIM as i64,
+            dim as i64,
         );
         for &[_, index] in &jobs[1..] {
-            core::ptr::copy_nonoverlapping(output, self.ple_out.get().add(index as usize * ple::HEAD_DIM), ple::HEAD_DIM);
+            core::ptr::copy_nonoverlapping(output, self.ple_out.get().add(index as usize * dim), dim);
         }
         Ok(())
     }
@@ -395,6 +399,7 @@ impl Filler {
     ) -> Result<bool> {
         use super::ple;
         let jobs = self.ple_selected.get();
+        let row_bytes = ple::row_bytes(self.ple_dim.get());
         while self.ple_next.get() < jobs.len() {
             let Some(lane) = self.ple_pending.iter().position(|p| p.get().is_none()) else {
                 break;
@@ -404,8 +409,8 @@ impl Filler {
             let end = at + jobs[at..].iter().take_while(|job| job[0] == row).count();
             if !reader.read(
                 FileRange {
-                    offset: self.ple_base.get() + u64::from(row) * ple::ROW_BYTES,
-                    bytes: ple::ROW_BYTES,
+                    offset: self.ple_base.get() + u64::from(row) * row_bytes,
+                    bytes: row_bytes,
                 },
                 (*self.ple_raw.get()).as_ref().unwrap(), (lane * PLE_STRIDE + 512) as u64,
                 TAG_PLE | ((lane as u32) << 8),

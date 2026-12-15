@@ -1,36 +1,60 @@
 // SPDX-License-Identifier: MIT
 //! Flash's PLE rows: the per-layer token embeddings a window reads in its
-//! `ple` port, 16 rows a token and 160 values a row, as the original reads
-//! them (Strata `src/kernels/ngram.cpp`, `ngram_rows` and `PleTable`).
+//! `ple` port, 16 rows a token, as the original reads them (Strata
+//! `src/kernels/ngram.cpp`, `ngram_rows` and `PleTable`).
 //!
 //! The row numbers hash the token with its two predecessors (2-grams and
-//! 3-grams, eight heads each). Each row is one IQ4_NL row (90 bytes) of the
-//! 320,001,536-row table, which the Image names as a source object on the
-//! weight source disk.
+//! 3-grams, eight heads each). Each row is one IQ4_NL row of the table the
+//! Image names as a source object on the weight source disk. A row holds
+//! `n / 16` values; the head vocabularies come from the Image, and an Image
+//! without them reads the original Flash-Next table.
 
-/// Rows a token reads, and values a row holds.
+/// Rows a token reads.
 pub const HEADS: usize = 16;
+/// The original table's row width in values, and the largest a buffer sizes for.
 pub const HEAD_DIM: usize = 160;
-/// One IQ4_NL row: five blocks of an f16 scale and sixteen code bytes.
+/// One original IQ4_NL row: five blocks of an f16 scale and sixteen code bytes.
 pub const ROW_BYTES: u64 = 90;
 /// The end-of-sequence id, which cuts a token's history.
 pub const EOS: i32 = 248_044;
 const NGRAM: usize = 3;
 const PER_NGRAM: usize = 8;
 const MULT: [u64; NGRAM] = [23_703_573_157_769, 20_109_073_645_365, 8_052_911_324_071];
-const VOCAB: [u64; HEADS] = [
+const FLASH_NEXT: [u64; HEADS] = [
     20000003, 20000023, 20000033, 20000047, 20000059, 20000063, 20000069, 20000077, 20000081,
     20000093, 20000107, 20000147, 20000153, 20000159, 20000161, 20000171,
 ];
-const OFFSET: [u64; HEADS] = [
-    0, 20000003, 40000026, 60000059, 80000106, 100000165, 120000228, 140000297, 160000374,
-    180000455, 200000548, 220000655, 240000802, 260000955, 280001114, 300001275,
-];
+
+/// An IQ4_NL row of `dim` values: `dim / 32` blocks of an f16 scale and sixteen code bytes.
+pub const fn row_bytes(dim: usize) -> u64 {
+    (dim / 32 * 18) as u64
+}
+
+/// A model's PLE table: its row width and the head vocabularies, laid out
+/// back to back in the table.
+#[derive(Clone, Copy)]
+pub struct Table {
+    pub head_dim: usize,
+    vocab: [u64; HEADS],
+    offset: [u64; HEADS],
+}
+impl Table {
+    pub const FLASH_NEXT: Table = Table::new(HEAD_DIM, FLASH_NEXT);
+    pub const fn new(head_dim: usize, vocab: [u64; HEADS]) -> Self {
+        let (mut offset, mut at, mut h) = ([0; HEADS], 0, 0);
+        while h < HEADS {
+            offset[h] = at;
+            at += vocab[h];
+            h += 1;
+        }
+        Self { head_dim, vocab, offset }
+    }
+}
 
 /// The table rows `token` reads, given its two predecessors, oldest first
 /// (-1 for none). A predecessor that is missing or EOS cuts the history from
 /// there back, and the cut positions read as EOS.
-pub fn rows(token: i32, prev: [i32; 2], out: &mut [u32; HEADS]) {
+pub fn rows(table: &Table, token: i32, prev: [i32; 2], out: &mut [u32; HEADS]) {
     let mut ctx = [0i64; NGRAM];
     ctx[0] = i64::from(token);
     let mut cut = false;
@@ -46,7 +70,7 @@ pub fn rows(token: i32, prev: [i32; 2], out: &mut [u32; HEADS]) {
         }
         for g in 0..PER_NGRAM {
             let h = (n - 2) * PER_NGRAM + g;
-            out[h] = (mixed % VOCAB[h] + OFFSET[h]) as u32;
+            out[h] = (mixed % table.vocab[h] + table.offset[h]) as u32;
         }
     }
 }
@@ -113,7 +137,7 @@ mod tests {
         ];
         for (token, prev, want) in cases {
             let mut got = [0; HEADS];
-            rows(token, prev, &mut got);
+            rows(&Table::FLASH_NEXT, token, prev, &mut got);
             assert_eq!(got, want, "token {token} prev {prev:?}");
         }
     }

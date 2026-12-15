@@ -223,7 +223,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                             assert!(ple_rows.windows(2).all(|pair| pair[0][0] <= pair[1][0]));
                             for (index, &token) in tokens.iter().enumerate() {
                                 let mut expected = [0; crate::flash::ple::HEADS];
-                                crate::flash::ple::rows(token as i32, previous, &mut expected);
+                                crate::flash::ple::rows(&crate::flash::ple::Table::FLASH_NEXT, token as i32, previous, &mut expected);
                                 for (head, id) in expected.into_iter().enumerate() {
                                     assert!(ple_rows.contains(&[id, (index * crate::flash::ple::HEADS + head) as u32]));
                                 }

@@ -115,6 +115,7 @@ pub struct Weights<'a> {
     rotary: Option<&'a [u8]>,
     state: StateOperands,
     tags: [u16; 4],
+    ple: super::ple::Table,
     header: Header,
     geometry: Geometry,
     // Slice of the residency owner's retained Mapping references. Erasure
@@ -130,7 +131,7 @@ fn records<const N: usize>(data: &[u8], at: u32, count: u64) -> Result<&[[u8; N]
 pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     let h: Header = unsafe { read(data, 0) }?;
     if h.magic != *b"MOSWGT01"
-        || h.version != 6
+        || !matches!(h.version, 6 | 7)
         || h.header as usize != size_of::<Header>()
         || h.bytes != data.len() as u64
     {
@@ -140,6 +141,19 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     if g.attention_interval == 0 || g.hk == 0 || g.layers == 0 {
         return Err(Error::Invalid);
     }
+    // Version 7 follows the geometry with the PLE head vocabularies; version 6
+    // Images carry the original Flash-Next table.
+    let ple = if h.version == 7 {
+        let vocab: [u64; super::ple::HEADS] =
+            unsafe { read(data, u64::from(h.geometry) + size_of::<Geometry>() as u64) }?;
+        let dim = g.n as usize / super::ple::HEADS;
+        if g.n as usize % super::ple::HEADS != 0 || dim % 32 != 0 || dim > super::ple::HEAD_DIM || vocab.contains(&0) {
+            return Err(Error::Invalid);
+        }
+        super::ple::Table::new(dim, vocab)
+    } else {
+        super::ple::Table::FLASH_NEXT
+    };
     let end = data.len() - 8;
     let state = unsafe { read(&data[..end], u64::from(h.state)) }?;
     Ok(Weights {
@@ -150,6 +164,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
         state,
         tags: unsafe { read(data, end as u64) }?,
         rotary: (h.flags & 8 != 0).then(|| &data[h.state as usize + size_of::<StateOperands>()..end]),
+        ple,
         header: h,
         geometry: g,
         mappings: Cell::new((core::ptr::null(), 0)),
@@ -178,6 +193,9 @@ impl Weights<'_> {
     }
     pub fn geometry(&self) -> Geometry {
         self.geometry
+    }
+    pub fn ple(&self) -> super::ple::Table {
+        self.ple
     }
     pub fn tensor(&self, layer: u32, role: u32) -> Result<Weight> {
         self.weight(unsafe {

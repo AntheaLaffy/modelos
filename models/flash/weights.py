@@ -81,6 +81,57 @@ GEOMETRY = [
 ]
 FLOATS = [('eps', 'attention.layer_norm_rms_epsilon'), ('rope_base', 'rope.freq_base')]
 
+# GGUF tensors that fuse two roles along their output rows. Rows are
+# quantized along the first axis, so each part is one contiguous byte extent.
+FUSED = {
+    'attn_qkv_gate.weight': (('attn_qkv.weight', lambda g: 2 * g['hk'] * g['s'] + g['zv']),
+                             ('attn_gate.weight', lambda g: g['zv'])),
+    'ssm_beta_alpha.weight': (('ssm_beta.weight', lambda g: g['hv']), ('ssm_alpha.weight', lambda g: g['hv'])),
+    **{f'hc_{part}_down_inject.weight': ((f'hc_{part}_down.weight', lambda g: g['lr']),
+                                         (f'hc_{part}_inject.weight', lambda g: g['hc']))
+       for part in ('attn', 'ffn')},
+}
+# PLE hashing the engine implements: n-gram size, heads per n-gram, EOS, multipliers.
+PLE_HASH = {'ngram_size': 3, 'heads_per_ngram': 8, 'eos_token_id': 248044,
+            'layer_multipliers': [23703573157769, 20109073645365, 8052911324071]}
+PLE_HEADS = 16
+
+
+def split_fused(objects, geometry):
+    """Add each fused tensor's parts as tensors of their own roles."""
+    for name, o in list(objects.items()):
+        m = re.fullmatch(r'tensor/(blk\.\d+)\.(.+)', name)
+        if not m or m.group(2) not in FUSED:
+            continue
+        ne0, rows = o['shape'][0], 0
+        row = tensor_bytes(o['dtype'], [ne0, 1])
+        parts = [(role, rows_of(geometry)) for role, rows_of in FUSED[m.group(2)]]
+        if len(o['shape']) != 2 or o['shape'][1] != sum(n for _, n in parts) or o['bytes'] != row * o['shape'][1]:
+            raise ValueError(f'{name} does not hold {[r for r, _ in parts]} rows for this geometry')
+        for role, count in parts:
+            # A part has no key of its own: only a placed part is addressable.
+            objects[f'tensor/{m.group(1)}.{role}'] = {
+                **{k: v for k, v in o.items() if k != 'key'},
+                'logical': o['logical'] + rows * row, 'bytes': count * row, 'shape': [ne0, count]}
+            rows += count
+
+
+def ple_vocab(meta, arch, n):
+    """The PLE head vocabularies the Image carries, or None for the original table."""
+    sizes = meta.get(arch + '.ple.head_vocab_sizes')
+    if sizes is None:
+        return None
+    for key, want in PLE_HASH.items():
+        if meta.get(f'{arch}.ple.{key}') != want:
+            raise ValueError(f'PLE {key} differs from the hash the engine implements')
+    dim = n // PLE_HEADS
+    if (len(sizes) != PLE_HEADS or n % PLE_HEADS or dim % 32 or dim > 160
+            or meta.get(arch + '.embedding_length_per_layer_input', dim) != dim
+            or meta.get(arch + '.ple.head_offsets') != [sum(sizes[:i]) for i in range(PLE_HEADS)]):
+        raise ValueError('PLE head table differs from the model width')
+    return sizes
+
+
 
 def metadata(pack, path):
     """The scalar key/value pairs of a GGUF file's header, read in pieces."""
@@ -100,7 +151,9 @@ def metadata(pack, path):
             return take(struct.unpack('<Q', take(8))[0]).decode(errors='replace')
         if kind == 9:
             inner, n = struct.unpack('<IQ', take(12))
-            return [value(inner) for _ in range(n)] if inner in (8, 9) else take(struct.calcsize(sizes[inner]) * n) and None
+            if inner in (8, 9):
+                return [value(inner) for _ in range(n)]
+            return list(struct.unpack('<%d%s' % (n, sizes[inner]), take(struct.calcsize(sizes[inner]) * n)))
         return struct.unpack('<' + sizes[kind], take(struct.calcsize(sizes[kind])))[0]
     magic, _, _, count = struct.unpack('<4sIQQ', take(24))
     if magic != b'GGUF':
@@ -356,6 +409,10 @@ def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft
         raise ValueError('Source-defined weights require native rotary initialization')
     place = Source(catalogue['logical_bytes'],payload) if direct else Placement(manifest)
     files = {o['source']: (n[len('source/'):], o['logical']) for n, o in objects.items() if n.startswith('source/')}
+    path=files[objects['tensor/blk.0.hc_attn_norm.weight']['source']][0]
+    meta=metadata(pack,path);arch=meta['general.architecture']
+    geometry={field:int(meta[arch+'.'+key]) for field,key in GEOMETRY}
+    split_fused(objects,geometry)
     # The pool is one allocation whose first bytes are dense.bin's; a tensor
     # sits at its pool offset, whether loaded verbatim or converted.
     pool = None if direct else place.logical(objects['source/pack/dense.bin']['logical'])
@@ -419,9 +476,6 @@ def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft
     where = {f'blk.{l}.{role}':(l,r) for l in range(layers) for r,role in enumerate(ROLES)}
     where.update({name:(layers,r) for r,name in enumerate(GLOBALS)})
     sources=[(*where[name],objects['tensor/'+name]['key'].to_bytes(16,'big')) for name in unplaced]
-    path=files[objects['tensor/blk.0.hc_attn_norm.weight']['source']][0]
-    meta=metadata(pack,path);arch=meta['general.architecture']
-    geometry={field:int(meta[arch+'.'+key]) for field,key in GEOMETRY}
     # generate.cpp binds this immutable F16 view from WeightTable, not from
     # session state. Index kind 5 is raw F16, 3 is F16InF32, and verbatim 0
     # must be unquantized and two bytes per element. Any conversion already
@@ -451,7 +505,7 @@ def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft
     attn=struct.unpack('<I',struct.pack('<f',f32(f32(1.4426950408889634)/f32(head**0.5))))[0]
     binding=encode(table,globals_,sources,geometry,
         execution=execution,eps=float(meta[arch+'.'+FLOATS[0][1]]),rope_base=float(meta[arch+'.'+FLOATS[1][1]]),
-        ple_scale=scale,attn_scale=attn,blocks=[(t,e,size) for t,(e,size) in sorted(BLOCKS.items())],
+        ple_scale=scale,attn_scale=attn,ple_vocab=ple_vocab(meta,arch,n),blocks=[(t,e,size) for t,(e,size) in sorted(BLOCKS.items())],
         draft_flags=draft_flags, heads=heads, draft_rest=rest,rotary_table=rotary_table,
         aliases=[] if direct else [(a['va'],b['backing_bytes'])
             for b in manifest['banks'] if b['allocation'] not in manifest.get('excluded_expert_allocations',())
@@ -485,7 +539,7 @@ BINDING_ROTARY = struct.Struct('<8I3Q')
 BINDING_GEOMETRY = struct.Struct('<'+'I'*len(GEOMETRY)+'ffII')
 
 def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, attn_scale, blocks, execution,
-           draft_flags=None, heads=None, draft_rest=None, rotary_table=None, aliases=()):
+           draft_flags=None, heads=None, draft_rest=None, rotary_table=None, aliases=(), ple_vocab=None):
     """Original tensor views and scalar bits, independent of kernel compilation."""
     if (not table or len(globals_) != len(GLOBALS)+(len(DRAFT) if draft_flags is not None else 0)
         or not blocks or (draft_flags is not None and draft_flags & ~3)):
@@ -504,7 +558,8 @@ def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, att
     if draft_rest is not None:
         globals_ = [*globals_, *draft_rest]
     ga=BINDING_HEADER.size
-    ta=ga+BINDING_GEOMETRY.size
+    vocab=struct.pack('<16Q',*ple_vocab) if ple_vocab else b''
+    ta=ga+BINDING_GEOMETRY.size+len(vocab)
     wa=ta+len(table)*len(ROLES)*BINDING_WEIGHT.size
     sa=wa+len(globals_)*BINDING_WEIGHT.size
     ba=sa+len(sources)*BINDING_SOURCE.size
@@ -522,7 +577,7 @@ def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, att
         data,native,ne0,ne1,kind=w or empty
         data,dt=reference(data);native,nt=reference(native)
         return BINDING_WEIGHT.pack(data,native,ne0,ne1,kind,dt|(nt<<16))
-    blob=(BINDING_GEOMETRY.pack(*(geometry[field] for field,_ in GEOMETRY),eps,rope_base,ple_scale,attn_scale)+
+    blob=(BINDING_GEOMETRY.pack(*(geometry[field] for field,_ in GEOMETRY),eps,rope_base,ple_scale,attn_scale)+vocab+
           b''.join(weight(w) for row in table for w in row)+
           b''.join(weight(w) for w in globals_)+
           b''.join(BINDING_SOURCE.pack(layer,role,key) for layer,role,key in sources)+
@@ -542,6 +597,6 @@ def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, att
         blob+=rotary_table
     blob+=struct.pack('<4H',*tags)
     flags=(draft_flags or 0)|(4 if draft_flags is not None else 0)|(8 if rotary_table is not None else 0)
-    return BINDING_HEADER.pack(b'MOSWGT01',6,
+    return BINDING_HEADER.pack(b'MOSWGT01',7 if ple_vocab else 6,
         BINDING_HEADER.size,BINDING_HEADER.size+len(blob),
         len(table),len(ROLES),len(globals_),len(sources),len(blocks),flags,ga,ta,wa,sa,ba,ra)+blob

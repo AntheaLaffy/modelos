@@ -21,6 +21,7 @@ pub(crate) struct NativeInputLayout<'a> {
     positions: Span,
     ple_rows: Span,
     pub(crate) ple: Span,
+    ple_table: crate::flash::ple::Table,
     planes: [Span; 3],
     heads: [u32; 3],
     block: u32,
@@ -83,6 +84,7 @@ impl<'a> NativeInputLayout<'a> {
             positions,
             ple_rows,
             ple,
+            ple_table: model.prompt().weights().ple(),
             planes,
             heads,
             block,
@@ -293,7 +295,7 @@ impl<'a> NativeInputFrame<'a> {
             .zip(previous).enumerate()
         {
             let mut ids = [0; ple::HEADS];
-            ple::rows(token as i32, previous, &mut ids);
+            ple::rows(&self.shape.layout.ple_table, token as i32, previous, &mut ids);
             for (head, (out, id)) in out.iter_mut().zip(ids).enumerate() {
                 *out = [id, (index * ple::HEADS + head) as u32];
             }
