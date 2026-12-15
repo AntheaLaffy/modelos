@@ -98,6 +98,28 @@ accepted as the draft input: MTP needs `dense.txt`/`dense.bin` views and the
 CPU-planar `experts.bin` asset, which the GGUF layout does not provide, so
 Qwen4-35B-A3B Images are packed without MTP until that asset exists.
 
+Qwen4-35B-A3B decode kernel inventory (n=2048, hc=4, top_k=8, lr=256,
+n_ff=512; main Experts: gate/up IQ4_XS type 23, down Q4_K type 12). The Flash
+runtime still rejects this geometry at `models/src/flash/mod.rs`
+(`(n, hc, top_k) != (2560, 4, 10)`). Checked against the retained Strata
+modules and `iq_kernels.cu`/`native_moe.cu`:
+
+- Present and unchanged: `native_router` (`route_topk<256,8>`), the
+  `native_mmvq`/`native_qsa`/`native_gdn` families (n-independent), and
+  `native_gu_multi_kernel<23>` (sub16 0/1), now roles `native_gu_multi_23_{0,1}`
+  at the tail of `STABLE_KERNELS`. The fused `native_gu_swiglu_kernel<23>`
+  stays listed but Strata's `launch_gu_swiglu` refuses n=2048 (it needs 80 dots
+  a row, n=2048 has 64), so gate/up runs as the multi kernel followed by
+  `native_shared_swiglu_q81`.
+- Missing from every retained module, to be compiled from Strata source:
+  `native_down_multi_kernel<12, sub16>` (Q4_K down; only 8, 13, 20, 23, 40, 42,
+  144, 146 exist), a top_k=8 combine (only `combine_k10_vec4` exists, the
+  Rust side also fixes `hits` to 10 slots), and n=2048 PLE/HC post-ops
+  (`native_ple_*`, `native_gr_post` binaries are built for n=2560).
+- Rust gates still to relax with those kernels: `mod.rs` geometry check,
+  `lr == 320` when a draft is present, and the Rust launch geometry of the
+  combine/PLE kernels.
+
 Each parsed command prints JSON (`pass_`, command, result or error), returns 0
 on success and 1 on a failed check, and optionally creates a new receipt without
 overwriting one. Path resolution failures, including symlink loops on Python
