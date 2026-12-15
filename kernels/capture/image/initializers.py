@@ -78,6 +78,12 @@ def slot_map(m, config, slots):
     return sorted(rows)
 
 
+def main_expert_types(objects, layers):
+    """Expert dtypes of the main layers; the draft block (blk.LAYERS) is not packed without --mtp."""
+    return {o['dtype'] for name, o in objects.items()
+            if name.endswith('_exps.weight') and int(name.split('.')[1]) < layers}
+
+
 def prepare(config, header, *, programs=None, graphs=None):
     header = Path(header)
     if config is None:
@@ -191,7 +197,6 @@ def prepare(config, header, *, programs=None, graphs=None):
     checkpoint_bytes=b''
     if config.get('prefill_executable') is not None:
         catalog = json.loads(Path(m['source_catalog']).with_name('catalog.json').read_text())['objects']
-        expert_types = {o['dtype'] for name, o in catalog.items() if name.endswith('_exps.weight')}
         if native_rotary:
             arguments=config.get('arguments',m.get('source_args'))
             if arguments is None:arguments=source_arguments(m['source_run'])
@@ -211,6 +216,7 @@ def prepare(config, header, *, programs=None, graphs=None):
             weight_data,weight_report=prefill_weights(
                 m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),None if direct else m,execution=state_report['execution'],
                 arguments=arguments,draft_profile=draft_profile,native_rotary=native_rotary,payload=payload)
+        expert_types=main_expert_types(catalog,weight_report['geometry']['layers'])
         prefill_source,prefill_lines,prefill_report=prefill_modules(
             config['prefill_executable'],header.parent,expert_types,config.get('prefill_gemm_modules',()),
             chunk=prompt_chunk(arguments,graphs),weights=weight_data,

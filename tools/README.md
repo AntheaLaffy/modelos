@@ -89,7 +89,9 @@ file becomes one `source/PATH` blob and each tensor a typed `tensor/NAME`
 slice, compiled by `kernels/capture/image/catalog.py`. On the real two-file
 Qwen4-35B-A3B set (914 objects), `weights.prepare` (40 layers, 900 tensors),
 `tier.native_catalogue` and `live.native` run from that catalogue; the host
-test reads the files directly rather than from an ext4 disk. Without `--mtp` the
+test reads the files directly; `Ext4.layout` is checked on a `mke2fs -d` disk whose
+file has a two-level extent tree. Only the main layers' expert types select the
+prompt kernels, so the draft block's Q5_K experts add none. Without `--mtp` the
 resulting weight record has no draft block and `flash-image-decoder` reads it
 as a version 7 prompt record. The `mtp-*.gguf` `nextn.*` tensors are not
 accepted as the draft input: MTP needs `dense.txt`/`dense.bin` views and the

@@ -1,5 +1,6 @@
 """Qwen4-35B-A3B Image inputs: GGUF metadata arrays, fused tensor parts, PLE table."""
 import json
+import shutil
 import struct
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from kernels.capture.image import initializers
 from models.flash import live, tier, weights
 from models.flash.prompt import encode
 from kernels.capture.image.catalog import tensor_bytes
@@ -105,6 +107,29 @@ class Qwen4Image(unittest.TestCase):
             self.assertEqual((row['shape'], row['dtype'], row['logical']), (shape, dtype, -(-len(head) // 32) * 32 + offset))
         self.assertEqual(names['objects']['source/m.gguf']['bytes'], len(data))
 
+    @unittest.skipUnless(shutil.which('mke2fs'), 'mke2fs is not installed')
+    def test_catalog_of_a_real_ext4_disk(self):
+        from kernels.capture.image.ext4 import Ext4
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'src'
+            (root / 'd').mkdir(parents=True)
+            # 700 MiB spans five extents, so the inode's extent tree gains a level.
+            blob = bytes(range(256)) * 4096
+            with (root / 'd/big.bin').open('wb') as out:
+                for _ in range(700):
+                    out.write(blob)
+            disk = Path(tmp) / 'pack.img'
+            subprocess.run(['mke2fs', '-q', '-t', 'ext4', '-b', '4096', '-d', str(root), str(disk), '1G'], check=True)
+            size, extents = Ext4(str(disk)).layout('d/big.bin')
+            self.assertEqual(size, 700 << 20)
+            self.assertGreater(len(extents), 4)
+            with disk.open('rb') as raw:
+                for offset, sector, n in extents:
+                    raw.seek(sector * 512)
+                    m = min(n, len(blob))
+                    self.assertEqual(raw.read(m), (blob * 2)[offset % len(blob):][:m])
+            self.assertEqual(sum(n for *_, n in extents), size)
+
 
 FIRST = Path('/local-nvme/models/gguf/unsloth/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf')
 
@@ -136,6 +161,7 @@ class RealCatalog(unittest.TestCase):
                 binding, report = weights.prepare('pack', path, execution={}, native_rotary=True,
                                                   arguments=['--max-context', '262144'])
         self.assertEqual((report['layers'], report['tensors']), (40, 900))
+        self.assertEqual(initializers.main_expert_types(names['objects'], 40), {12, 23})
         self.assertTrue(tier.native_catalogue(report['geometry'], names['objects']))
         self.assertTrue(live.native(report['geometry'], ['--max-context', '262144'], cache_blob=0))
         # Without --mtp the binding carries no draft block; the typed Image reader accepts it.
