@@ -992,7 +992,7 @@ pub fn reply(connections: &mut [Connection], out: &mut [u8]) -> Result<usize> {
             let mime = if status == http::OK && c.route == http::Route::Metrics { "text/plain; version=0.0.4; charset=utf-8" } else { "application/json" };
             let allow = if let http::Route::MethodNotAllowed(allow) = c.route { Some(allow) } else { None };
             let count = http::response_head(status, Some(json.used), mime, c.close || c.read_eof, allow, &mut head).ok_or(Error::Capacity)?;
-            if written.is_err() || c.unsent.try_reserve(count + if c.route == http::Route::Metrics { 2 << 10 } else { json.used }).is_err() {
+            if written.is_err() || c.unsent.try_reserve(count + json.used).is_err() {
                 lose_reply(c);
                 return Err(Error::Capacity);
             }
