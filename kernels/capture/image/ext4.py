@@ -94,6 +94,17 @@ class Ext4:
                 out[a - offset:b - offset] = self.read(start * self.block + a - lo, b - a)
         return bytes(out)
 
+    def layout(self, path):
+        """The file's size and its (offset, sector, bytes) extents on the disk."""
+        number = 2
+        for part in path.strip('/').split('/'):
+            number = self._child(number, part)
+        node = self.inode(number)
+        size = struct.unpack_from('<I', node, 4)[0] | (struct.unpack_from('<I', node, 0x6c)[0] << 32)
+        extents = [(logical * self.block, start * self.block // 512, min(length * self.block, size - logical * self.block))
+                   for logical, start, length in sorted(self.extents(node[0x28:0x28 + 60])) if logical * self.block < size]
+        return size, extents
+
     def _child(self, number, part):
         data, at = self.contents(number), 0
         while at < len(data):

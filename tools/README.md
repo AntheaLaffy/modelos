@@ -20,6 +20,7 @@ receipt, a report or an artifact.
 | `catalog_results.py`, `index_result.py` | `results/index.jsonl` management |
 | `capture_provenance.py`, `capture_timeline.py` | Trace a capture to its source |
 | `export_release.py` | A tagged tree without history |
+| `gguf_catalog.py` | `catalog.bin` and `catalog.json` for the GGUF files of an ext4 source pack |
 | `pack_image.py` | One-command native Image assembly, read-only directory verification and GPU boot-tape CRC32 checks |
 | `watchdog.py` | Bounded HTTP health probes, retained incident evidence and an explicit recovery command |
 | `serve.py` | Boot a prepared Image with the existing VM launcher and expose its HTTP server on a local port |
@@ -34,7 +35,7 @@ a rotating test slot. Its release optimization level is 2, matching the role.
 
 ## Test
 
-`python3 -m unittest tests.test_framework tests.test_watchdog tests.test_serve`
+`python3 -m unittest tests.test_framework tests.test_watchdog tests.test_serve tests.test_flash_qwen4`
 checks packing path errors, interrupted recovery, incident retention and
 readiness diagnostics using local subprocesses and HTTP servers without a
 guest. The command that exercises the build path is `./modelos build`, and the
@@ -74,13 +75,23 @@ the existing in-place publisher when updating its records. Never delete job
 outputs, measurements, captures or other raw evidence.
 
 Flash-family models (`qwen4exp` GGUF) do not use `pack`: they are produced by
-`modelos capture flash`. For Qwen4-35B-A3B the host stages `weights.prepare`
-(40 main layers, 900 tensors, PLE table), the expert catalogue and the live
-record already run on the real two-file GGUF set. Still missing before an
-Image can be published: a source pack disk plus `catalog.bin`/`catalog.json`
-for these files (the Qwen3.8 catalogue producer is not in this tree), and an
-MTP input from `mtp-*.gguf` (`draft_weights` reads the older `dense.txt`
-layout, not `nextn.*` tensors).
+`modelos capture flash`. Its source catalogue comes from the GGUF files of the
+ext4 source pack disk:
+
+```bash
+python3 tools/gguf_catalog.py --pack SOURCE_PACK.raw --output CATALOG_DIR \
+  --gguf gguf/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
+  --gguf gguf/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf
+```
+
+Paths are inside the disk, in shard order, and `CATALOG_DIR` must be new. Each
+file becomes one `source/PATH` blob and each tensor a typed `tensor/NAME`
+slice, compiled by `kernels/capture/image/catalog.py`. On the real two-file
+Qwen4-35B-A3B set (914 objects), `weights.prepare` (40 layers, 900 tensors),
+`tier.native_catalogue` and `live.native` run from that catalogue; the host
+test reads the files directly rather than from an ext4 disk. Still missing
+before an Image can be published: an MTP input from `mtp-*.gguf`
+(`draft_weights` reads the older `dense.txt` layout, not `nextn.*` tensors).
 
 Each parsed command prints JSON (`pass_`, command, result or error), returns 0
 on success and 1 on a failed check, and optionally creates a new receipt without

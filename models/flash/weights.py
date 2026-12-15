@@ -142,8 +142,11 @@ def ple_vocab(meta, arch, n):
 
 
 
-def metadata(pack, path):
-    """The scalar key/value pairs of a GGUF file's header, read in pieces."""
+def metadata(pack, path, tensors=None):
+    """The scalar key/value pairs of a GGUF file's header, read in pieces.
+
+    A list passed as tensors receives each tensor's name, type, dims and
+    absolute file offset."""
     at, buf, base = 0, b'', 0
 
     def take(n):
@@ -164,13 +167,24 @@ def metadata(pack, path):
                 return [value(inner) for _ in range(n)]
             return list(struct.unpack('<%d%s' % (n, sizes[inner]), take(struct.calcsize(sizes[inner]) * n)))
         return struct.unpack('<' + sizes[kind], take(struct.calcsize(sizes[kind])))[0]
-    magic, _, _, count = struct.unpack('<4sIQQ', take(24))
+    magic, _, count, pairs = struct.unpack('<4sIQQ', take(24))
     if magic != b'GGUF':
         raise ValueError(f'{path} is not a GGUF file')
     out = {}
-    for _ in range(count):
+    for _ in range(pairs):
         key = take(struct.unpack('<Q', take(8))[0]).decode()
         out[key] = value(struct.unpack('<I', take(4))[0])
+    if tensors is not None:
+        for _ in range(count):
+            name = take(struct.unpack('<Q', take(8))[0]).decode()
+            ndim, = struct.unpack('<I', take(4))
+            dims = list(struct.unpack('<%dQ' % ndim, take(8 * ndim)))
+            kind, offset = struct.unpack('<IQ', take(12))
+            tensors.append(dict(name=name, type=kind, dims=dims, file_offset=offset))
+        align = out.get('general.alignment', 32)
+        data = -(-at // align) * align
+        for row in tensors:
+            row['file_offset'] += data
     return out
 
 

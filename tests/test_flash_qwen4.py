@@ -1,10 +1,17 @@
 """Qwen4-35B-A3B Image inputs: GGUF metadata arrays, fused tensor parts, PLE table."""
+import json
 import struct
+import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from models.flash import weights
+from models.flash import live, tier, weights
 from kernels.capture.image.catalog import tensor_bytes
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import gguf_catalog
 
 # qwen4exp.ple.head_vocab_sizes of the model's GGUF header.
 VOCAB = [10000019, 10000079, 10000103, 10000121, 10000139, 10000141, 10000169, 10000189,
@@ -16,11 +23,22 @@ META.update({'qwen4exp.ple.head_vocab_sizes': VOCAB, 'qwen4exp.embedding_length_
 
 
 class Pack:
-    def __init__(self, data):
-        self.data = data
+    """Plain files laid out back to back, as an ext4 disk would hold them."""
+
+    def __init__(self, data, root=None):
+        self.data, self.root, self.sector = data, root, 0
 
     def file_range(self, path, offset, size):
-        return self.data[offset:offset + size]
+        if self.root is None:
+            return self.data[offset:offset + size]
+        with (self.root / path).open('rb') as stream:
+            stream.seek(offset)
+            return stream.read(size)
+
+    def layout(self, path):
+        size = len(self.data) if self.root is None else (self.root / path).stat().st_size
+        self.sector += -(-size // 512)
+        return size, [(0, self.sector - -(-size // 512), size)]
 
 
 class Qwen4Image(unittest.TestCase):
@@ -69,6 +87,22 @@ class Qwen4Image(unittest.TestCase):
         # 128 values of IQ4_NL: four 18-byte blocks, so a 72-byte row.
         self.assertEqual(tensor_bytes(20, [128]), 72)
 
+    def test_gguf_files_become_a_source_catalog(self):
+        def string(text):
+            return struct.pack('<Q', len(text)) + text.encode()
+        tensors = [('a.weight', [32, 4], 8, 0), ('b.weight', [32], 8, 160)]
+        head = struct.pack('<4sIQQ', b'GGUF', 3, 2, 0) + b''.join(
+            string(n) + struct.pack('<I', len(d)) + struct.pack('<%dQ' % len(d), *d) + struct.pack('<IQ', t, o)
+            for n, d, t, o in tensors)
+        data = head + bytes(-len(head) % 32) + bytes(160 + 34)
+        pack = Pack(data)
+        catalog, names = gguf_catalog.build(pack, ['m.gguf'], 4096)
+        self.assertEqual((names['logical_bytes'], len(names['objects'])), (len(data), 3))
+        for name, shape, dtype, offset in tensors:
+            row = names['objects']['tensor/' + name]
+            self.assertEqual((row['shape'], row['dtype'], row['logical']), (shape, dtype, -(-len(head) // 32) * 32 + offset))
+        self.assertEqual(names['objects']['source/m.gguf']['bytes'], len(data))
+
 
 FIRST = Path('/local-nvme/models/gguf/unsloth/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf')
 
@@ -82,6 +116,26 @@ class RealHeader(unittest.TestCase):
         geometry = weights.model_geometry(meta, meta['general.architecture'])
         self.assertEqual((geometry['layers'], geometry['experts'], geometry['zv']), (40, 256, 4096))
         self.assertEqual(weights.ple_vocab(meta, 'qwen4exp', geometry['n']), VOCAB)
+
+
+SHARDS = [FIRST, FIRST.with_name(FIRST.name.replace('00001', '00002'))]
+
+
+@unittest.skipUnless(all(f.exists() for f in SHARDS), 'real Qwen4-35B-A3B weights are not on this host')
+class RealCatalog(unittest.TestCase):
+    def test_shards_catalogue_prepare_and_load(self):
+        pack = Pack(b'', FIRST.parent)
+        catalog, names = gguf_catalog.build(pack, [f.name for f in SHARDS], 32 << 30)
+        self.assertEqual(len(names['objects']), 914)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'catalog.json'
+            path.write_text(json.dumps(names))
+            with patch.object(weights, 'Ext4', lambda _: pack):
+                binding, report = weights.prepare('pack', path, execution={}, native_rotary=True,
+                                                  arguments=['--max-context', '262144'])
+        self.assertEqual((report['layers'], report['tensors']), (40, 900))
+        self.assertTrue(tier.native_catalogue(report['geometry'], names['objects']))
+        self.assertTrue(live.native(report['geometry'], ['--max-context', '262144'], cache_blob=0))
 
 
 if __name__ == '__main__':
