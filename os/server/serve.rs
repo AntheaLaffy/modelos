@@ -183,15 +183,7 @@ pub fn cancel_gone(
         if !lost && !stopped { continue; }
         c.gone |= lost;
         // A prepared suffix owns decoder credits but no engine Requests.
-        if c.text_id != 0 && c.admitted_rows < c.count {
-            let mut at = c.length;
-            for _ in c.admitted_rows..c.count {
-                let id = u32::from_le_bytes(c.input[at..at + 4].try_into().unwrap());
-                let tokens = u32::from_le_bytes(c.input[at + 4..at + 8].try_into().unwrap());
-                crate::server::text_binding::drop(id);
-                at += (body::REQUEST_WORDS + tokens as usize) * 4;
-            }
-        }
+        drop_pending_decoders(c);
         c.length += c.body;
         c.body = 0;
         c.state_tokens = 0;
@@ -405,13 +397,23 @@ pub fn admit_body(
     Ok((admitted, usize::from(refused.is_some())))
 }
 
+/// Release the retained suffix's decoders without touching admitted rows.
+fn drop_pending_decoders(connection: &Connection) {
+    if connection.text_id == 0 { return; }
+    let mut at = connection.length;
+    for _ in connection.admitted_rows..connection.count {
+        let id = u32::from_le_bytes(connection.input[at..at + 4].try_into().unwrap());
+        let tokens = u32::from_le_bytes(connection.input[at + 4..at + 8].try_into().unwrap());
+        crate::server::text_binding::drop(id);
+        at += (body::REQUEST_WORDS + tokens as usize) * 4;
+    }
+}
+
 fn lose_reply(connection: &mut Connection) {
     connection.phase = Phase::Lost;
     connection.unsent.clear();
     if connection.live == 0 {
-        if connection.text_id != 0 {
-            crate::server::text_binding::drop(connection.text_id);
-        }
+        drop_pending_decoders(connection);
         connection.text_id = 0;
     }
 }
@@ -1002,9 +1004,7 @@ pub fn reply(connections: &mut [Connection], out: &mut [u8]) -> Result<usize> {
             continue;
         }
         if c.unsent.is_empty() {
-            if c.text_id != 0 {
-                crate::server::text_binding::drop(c.text_id);
-            }
+            drop_pending_decoders(c);
             c.served = true;
             if c.have < c.length.saturating_add(c.body) {
                 c.length = c.have;
