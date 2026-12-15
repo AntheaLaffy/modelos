@@ -34,7 +34,7 @@ fn prompt(p: &flash::Prompt<'_>, data: &[u8]) -> Result<String, modelos_core::Er
     let r = state.rotary;
     let mut names = Vec::new();
     for i in 0..p.kernels() {
-        names.push(match p.kernel(i)? {
+        names.push(match p.kernel(i) {
             Some(e) => quote(e.name),
             None => "null".into(),
         });
@@ -42,7 +42,7 @@ fn prompt(p: &flash::Prompt<'_>, data: &[u8]) -> Result<String, modelos_core::Er
     let mut sizes = Vec::new();
     let mut prefix = Vec::new();
     for i in 0..modules {
-        let m = p.module(i)?;
+        let m = p.module(i);
         sizes.push(m.len().to_string());
         prefix.push(quote(&hex(&m[..m.len().min(8)])));
     }
@@ -123,9 +123,7 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
                 f.hadamard
             ));
             for expert in 0..experts.experts() {
-                let row = experts
-                    .initial(layer, expert)
-                    .map_err(|_| "invalid Expert initializer")?;
+                let row = experts.initial(layer, expert);
                 if row.flags == 0 {
                     empty += 1;
                 }
