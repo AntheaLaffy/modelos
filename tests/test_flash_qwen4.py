@@ -51,6 +51,13 @@ class Qwen4Image(unittest.TestCase):
         with self.assertRaises(ValueError):
             weights.split_fused(broken, GEOMETRY)
 
+    def test_draft_block_is_not_a_main_layer(self):
+        meta = {f'qwen4exp.{key}': 1 for _, key in weights.GEOMETRY}
+        meta.update({'qwen4exp.block_count': 41, 'qwen4exp.nextn_predict_layers': 1})
+        self.assertEqual(weights.model_geometry(meta, 'qwen4exp')['layers'], 40)
+        del meta['qwen4exp.nextn_predict_layers']
+        self.assertEqual(weights.model_geometry(meta, 'qwen4exp')['layers'], 41)
+
     def test_ple_table_comes_from_the_model(self):
         self.assertEqual(weights.ple_vocab(META, 'qwen4exp', 2048), VOCAB)
         self.assertIsNone(weights.ple_vocab({}, 'flash', 2560))

@@ -116,6 +116,15 @@ def split_fused(objects, geometry):
             rows += count
 
 
+def model_geometry(meta, arch):
+    """GEOMETRY facts of a GGUF header. block_count also counts the trailing
+    next-token-prediction blocks (blk.40 of Qwen4 is the draft layer), so the
+    main model's layers are the ones before them."""
+    geometry = {field: int(meta[arch + '.' + key]) for field, key in GEOMETRY}
+    geometry['layers'] -= int(meta.get(arch + '.nextn_predict_layers', 0))
+    return geometry
+
+
 def ple_vocab(meta, arch, n):
     """The PLE head vocabularies the Image carries, or None for the original table."""
     sizes = meta.get(arch + '.ple.head_vocab_sizes')
@@ -411,7 +420,7 @@ def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft
     files = {o['source']: (n[len('source/'):], o['logical']) for n, o in objects.items() if n.startswith('source/')}
     path=files[objects['tensor/blk.0.hc_attn_norm.weight']['source']][0]
     meta=metadata(pack,path);arch=meta['general.architecture']
-    geometry={field:int(meta[arch+'.'+key]) for field,key in GEOMETRY}
+    geometry=model_geometry(meta,arch)
     split_fused(objects,geometry)
     # The pool is one allocation whose first bytes are dense.bin's; a tensor
     # sits at its pool offset, whether loaded verbatim or converted.
@@ -422,8 +431,7 @@ def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft
     def tensors(name):
         return objects.get('tensor/' + name), rows.get(name)
 
-    layers = 1 + max(int(m.group(1)) for n in (objects if direct else rows)
-                     for m in [re.match(r'(?:tensor/)?blk\.(\d+)\.', n)] if m)
+    layers = geometry['layers']
     names = [f'blk.{l}.{role}' for l in range(layers) for role in ROLES] + GLOBALS
     native = {}
     for name in names:
