@@ -2015,8 +2015,8 @@ with memory.Admission(memory.build_need,'child') as admission:
         import shutil
         root=Path(__file__).resolve().parents[1]
         stock_root=Path('/workspaces/modelos/baselines/stock-root')
-        if os.geteuid()!=0 or not (stock_root/'usr/bin/python3').is_file():
-            self.skipTest('root and the existing stock baseline root are needed')
+        if os.geteuid()!=0 or not shutil.which('chroot') or not (stock_root/'usr/bin/python3').is_file():
+            self.skipTest('root, chroot and the existing stock baseline root are needed')
         if (stock_root/'dev/fd').exists():
             self.skipTest('this regression needs the stock root without /dev/fd')
         wrapper=(root/'eval/bench/scripts/kernel-capture.sh').read_text()
