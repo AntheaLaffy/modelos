@@ -8,8 +8,8 @@ that need a whole Image, a linked library or a second module.
 ## What it is
 
 - Rust integration tests: `native_image.rs`, `boot_catalogue.rs`,
-  `flash_program.rs`, `gpu_execution.rs`, `gpu_rendezvous.rs`,
-  `net.rs`, `qwen3.rs`, and the rest — each names its subject.
+  `flash_image.rs`, `gpu_execution.rs`, `gpu_rendezvous.rs`,
+  `qwen3.rs`, and the rest — each names its subject.
 - `fixtures/` — inputs the tests share.
 - `rust_runtime.py` — builds the OS library and the host/guest static
   libraries the Rust tests link.
