@@ -99,7 +99,7 @@ original recorded routing and Image-derived Expert formats over the production
 backend, including the same owner port over per-AP rings. No model-owned
 allocator, transport or replacement arithmetic lives here.
 
-Run `flash_binding`, `flash_program`, `flash_linear` and `flash_mmq` through
+Run `flash_binding`, `flash_validate`, `flash_linear` and `flash_mmq` through
 `models/Cargo.toml`. CPU command/schema cases emulate device completion.
 The retained no-GPU AP receipt covers three final-layer windows and all seven
 workers, not router arithmetic, every-layer execution or full Flash serving.
@@ -141,7 +141,7 @@ mapped until the activation drains and retires. `no-demand-paging` backs the
 whole state and uses the original coherent input mapping. The RQ3 Flash
 faults off/on scenes select these two settings with identical request data.
 Memory retains Versions, Objects and Step tickets;
-the GPU copy planner consumes the declared Regions. Run the `flash_program`
+the GPU copy planner consumes the declared Regions. Run the `flash_validate`
 and `flash_snapshot` model integration targets for the selected Image tests.
 
 Model metadata, routing, forward and checkpoint planners return the shared

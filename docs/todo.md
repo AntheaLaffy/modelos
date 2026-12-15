@@ -75,7 +75,7 @@ settled through this file.
 |---|---|---|
 | review owner | Current conformance, bottleneck review and active order | `docs/design-status.md`, this file |
 | coordinator | 13, F11 of 14, direction and review | `os/memory/tier/prefix.rs`, `docs/algorithms.md`, this file's structure |
-| `dev` | 4c, 9, 9b, then 10 and 11 (Flash end to end) | `models/src/flash/`, `os/model/graph*`, `kernels/capture/`, `tests/flash_program.rs`, parts and Role builds |
+| `dev` | 4c, 9, 9b, then 10 and 11 (Flash end to end) | `models/src/flash/`, `os/model/graph*`, `kernels/capture/`, `tests/flash_validate.rs`, parts and Role builds |
 | `q27` | 12, Q3 and Q4 of 14 | `models/src/qwen3*` |
 
 How work is done:
