@@ -87,12 +87,12 @@ fn idle_reads_keep_buffers_and_a_reset_does_not_delay_another_connection() {
     ), 1);
     assert_eq!((connections[0].used, connections[0].input.capacity()), (false, 0));
     reply(&mut connections, &mut out).unwrap(); p.received(healthy);
-    p.send(healthy, b"GET /healthz HTTP/1.1\r\nConnection: close\r\n\r\nGET /healthz HTTP/1.1\r\n\r\n");
-    for _ in 0..8 { read(&mut connections, 14).unwrap(); reply(&mut connections, &mut out).unwrap(); if connections[index as usize].read_eof { break; } }
-    let wire = std::string::String::from_utf8(p.received(healthy)).unwrap();
-    assert!(wire.contains("Connection: close\r\n") && wire.matches("HTTP/1.1").count() == 1, "{wire}");
-    assert!(connections[index as usize].read_eof && connections[index as usize].have == 0);
-    assert_eq!(retire_connections(&mut connections, |index, _| crate::net::close(index), crate::net::reclaim_idle), 1);
+    drop(p); for (path, header, status) in [("/healthz", "Connection: close\r\n", "200"), ("/v1/models/%+1", "", "400")] {
+        let mut p = Peer::new(4); let (client, _) = p.connect(); let mut connections = [Connection { used: true, ..Connection::EMPTY }];
+        p.send(client, std::format!("GET {path} HTTP/1.1\r\n{header}\r\nGET /healthz HTTP/1.1\r\n\r\n").as_bytes());
+        for _ in 0..8 { read(&mut connections, 14).unwrap(); reply(&mut connections, &mut out).unwrap(); if connections[0].read_eof { break; } } let wire = std::string::String::from_utf8(p.received(client)).unwrap();
+        assert!(wire.starts_with(&std::format!("HTTP/1.1 {status}")) && wire.contains("Connection: close\r\n") && wire.matches("HTTP/1.1").count() == 1, "{wire}");
+        assert!(connections[0].read_eof && connections[0].have == 0); assert_eq!(retire_connections(&mut connections, |index, _| crate::net::close(index), crate::net::reclaim_idle), 1); }
 }
 
 #[test]
