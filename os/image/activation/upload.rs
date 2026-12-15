@@ -17,7 +17,14 @@ use crate::{
     platform::objects,
     Error, Result,
 };
-use core::{alloc::Layout, ptr};
+use core::{alloc::Layout, ptr, sync::atomic::{AtomicU32, Ordering}};
+
+/// Source line of the latest `Error::State` raised on the upload path.
+pub(crate) static STATE_SITE: AtomicU32 = AtomicU32::new(0);
+fn state(line: u32) -> Error {
+    STATE_SITE.store(line, Ordering::Relaxed);
+    Error::State
+}
 // Weights and rotary each keep one VA range over original target extents,
 // plus their source mappings and command RAM.
 // These are format roles, never Request, prompt, model or module capacities.
@@ -645,7 +652,7 @@ impl Upload<'static> {
     /// Append cache reads and bank Moves to the body's same activation Step.
     unsafe fn feed_cache(&mut self, body: &mut Body) -> Result<bool> {
         loop {
-            let cache = self.cache.as_mut().ok_or(Error::State)?;
+            let cache = self.cache.as_mut().ok_or_else(|| state(line!()))?;
             let chunk = cache.chunk;
             if chunk >= body.resident.active() {
                 break;
@@ -660,16 +667,16 @@ impl Upload<'static> {
                     Some(node) => node,
                     None => {
                         let movement = body.resident.movement(
-                            chunk, body.model().cache().ok_or(Error::State)?.va, self.cache_mappings()?,
+                            chunk, body.model().cache().ok_or_else(|| state(line!()))?.va, self.cache_mappings()?,
                         );
                         let movement = self.bind_copies(movement);
                         let node = self.append_move(body, movement)?;
-                        self.cache.as_mut().ok_or(Error::State)?.node = Some(node);
+                        self.cache.as_mut().ok_or_else(|| state(line!()))?.node = Some(node);
                         body.step_pass()?;
                         node
                     }
                 };
-                let step = &body.step.as_ref().ok_or(Error::State)?.step;
+                let step = &body.step.as_ref().ok_or_else(|| state(line!()))?.step;
                 if let Some(error) = step.failure() {
                     return Err(error);
                 }
@@ -677,13 +684,13 @@ impl Upload<'static> {
                     step.status(),
                     crate::resources::Status::Cancelled | crate::resources::Status::Draining
                 ) {
-                    return Err(Error::State);
+                    return Err(state(line!()));
                 }
                 if !body.gpu_node_done(node) {
                     return Ok(false);
                 }
             }
-            let cache = self.cache.as_mut().ok_or(Error::State)?;
+            let cache = self.cache.as_mut().ok_or_else(|| state(line!()))?;
             cache.chunk += 1;
             cache.cursor = 0;
             cache.landed = 0;
@@ -692,7 +699,7 @@ impl Upload<'static> {
         // Every chunk is in. The model writes what its first round reads
         // into the banks' RAM copies, then each bank placed in VRAM goes up
         // from its staging, all Moves of the same Step.
-        let cache = self.cache.as_mut().ok_or(Error::State)?;
+        let cache = self.cache.as_mut().ok_or_else(|| state(line!()))?;
         if !cache.initial {
             body.model().cache_filled(body.resident.slots());
             body.model().initial_content(cache.mappings)?;
@@ -743,7 +750,7 @@ impl Upload<'static> {
                 let mover = self.mover(live, push_at)?;
                 if let Err(mover) = body.attach_gpu(mover, self.pool) {
                     self.device = mover.into_device().ok();
-                    return Err(Error::State);
+                    return Err(state(line!()));
                 }
                 if self.cache.is_some() {
                     self.first_post.get_or_insert(now);
@@ -856,9 +863,9 @@ impl Upload<'static> {
         live: &'static [&'static Mapping],
         push_at: usize,
     ) -> Result<crate::gpu::device::mover::Mover<'static, 'static>> {
-        let command = self.command.as_ref().ok_or(Error::State)?;
-        let mapping = live.get(push_at).ok_or(Error::State)?;
-        let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
+        let command = self.command.as_ref().ok_or_else(|| state(line!()))?;
+        let mapping = live.get(push_at).ok_or_else(|| state(line!()))?;
+        let Taken { channel, .. } = self.taken.take().ok_or_else(|| state(line!()))?;
         Ok(crate::gpu::device::mover::Mover::over_command(
             command,
             GpuDevice::new(channel),

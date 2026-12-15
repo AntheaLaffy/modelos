@@ -1059,7 +1059,10 @@ impl Owner {
             Err(code) => {
                 self.stages.set(Stage::Uploaded);
                 self.startup_failed = true;
-                crate::log::note(label, &[(b"", code as u64)]);
+                crate::log::note(label, &[
+                    (b"", code as u64),
+                    (b" state_line=", image::activation::upload::STATE_SITE.load(core::sync::atomic::Ordering::Relaxed) as u64),
+                ]);
             }
         }
     }
