@@ -94,6 +94,8 @@ def main():
     try:
         if args.receipt and args.receipt.exists():
             raise ValueError('Receipt already exists')
+        if args.receipt and not args.receipt.resolve().parent.is_dir():
+            raise ValueError(f'Receipt directory does not exist: {args.receipt.resolve().parent}')
         if args.command == 'pack':
             argv = [sys.executable, '-m', 'kernels.capture', 'image']
             for name in ('weights', 'programs', 'rotary', 'numerical', 'catalog', 'output'):
@@ -117,7 +119,8 @@ def main():
             with args.receipt.open('x') as stream:
                 stream.write(json.dumps(result, indent=2) + '\n')
         except OSError as error:
-            result.update(pass_=False, error=str(error))
+            result['pass_'] = False
+            result.setdefault('error', str(error))
     print(json.dumps(result, indent=2))
     return 0 if result['pass_'] else 1
 
