@@ -524,6 +524,9 @@ impl Owner {
         ].into_iter().flatten().next();
         let Some(error) = error else { return Ok(false) };
         self.retain_stages(None)?;
+        // Like a refused wake: the Instance is `Retained` again, not left
+        // `Restoring` for the owner to fail on every pass.
+        crate::engine::owner::registry::get(instance)?.refuse_wake();
         crate::log::note(b"ROLE_IMAGE failed_wake_retained instance=", &[
             (b"", instance as u64), (b" code=", error as u64),
         ]);
