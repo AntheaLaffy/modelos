@@ -145,10 +145,12 @@ per model when updating an existing deployment.
 2. Serve the prepared boot receipt in the foreground:
 
    ```sh
-   python3 tools/serve.py --image /workspaces/core/mtp-build/build-done.json --port 8000 --watchdog
+   python3 tools/serve.py --port 8000 --watchdog
    ```
 
-   The receipt selects the boot disk, model disks and memory. The command waits
+   Without `--image` it reads `build-done.json` from the configured build
+   directory (`build` in `paths.toml`); the receipt selects the boot disk, model
+   disks and memory. The command waits
    for readiness before exposing HTTP. `--dry-run` prints its plan; Ctrl-C or
    SIGTERM tears down serving and keeps logs in the reported evidence directory.
    If the VM exits before readiness, the error includes its return code, boot
