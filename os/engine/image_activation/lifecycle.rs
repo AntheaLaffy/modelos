@@ -1101,7 +1101,11 @@ impl Retained {
         if tier == crate::memory::Tier::Ram && self.shed_staging(exclude) { return true; }
         let now = crate::platform::envelope::role_now_ns();
         let waiter = crate::engine::owner::registry::get(exclude).ok();
-        let demanded = waiter.as_ref().is_some_and(|i| i.holds_requests() || i.pending_state_tokens() != 0);
+        // A startup activation holds no request yet, but its wait is demand
+        // too: idle in-share neighbours park for it instead of holding it
+        // until the first request arrives.
+        let starting = self.slots.iter().any(|o| o.instance == exclude && o.suspended.as_ref().is_some_and(|p| p.initial));
+        let demanded = starting || waiter.as_ref().is_some_and(|i| i.holds_requests() || i.pending_state_tokens() != 0);
         let overdue = waiter.is_some_and(|i| i.waiting_deadline().is_some_and(|due| due < now));
         // The floor guards VRAM bytes. When the one ledger is short of Object
         // records, parking (and the RAM eviction after it) is what frees them,
