@@ -118,7 +118,7 @@ impl Body {
     pub(crate) unsafe fn reserve_ram(&mut self) -> Result<bool> {
         if !self.is_native() {
             let directory = self.directory();
-            if self.waiting_ram.is_some() {
+            if self.waiting_ram.is_some() && self.prepared == 0 {
                 self.prepare(&directory)?;
             }
             return Ok(self.waiting_ram.is_none());
@@ -235,7 +235,7 @@ impl Body {
             // A directory projects aliases into arenas; an extent header
             // projects bounded private pieces. Neither owns a transfer loop.
             if self.waiting_ram.is_some() {
-                if !self.is_native() {
+                if !self.is_native() && self.prepared == 0 {
                     self.prepare(&self.directory())?;
                 }
             }
@@ -824,7 +824,7 @@ impl Body {
 
     /// Post the Step's ready nodes to its admitted disk lanes.
     unsafe fn advance(&mut self, now: u64) -> Result<bool> {
-        if self.waiting_ram.is_some() && !self.is_native() {
+        if self.waiting_ram.is_some() && !self.is_native() && self.prepared == 0 {
             return Ok(false);
         }
         if self.current == self.prepared && self.prepared < self.count {
@@ -1070,8 +1070,21 @@ impl Body {
             let pieces = || (0..self.prepared).filter(|&i| !(*self.reads.add(i)).zero && self.streamed_read(i).is_some());
             let bytes = pieces().map(|i| (*self.reads.add(i)).plan.transfer).max().unwrap().next_multiple_of(BANK_ALIGN);
             for i in pieces().take(2) {
-                (*self.reads.add(i)).buffer = Some(MemoryRegion::allocate(crate::memory::Kind::Program, bytes, BANK_ALIGN).map_err(|_| Error::Capacity)?);
+                match MemoryRegion::allocate(crate::memory::Kind::Program, bytes, BANK_ALIGN) {
+                    Ok(buffer) => (*self.reads.add(i)).buffer = Some(buffer),
+                    // Short of RAM is a wait for reclaim, not a failed wake:
+                    // return the first chunk and ask the owner for room.
+                    Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
+                        for j in pieces().take(2) {
+                            MemoryRegion::retire_slot(&mut (*self.reads.add(j)).buffer).map_err(|_| Error::Engine)?;
+                        }
+                        self.waiting_ram = core::alloc::Layout::from_size_align(bytes as usize, BANK_ALIGN as usize).ok();
+                        return Ok(false);
+                    }
+                    Err(_) => return Err(Error::Engine),
+                }
             }
+            self.waiting_ram = None;
         }
         Ok(true)
     }
