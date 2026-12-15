@@ -17,6 +17,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools.paths import paths
+
 
 def stop_group(process, timeout=2):
     """Stop an owned process session, including descendants after its leader exits."""
@@ -78,7 +82,7 @@ def main():
     parser.add_argument('--timeout', type=float, default=0.5, help='Timeout per HTTP operation, seconds')
     parser.add_argument('--failures', type=int, default=2, help='Consecutive failed rounds before recovery')
     parser.add_argument('--samples', type=int, default=0, help='Stop after this many rounds; 0 watches continuously')
-    parser.add_argument('--evidence-root', type=Path, default=Path('/workspaces/modelos/jobs'))
+    parser.add_argument('--evidence-root', type=Path, default=paths['jobs'])
     parser.add_argument('--flight-recorder', type=Path, help='Existing local flight recorder; snapshot its last 1 MiB')
     parser.add_argument('--restart-command', help='Explicit command with arguments, parsed without a shell')
     parser.add_argument('--restart-timeout', type=float, default=5)
