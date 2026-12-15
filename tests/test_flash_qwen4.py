@@ -198,3 +198,20 @@ class WideGateUp(unittest.TestCase):
         names = {f for c in CUBINS for f in programs.functions(c.read_bytes())}
         for role, space, ident, targs, *_ in programs.NATIVE_WIDE_GU_KERNELS:
             self.assertTrue(any(f.startswith('_ZN' + space) and f'{len(ident)}{ident}{targs}E' in f for f in names), role)
+
+
+NVCC = Path('/workspaces/modelos/assets/cuda-13.5.0/bin/nvcc')
+
+
+@unittest.skipUnless(NVCC.exists() and Path('/workspaces/modelos/baselines/strata/src').is_dir(),
+                     'nvcc and the Strata sources are not on this host')
+class Qwen4DecodeKernels(unittest.TestCase):
+    def test_built_modules_resolve_every_dynamic_role(self):
+        import qwen4_kernels
+        from models.flash import programs
+        with tempfile.TemporaryDirectory() as tmp:
+            names = {f for c in qwen4_kernels.build(tmp) for f in programs.functions(c.read_bytes())}
+        self.assertFalse({r[0] for r in programs.NATIVE_QWEN4_KERNELS} & {r[0] for r in programs.STABLE_KERNELS})
+        for role, space, ident, targs, source in programs.NATIVE_QWEN4_KERNELS:
+            hits = [f for f in names if f.startswith('_ZN' + space) and source in f and f'{len(ident)}{ident}{targs}' in f]
+            self.assertTrue(hits, role)

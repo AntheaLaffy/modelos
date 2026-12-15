@@ -287,6 +287,20 @@ NATIVE_WIDE_GU_KERNELS = [
      f'ILi23ELb0ELb{sub16}EE', 'iq_kernels_cu') for sub16 in (0,1)
 ]
 
+# The kernels tools/qwen4_kernels.py builds for Qwen4-35B-A3B (Q4_K down, top_k=8
+# combine, n_embd=2048 PLE post-ops). Dynamic roles, resolved only when the
+# Image supplies those modules; the file name in the mangled name tells them
+# from the retained n=2560 kernels.
+NATIVE_QWEN4_KERNELS = [
+    (f'native_down_multi_12_{sub16}', '6strata7kernels', 'native_down_multi_kernel',
+     f'ILi12ELb{sub16}EE', 'qwen4_decode_cu') for sub16 in (0,1)
+] + [
+    ('native_combine_k8', '6strata7kernels', 'combine_k8_vec4', '', 'qwen4_decode_cu'),
+] + [
+    (f'native_ple_2048_{role}', '6strata7kernels', f'{kernel}_kernel', '', 'qwen4_ple_cu')
+    for role, kernel in (('gate','gate'), ('broadcast','broadcast'), ('conv','conv_residual'))
+]
+
 NATIVE_MTP_HEAD_KERNELS = [
     ('mtp_top_probability', '6strata7kernels', 'row_top_prob_split_kernel', '', 'verify_kernels_cu'),
     ('mtp_map_ids', '6strata7kernels', 'map_ids_kernel', '', 'verify_kernels_cu'),
@@ -386,6 +400,8 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
         kernels += NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS+NATIVE_MTP_EXPERT_KERNELS+NATIVE_PLE_KERNELS+NATIVE_MTP_HEAD_KERNELS+NATIVE_PLAN_KERNELS
         kernels.append(('native_accept', '', '_ZN6sglang11speculative16VerifyTreeGreedyIliEEvPT_S3_S3_PT0_S5_S5_S5_S5_jjj', ''))
         kernels += NATIVE_WIDE_GU_KERNELS
+        if any('qwen4_decode_cu' in name for names_ in names for name in names_):
+            kernels += NATIVE_QWEN4_KERNELS
     chosen, entries = [], []
     for kernel, space, ident, targs, *source in kernels:
         # A namespaced kernel by its identifier (and its source file where

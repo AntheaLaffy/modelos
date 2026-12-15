@@ -106,16 +106,23 @@ modules and `iq_kernels.cu`/`native_moe.cu`:
 
 - Present and unchanged: `native_router` (`route_topk<256,8>`), the
   `native_mmvq`/`native_qsa`/`native_gdn` families (n-independent), and
-  `native_gu_multi_kernel<23>` (sub16 0/1), now roles `native_gu_multi_23_{0,1}`
-  at the tail of `STABLE_KERNELS`. The fused `native_gu_swiglu_kernel<23>`
+  `native_gu_multi_kernel<23>` (sub16 0/1), roles `native_gu_multi_23_{0,1}`,
+  dynamic tail roles that are not in `STABLE_KERNELS`. The fused `native_gu_swiglu_kernel<23>`
   stays listed but Strata's `launch_gu_swiglu` refuses n=2048 (it needs 80 dots
   a row, n=2048 has 64), so gate/up runs as the multi kernel followed by
   `native_shared_swiglu_q81`.
-- Missing from every retained module, to be compiled from Strata source:
-  `native_down_multi_kernel<12, sub16>` (Q4_K down; only 8, 13, 20, 23, 40, 42,
-  144, 146 exist), a top_k=8 combine (only `combine_k10_vec4` exists, the
-  Rust side also fixes `hits` to 10 slots), and n=2048 PLE/HC post-ops
-  (`native_ple_*`, `native_gr_post` binaries are built for n=2560).
+- Missing from every retained module, now built from the Strata sources by
+  `python3 -m tools.qwen4_kernels OUT` (sm_120, sources untouched):
+  `qwen4_decode.cubin` holds `native_down_multi_kernel<12, sub16>` (roles
+  `native_down_multi_12_{0,1}`) and `combine_k8_vec4`, the top_k=8 form of
+  `combine_k10_vec4` (role `native_combine_k8`); `qwen4_ple.cubin` holds
+  `native_ple_postops.cu` rebuilt for n_embd=2048 (roles
+  `native_ple_2048_{gate,broadcast,conv}`), because its `constexpr int N`
+  and `ngram.hpp` fix 2560. All are dynamic tail roles, resolved only when
+  an Image passes those modules. `native_gr_postops.cu`, `native_gr_norm.cu`
+  (`native_gr_post`, `native_ple_norm`) and the router take n at run time and
+  stay as retained. Still not built: `native_ple_history`
+  (`history_advance_kernel` in `ple.cu`, which asserts n_embd 2560).
 - Rust gates still to relax with those kernels: `mod.rs` geometry check,
   `lr == 320` when a draft is present, and the Rust launch geometry of the
   combine/PLE kernels.
