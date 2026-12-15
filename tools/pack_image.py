@@ -31,6 +31,8 @@ def boot_tape(path, offset):
         manifest = json.loads(path.read_text())
         if not isinstance(manifest, dict):
             raise ValueError('Boot receipt must be a JSON object')
+        if manifest.get('pass_') is False:
+            raise ValueError('Image build did not finish')
         path, offset = path.resolve().parent / manifest['disk'], manifest.get('payload_offset', manifest.get('system_payload_offset', 0))
     with path.open('rb') as stream:
         size = path.stat().st_size

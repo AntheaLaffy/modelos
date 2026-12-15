@@ -40,6 +40,15 @@ class FrameworkReview(unittest.TestCase):
             self.assertIn(str(loop), result['error'])
             self.assertEqual(json.loads(receipt.read_text()), result)
 
+    def test_boot_tape_check_rejects_unfinished_build_receipt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            receipt = Path(temporary) / 'build-done.json'
+            receipt.write_text(json.dumps(dict(pass_=False, disk='disk.img')))
+            run = subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] / 'tools/pack_image.py'),
+                                  'boot-tape-check', str(receipt)], capture_output=True, text=True, timeout=10)
+            self.assertEqual(run.returncode, 1, run.stdout)
+            self.assertEqual(json.loads(run.stdout)['error'], 'Image build did not finish')
+
     def test_a_corpus_record_with_a_line_separator_in_its_text_stays_one_record(self):
         # JSON leaves U+2028 unescaped inside a string, and str.splitlines()
         # breaks there: nine RQ1 corpora (ShareGPT text) failed to parse.
