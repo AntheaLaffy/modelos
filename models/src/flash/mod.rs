@@ -206,11 +206,18 @@ impl<'a> Model<'a> {
         {
             return Err(Error::Invalid);
         }
-        // The Image uses the original fixed PLE, MTP HC and combine binaries.
-        if (geometry.n, geometry.hc, geometry.top_k) != (2560, 4, 10)
-            || (prompt.weights().draft_options().is_some() && geometry.lr != 320)
-            || (0..experts.layers()).any(|layer| experts.format(layer).unwrap().tail != 0)
-        {
+        // Flash-Next (2560, 4, 10) uses the original fixed PLE, MTP HC and combine
+        // binaries. Qwen4-35B (2048, 4, 8, no MTP) runs only on an Image that
+        // carries its wide gate/up and top-8 combine kernels.
+        let has = |needles: &[&str]| needles.iter().all(|n| (0..prompt.kernels()).any(|i|
+            prompt.kernel(i).is_some_and(|e| e.name.contains(n))));
+        let supported = match (geometry.n, geometry.hc, geometry.top_k) {
+            (2560, 4, 10) => prompt.weights().draft_options().is_none() || geometry.lr == 320,
+            (2048, 4, 8) => prompt.weights().draft_options().is_none() && geometry.lr == 256
+                && has(&["native_gu_multi_kernelILi23ELb0ELb0E", "native_gu_multi_kernelILi23ELb0ELb1E", "combine_k8_vec4"]),
+            _ => false,
+        };
+        if !supported || (0..experts.layers()).any(|layer| experts.format(layer).unwrap().tail != 0) {
             return Err(Error::Invalid);
         }
         let extra = &declaration[shape.raw.len()..];
