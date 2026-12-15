@@ -861,14 +861,9 @@ fn write_control(json: &mut Buffer<'_>, connection: &Connection, active: usize) 
                 let state = instance.as_ref().map_or("failed", |instance| instance.state().name());
                 let name = instance.and_then(|instance| core::str::from_utf8(instance.image().name()).ok())
                     .unwrap_or("unknown");
-                json.write_str("{\"id\":\"")?;
-                if info.copy {
-                    write!(json, "native-copy-{}", info.id)?;
-                } else {
-                    json.write_str(name)?;
-                }
-                write!(json, "\",\"instance\":{},\"state\":\"{state}\",\"image\":{},\"live\":{}}}",
-                    info.id, info.image, info.live)?;
+                let id = if info.copy { alloc::format!("native-copy-{}", info.id) } else { name.into() };
+                write!(json, "{{\"id\":{},\"instance\":{},\"state\":\"{state}\",\"image\":{},\"live\":{}}}",
+                    serde_json::to_string(&id).map_err(|_| fmt::Error)?, info.id, info.image, info.live)?;
             }
             json.write_str("]}")
         }
