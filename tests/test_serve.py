@@ -1,8 +1,11 @@
 """Readiness probes preserve subprocess exit diagnostics."""
 import asyncio
 from contextlib import contextmanager
+from http.client import HTTPResponse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -10,6 +13,7 @@ import threading
 import unittest
 
 from tools.serve import wait_ready
+from tools.smoke_serve import completion, events, read_body, request, stream
 
 
 @contextmanager
@@ -73,7 +77,7 @@ class ServeReadinessTests(unittest.TestCase):
             try:
                 log = Path(temporary) / 'eval-boot.log'
                 statuses = iter((503, 200, 503))
-                with readiness_server(lambda: next(statuses)) as url:
+                with readiness_server(lambda: next(statuses, 503)) as url:
                     asyncio.run(asyncio.wait_for(wait_ready(process, url, 60, log), 3))
                     with self.assertRaisesRegex(RuntimeError, 'Model readiness timeout; see '):
                         asyncio.run(wait_ready(process, url, 0.001, log))
@@ -81,3 +85,111 @@ class ServeReadinessTests(unittest.TestCase):
             finally:
                 process.stdin.close()
                 process.wait(timeout=5)
+
+
+@contextmanager
+def wire_reply(body, media='text/event-stream'):
+    """Exercise the real HTTP chunk decoder over a socket with fragmented UTF-8."""
+    client, peer = socket.socketpair()
+    with client, peer:
+        client.settimeout(3)
+        chunks = b''.join(f'{len(body[i:i+7]):x}\r\n'.encode() + body[i:i+7] + b'\r\n'
+                          for i in range(0, len(body), 7))
+        wire = (f'HTTP/1.1 200 OK\r\nContent-Type: {media}\r\nTransfer-Encoding: chunked\r\n\r\n'.encode()
+                + chunks + b'0\r\n\r\n')
+
+        def send():
+            try:
+                peer.sendall(wire)
+            except OSError:
+                pass
+
+        sender = threading.Thread(target=send)
+        sender.start()
+        try:
+            with HTTPResponse(client) as reply:
+                reply.begin()
+                yield reply
+        finally:
+            client.shutdown(socket.SHUT_RDWR)
+            sender.join(timeout=3)
+
+
+def sse_chunk(content='', reason=None):
+    return ('data: ' + json.dumps(dict(id='reply-1', object='chat.completion.chunk',
+            choices=[dict(index=0, delta=dict(content=content), finish_reason=reason)]), ensure_ascii=False)
+            + '\n\n').encode()
+
+
+class ServeSmokeTests(unittest.TestCase):
+    def test_stream_uses_http_chunks_and_sse_delimiters_independently(self):
+        body = b': heartbeat\r\n\r\n' + sse_chunk('四') + sse_chunk(reason='stop') + b'data: [DONE]\n\n'
+        with wire_reply(body) as reply:
+            self.assertEqual(stream(reply), dict(text='四', finish_reason='stop'))
+        with wire_reply(b'data: {\r\ndata: "value": 4}\r\n\r\n') as reply:
+            self.assertEqual([json.loads(event) for event in events(reply)], [dict(value=4)])
+
+    def test_stream_rejects_truncation_duplicate_termination_and_bad_content(self):
+        valid = sse_chunk('4') + sse_chunk(reason='stop') + b'data: [DONE]\n\n'
+        cases = [
+            (sse_chunk('4'), 'lacks'),
+            (sse_chunk('4') + b'data: [DONE]\n\n', 'without a finish'),
+            (valid + b'data: [DONE]\n\n', 'after'),
+            (valid + sse_chunk('extra'), 'after'),
+            (sse_chunk(reason='stop') + sse_chunk('extra'), 'after finish'),
+            (b'data: {}\n', 'blank-line'),
+            (b'data: {}', 'Unterminated'),
+            (b'data: not-json\n\n', 'Expecting value'),
+            (sse_chunk('4').replace(b'reply-1', b'reply-2') + valid, 'id changed'),
+        ]
+        for body, message in cases:
+            with self.subTest(message=message), wire_reply(body) as reply:
+                with self.assertRaisesRegex(ValueError, message):
+                    stream(reply)
+        with wire_reply(b'data: \xff\n\n') as reply:
+            with self.assertRaises(UnicodeDecodeError):
+                stream(reply)
+        with wire_reply(valid, 'application/json') as reply:
+            with self.assertRaisesRegex(ValueError, 'text/event-stream'):
+                stream(reply)
+
+    def test_disconnect_returns_before_a_terminal_event(self):
+        with wire_reply(sse_chunk() + sse_chunk('one')) as reply:
+            self.assertEqual(stream(reply, disconnect=True), dict(text='one', disconnected=True))
+        with wire_reply(sse_chunk('one', 'stop')) as reply:
+            with self.assertRaisesRegex(ValueError, 'before client disconnect'):
+                stream(reply, disconnect=True)
+
+    def test_json_completion_requires_text_and_a_terminal_reason(self):
+        row = dict(object='chat.completion', choices=[dict(index=0, message=dict(content='4'), finish_reason='stop')])
+        with wire_reply(json.dumps(row).encode(), 'application/json') as reply:
+            self.assertEqual(completion(reply), dict(text='4', finish_reason='stop'))
+        for change in (dict(message={}), dict(finish_reason=None)):
+            altered = dict(row, choices=[dict(row['choices'][0], **change)])
+            with wire_reply(json.dumps(altered).encode(), 'application/json') as reply:
+                with self.assertRaises(ValueError):
+                    completion(reply)
+
+    def test_http_status_is_not_hidden(self):
+        with readiness_server(lambda: 503) as url:
+            with self.assertRaisesRegex(ValueError, '/readyz: HTTP 503'):
+                with request(url.rsplit('/', 1)[0], '/readyz', 1):
+                    self.fail('503 accepted')
+        with readiness_server(lambda: 200) as url:
+            with request(url.rsplit('/', 1)[0], '/readyz', 1) as reply:
+                self.assertEqual(read_body(reply), '')
+
+    def test_cli_reports_failure_and_still_checks_final_health(self):
+        script = str(Path(__file__).resolve().parents[1] / 'tools/smoke_serve.py')
+        with readiness_server(lambda: 503) as url:
+            run = subprocess.run([sys.executable, script, url.rsplit('/', 1)[0]],
+                                 capture_output=True, text=True, timeout=5)
+        self.assertEqual((run.returncode, run.stderr), (1, ''))
+        result = json.loads(run.stdout)
+        self.assertFalse(result['pass_'])
+        self.assertEqual([row['check'] for row in result['checks']], ['/healthz', 'final/healthz', 'final/readyz'])
+        self.assertTrue(all(not row['pass_'] and 'HTTP 503' in row['error'] for row in result['checks']))
+        for extra in (['--timeout', 'nan'], ['--concurrency', '1'], ['--expect', '']):
+            run = subprocess.run([sys.executable, script, 'http://127.0.0.1:1', *extra],
+                                 capture_output=True, text=True, timeout=5)
+            self.assertEqual(run.returncode, 2)

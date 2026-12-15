@@ -170,6 +170,18 @@ per model when updating an existing deployment.
    curl -fsS "$MODELOS_URL/metrics"
    ```
 
+4. Check the running endpoint with a single standard-library command:
+
+   ```sh
+   python3 tools/smoke_serve.py "$MODELOS_URL" --model "$MODEL"
+   ```
+
+   This checks health, readiness, discovery, metrics, JSON and SSE answers,
+   stop handling, concurrent requests and recovery after a client disconnect.
+   It prints a JSON report and exits nonzero on failure. No benchmark fixtures
+   are required; see [smoke verification](tools/README.md#serving-smoke-verification)
+   for timeouts and answer checks.
+
 Completions return JSON by default; `stream: true` returns SSE ending in
 `[DONE]`. Chat supports Qwen ChatML text messages with thinking disabled.
 The engine uses greedy decoding (`temperature: 0`, `top_p: 1`); tool calls,

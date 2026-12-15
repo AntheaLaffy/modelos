@@ -24,6 +24,7 @@ receipt, a report or an artifact.
 | `pack_image.py` | One-command native Image assembly, read-only directory verification and GPU boot-tape CRC32 checks |
 | `watchdog.py` | Bounded HTTP health probes, retained incident evidence and an explicit recovery command |
 | `serve.py` | Boot a prepared Image with the existing VM launcher and expose its HTTP server on a local port |
+| `smoke_serve.py` | Verify a running HTTP endpoint, generation and recovery after a streaming client disconnect |
 
 ## Depends on
 
@@ -38,7 +39,9 @@ a rotating test slot. Its release optimization level is 2, matching the role.
 `python3 -m unittest tests.test_framework tests.test_watchdog tests.test_serve tests.test_flash_qwen4`
 checks packing path errors, interrupted recovery, incident retention and
 readiness diagnostics using local subprocesses and HTTP servers without a
-guest. The command that exercises the build path is `./modelos build`, and the
+guest, plus smoke-client JSON/SSE parsing over real HTTP chunk decoding and
+failure reporting. These protocol checks do not establish inference correctness.
+The command that exercises the build path is `./modelos build`, and the
 full test path is `./modelos test unit`.
 
 `./modelos build --debug-info` keeps DWARF in the same canonical runtime and
@@ -197,6 +200,45 @@ directory.
 lines and incident evidence beside the guest logs. It observes by default;
 `--restart-command 'COMMAND ARGUMENTS'` explicitly supplies its recovery action,
 with the parsing and timeout behavior described below. No scheduled job is installed.
+
+## Serving smoke verification
+
+Against an already running endpoint, with Python 3.11+ and no dependencies:
+
+```sh
+python3 tools/smoke_serve.py http://127.0.0.1:8000
+python3 tools/smoke_serve.py http://127.0.0.1:8000 --model "$MODEL" --timeout 120 --concurrency 4
+```
+
+The command requires HTTP 200 and nonempty bodies from `/healthz`, `/readyz`
+and `/metrics`, discovers an id through `/v1/models`, then sends greedy chat
+requests to `/v1/chat/completions`. `--model` selects a registered id; otherwise
+the first entry is used. The default prompt asks for two plus two as a digit;
+JSON, streaming and concurrent answers must be nonempty and contain `4`.
+`--prompt 'QUESTION' --expect 'ANSWER'` selects a different prompt and required
+literal substring. This is a basic coherence check, not a general quality score.
+`--max-tokens` defaults to 32. The stop check reuses a suffix of the baseline
+answer and requires the exact preceding text with `finish_reason: stop`,
+without leaking the suffix; this answer can legitimately be empty.
+
+The SSE check requires UTF-8, blank-line event delimiters, valid JSON deltas
+with a stable response id, a terminal finish reason and exactly one `[DONE]`.
+It handles HTTP chunk boundaries independently of SSE boundaries. The default
+concurrent cohort is two requests; admission errors fail the check. A separate
+256-token counting request is closed after the first content delta, before its
+terminal event. A fresh completion must then succeed. Health and readiness are
+checked again even if an earlier check fails. This verifies continued service,
+not internal resource accounting or cancellation timing.
+
+Each connection uses `--timeout` seconds per blocking socket operation (60 by
+default); bodies and complete SSE streams are limited to 4 MiB. The base URL
+must be an HTTP(S) origin without credentials, a path prefix or query. The
+command starts no guest, builds nothing and installs no scheduled checks.
+It prints one JSON report containing `pass_` and per-check results/errors;
+save stdout in the existing job directory to retain evidence. Exit status is
+0 on success, 1 on a failed check, 2 for invalid arguments, or 130 on Ctrl-C.
+Host protocol unit tests use socket pairs and local HTTP servers; full serving
+verification requires the running deployment and is not a performance benchmark.
 
 ## VM health watchdog
 
