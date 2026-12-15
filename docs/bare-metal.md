@@ -23,7 +23,7 @@ GPT 检查 header/partition-array CRC、Image 分区唯一性和范围。
 QEMU 不模拟这个芯片；PHY、链路、真实 DMA 和 cold-reset 仍是首次试启动项目。
 详见 [RTL8126 的资料、固件 pins 和限制](hardware/rtl8126/RTL8126.md)。
 
-[复现说明](../serve/image/README.md)；Workspace 中的证据目录：
+复现说明已随旧 `serve/` 目录退役；Workspace 中的证据目录：
 
 | 检查 | 结果/位置 |
 |---|---|
@@ -42,7 +42,7 @@ CPU 套件使用现有 HTTP/SSE、tokenizer 和 fixture：8 请求/1,024 token I
 
 ## operator 批准前还需填实的主机条件
 
-已有 [只读设备清单](../serve/hw/BARE-METAL.md)记录：T710 NVMe `01:00.0`
+已有 只读设备清单记录：T710 NVMe `01:00.0`
 (`c0a9:5428`)、RTL8126 `82:00.0`、RTX5090 `02:00.0`、Intel iGPU `00:02.0`。
 这些是旧清单，不是本次重新检查 host。安装者需要在批准的维护准备阶段核对：
 

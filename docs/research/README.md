@@ -7,8 +7,8 @@ the operator's instruction log (private) govern; the design suggestions below do
 not change [the design](../design.md).
 
 Later implementation evidence is tracked in the [project status](../../README.md),
-[CPU acceptance](../../results/archive/docs/test-results/2026-11-01-summary.md), [GPU reports](../gpu-serve/README.md)
-and [measured performance lane](../perf/README.md). This literature audit retains
+[CPU acceptance](../../results/archive/docs/test-results/2026-11-01-summary.md), GPU reports
+and the measured performance lane. This literature audit retains
 its stated source-review date; later prototype progress does not retroactively
 qualify a mature backend or establish the OS performance claim. The later
 [design evaluation scope](../history/design-2026-11-01.md#where-a-win-can-come-from-and-what-counts-as-an-os-win-quote-46)

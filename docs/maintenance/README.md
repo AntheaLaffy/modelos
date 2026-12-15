@@ -2,7 +2,7 @@
 
 This is the repo lane's 2026-11-05 source/evidence audit, not a new design.
 
-- [Implementation status](../tmp/STATUS.md): design §§4–8 and plan §5, bounded
+- Implementation status (retired with `docs/tmp`): design §§4–8 and plan §5, bounded
   evidence, as of 2026-11-05.
 - [Every top-level directory, plus the frozen ones](directories.md), with full
   conservative code consumers in [JSON](directory-inventory.json).

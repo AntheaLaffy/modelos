@@ -1,7 +1,7 @@
 # Engineering audit
 
 Updated **2026-11-02 (America/Los_Angeles)** by the local audit lane.
-Governing direction: quote 43, [design](../design.md), [test plan](../test-plan.md)
+Governing direction: quote 43, [design](../design.md)
 and [contribution rules](../../CONTRIBUTING.md).
 
 **Latest full implementation audit snapshot3179efb; targeted recovery updated2026-11-02.**
