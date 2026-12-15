@@ -9,7 +9,7 @@
 //! GU and down launch a layer, recorded once, which read only that table.
 use super::*;
 use crate::flash::{
-    walk::{prompt::{GROUP, Summary}, Share, Walk, PROMPT},
+    walk::{prompt::Summary, Share, Walk, PROMPT},
 };
 use core::{
     cell::{Cell, UnsafeCell},
@@ -23,9 +23,6 @@ use modelos_core::{
     model::join::Target,
     resources::{Device, Move, Producer, Release, Rows, Ticket},
 };
-
-/// Ring blobs one layer's PCIe share fills: the ring's two intervals.
-const RING: usize = 2 * GROUP;
 
 /// Worker inputs and the Step's original COPY device in its charged binding
 /// frame. Only drained Steps may replace the row data or return the device.
@@ -85,7 +82,7 @@ impl<'a> PromptBody<'a> {
             let pointers = c.host_pointer(HostBuffer::GroupPointers).cast::<u64>();
             let starts = c.host_pointer(HostBuffer::GroupStarts).cast::<u32>();
             let (mut groups, mut gpu) = (0, 0);
-            let list = core::slice::from_raw_parts_mut(list, RING);
+            let list = core::slice::from_raw_parts_mut(list, g.ring_blobs as usize);
             // Prelude COPY drained; reuse its charged list through this layer's fence.
             for &expert in &tables.order[..summary.gpu_experts] {
                 let address = if policy.target(expert) == Target::Probe {
