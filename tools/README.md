@@ -308,7 +308,7 @@ By default, each probe has a 0.5-second socket timeout and rounds start at
 least 0.5 seconds apart; `--timeout` and `--interval` select other values. Two
 consecutive failed rounds trigger one incident. A subsequent healthy
 round rearms recovery. On an incident, before recovery the tool creates
-`/workspaces/modelos/jobs/watchdog-TIMESTAMP/` and saves `health.json`, the
+`<evidence-root>/watchdog-TIMESTAMP/` (`--evidence-root` defaults to the jobs directory configured in `paths.toml`) and saves `health.json`, the
 `/modelos_stats` response/status in `modelos_stats.json`, the Prometheus
 `/metrics` response/status in `metrics.json`, and the last 1 MiB of
 the optional local flight recorder with its original size/offset. The final

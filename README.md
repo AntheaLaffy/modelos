@@ -128,7 +128,7 @@ RAM, and wakes follow the deadlines of the requests waiting for them.
 | Qwen3Guard-Gen 0.6B, 8B | BF16 fine-tunes | `qwen3guard-gen-*.toml` | Served alongside the Qwen3 models (many-model result above) |
 | Qwen3.8-27B | NVFP4, MTP draft, hybrid Gated DeltaNet | `qwen3.8-27b-nvfp4.toml` | Served; measured in the highlights above |
 | Qwen3.8-Flash-Next | IQ3_S mixture of experts, experts in RAM | `flash.toml` | Served; its composed path is still in development |
-| Qwen4-35B-A3B (no MTP) | IQ4_XS GGUF, two shards | `flash.toml` architecture | Image assembly with `tools/qwen4_image.py` and its host tests are in place; no live hardware receipt for the assembled Image is recorded yet, so no result is claimed |
+| Qwen4-35B-A3B (no MTP) | IQ4_XS GGUF, two shards | `flash.toml` architecture | Assembled with `tools/qwen4_image.py` (four concurrent slots by default, `--batch 4`). Verified live on an RTX 5090 (32 GB) with all experts VRAM-resident (64/64 cache chunks, 10.30 GiB free VRAM): serves OpenAI JSON and SSE chat completions and passes all 12 checks of `tools/smoke_serve.py` alongside Qwen3-0.6B. The MTP draft is out of scope for v1 |
 
 Catalogs are under `models/catalog/`. Qwen4-35B-A3B is assembled differently
 from the others; see [Qwen4-35B-A3B Image](#qwen4-35b-a3b-image).
@@ -222,11 +222,12 @@ python3 tools/qwen4_image.py --pack SOURCE_PACK.raw --tokenizer TOKENIZER_DIR \
   --gguf gguf/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
   --gguf gguf/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf \
   --boot-disk BOOT.raw --output NEW_DIR
-python3 tools/serve.py --image NEW_DIR/image.json --port 8000 --watchdog
+python3 tools/serve.py --image NEW_DIR/image.json --profile offload --port 8000 --watchdog
 ```
 
 `--gguf` paths are inside the pack disk, in shard order, and `NEW_DIR` must
-not exist. The step builds the decode, prefill, QSA and router kernels (`tools/qwen4_kernels.py`) and
+not exist. `--batch` sets the concurrent slots (default 4, range `1..=8`). The
+step materializes the BF16 dense weights, compiles the sm_120 kernels and builds the decode, prefill, QSA and router kernels (`tools/qwen4_kernels.py`) and
 the GGUF catalogue (`tools/gguf_catalog.py`) itself; see
 [operating tools](tools/README.md) for each. Serve and smoke-test it exactly
 as in the steps above.
