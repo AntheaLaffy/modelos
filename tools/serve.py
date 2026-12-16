@@ -5,6 +5,7 @@ import asyncio
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -30,7 +31,10 @@ async def wait_ready(vm, url, timeout, log):
         if vm.poll() is not None:
             break
         if ready['status'] == 200:
-            return
+            # /readyz turns 200 once any model is ready; wait for the others too.
+            metrics = await asyncio.to_thread(fetch, url.replace('/readyz', '/metrics'), 0.5)
+            if not re.search(r'state="activating"\} [1-9]', metrics.get('body', '')):
+                return
         if time.monotonic() >= deadline:
             raise RuntimeError(f'Model readiness timeout; see {log}')
         await asyncio.sleep(0.5)

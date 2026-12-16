@@ -17,12 +17,13 @@ from tools.smoke_serve import completion, events, read_body, request, stream
 
 
 @contextmanager
-def readiness_server(reply):
+def readiness_server(reply, body=b''):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(reply())
-            self.send_header('Content-Length', '0')
+            self.send_header('Content-Length', str(len(body)))
             self.end_headers()
+            self.wfile.write(body)
 
         def log_message(self, *args):
             pass
@@ -81,6 +82,9 @@ class ServeReadinessTests(unittest.TestCase):
                     asyncio.run(asyncio.wait_for(wait_ready(process, url, 60, log), 3))
                     with self.assertRaisesRegex(RuntimeError, 'Model readiness timeout; see '):
                         asyncio.run(wait_ready(process, url, 0.001, log))
+                with readiness_server(lambda: 200, b'modelos_instances{state="activating"} 1\n') as url:
+                    with self.assertRaisesRegex(RuntimeError, 'Model readiness timeout'):
+                        asyncio.run(wait_ready(process, url, 1, log))
                 self.assertIsNone(process.poll())
             finally:
                 process.stdin.close()
