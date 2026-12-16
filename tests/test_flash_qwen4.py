@@ -204,6 +204,21 @@ class WideGateUp(unittest.TestCase):
             self.assertTrue(any(f.startswith('_ZN' + space) and f'{len(ident)}{ident}{targs}E' in f for f in names), role)
 
 
+class AssemblyRecipe(unittest.TestCase):
+    def test_recipe_repoints_the_flash_source_without_speculation(self):
+        import qwen4_image
+        cubins = ['/c/qwen4_decode.cubin', '/c/qwen4_ple.cubin', '/c/qwen4_mmq.cubin']
+        data = qwen4_image.recipe('/p.raw', '/cat', ['a-1.gguf', 'a-2.gguf'], '/tok', cubins)['offload_data']
+        self.assertEqual((data['source_pack'], data['source_catalog'], data['tokenizer_directory']),
+                         ('/p.raw', '/cat/catalog.bin', '/tok'))
+        self.assertEqual(data['prefill_kernel_modules'][-3:], cubins)
+        arguments = data['arguments']
+        self.assertTrue({'--mtp', '--spec', '--spec-min-p', '--expert-profile'}.isdisjoint(arguments))
+        self.assertEqual(arguments[arguments.index('--native') + 1], '/model/a-1.gguf')
+        self.assertEqual(arguments[arguments.index('--ple-gguf') + 1], '/model/a-2.gguf')
+        self.assertEqual(arguments[arguments.index('--max-context') + 1], '262144')
+
+
 class ArchRecords(unittest.TestCase):
     def test_graphs_and_recipe_of_the_geometry_without_a_draft(self):
         from tools.arch import flash

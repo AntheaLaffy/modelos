@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Assemble the no-MTP Qwen4-35B-A3B Flash parts disk and its serve receipt."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tools'))
+
+SOURCE = ROOT / 'kernels/capture/image/flash-source.json'
+DROPPED = {'--mtp': 1, '--spec': 1, '--spec-min-p': 1, '--expert-profile': 1, '--native': 1, '--ple-gguf': 1}
+
+
+def recipe(pack, catalog, shards, tokenizer, cubins):
+    """The retained Flash recipe re-pointed at this model: its catalogue, two shards, tokenizer
+    and the three built modules; speculation arguments are dropped (no MTP asset exists)."""
+    source = json.loads(SOURCE.read_text())
+    data, arguments = source['offload_data'], []
+    old = iter(data['arguments'])
+    for argument in old:
+        if argument in DROPPED:
+            next(old)
+        else:
+            arguments.append(argument)
+    data.update(source_pack=str(pack), source_catalog=str(Path(catalog) / 'catalog.bin'),
+                tokenizer_directory=str(tokenizer), arguments=arguments + ['--native', '/model/' + shards[0], '--ple-gguf', '/model/' + shards[1]],
+                prefill_kernel_modules=[*data['prefill_kernel_modules'], *map(str, cubins)])
+    return source
+
+
+def assemble(pack, shards, tokenizer, output, boot_disk=None):
+    """Build cubins, catalogue, recipe, cold inputs and flash-parts.raw in the new directory `output`."""
+    import qwen4_kernels
+    output = Path(output)
+    output.mkdir(parents=True)
+    pack = Path(pack).resolve()
+    cubins = qwen4_kernels.build(output / 'cubins')
+    produce = lambda *argv: json.loads(subprocess.run([sys.executable, '-m', 'kernels.capture', *argv], cwd=ROOT,
+                                                      stdout=subprocess.PIPE, text=True, check=True).stdout)
+    subprocess.run([sys.executable, str(ROOT / 'tools/gguf_catalog.py'), '--pack', str(pack), '--output', str(output / 'catalog'),
+                    *[a for shard in shards for a in ('--gguf', shard)]], check=True, stdout=subprocess.DEVNULL)
+    (output / 'recipe.json').write_text(json.dumps(recipe(pack, output / 'catalog', shards, tokenizer, cubins), indent=2) + '\n')
+    report = produce('flash', str(output / 'recipe.json'), '--output', str(output / 'inputs'))
+    parts = produce('parts', '--weights', str(pack), *(['--programs', report['programs']] if report['programs'] else []),
+                    '--initializer', report['initializer'], '--output', str(output / 'parts'))
+    receipt = dict(disk=str(Path(boot_disk).resolve()) if boot_disk else None,
+                   model_disks=[dict(path=parts['path']), dict(path=str(pack))])
+    (output / 'image.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    return receipt
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--pack', type=Path, required=True, help='ext4 disk holding the two GGUF shards')
+    parser.add_argument('--gguf', action='append', required=True, help='GGUF path inside the disk, in shard order (two)')
+    parser.add_argument('--tokenizer', type=Path, required=True, help='tokenizer directory with image.json')
+    parser.add_argument('--boot-disk', type=Path, help='UEFI boot disk to record for tools/serve.py')
+    parser.add_argument('--output', type=Path, required=True, help='new directory')
+    args = parser.parse_args()
+    if len(args.gguf) != 2:
+        parser.error('Pass exactly two --gguf shards')
+    print(json.dumps(assemble(args.pack, args.gguf, args.tokenizer, args.output, args.boot_disk), indent=2))
+
+
+if __name__ == '__main__':
+    main()

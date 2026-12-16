@@ -25,6 +25,7 @@ receipt, a report or an artifact.
 | `watchdog.py` | Bounded HTTP health probes, retained incident evidence and an explicit recovery command |
 | `serve.py` | Boot a prepared Image with the existing VM launcher and expose its HTTP server on a local port |
 | `smoke_serve.py` | Verify a running HTTP endpoint, generation and recovery after a streaming client disconnect |
+| `qwen4_image.py` | Assemble the Qwen4-35B-A3B Flash parts disk and serve receipt |
 | `qwen4_kernels.py` | Build the Qwen4-35B-A3B decode cubins that no retained module holds (see below) |
 | `bench_identity.py` | Reject measurements taken against a carrier for another checkpoint |
 | `dry_run_bench.py` | Resolve the real bench submission up to its subprocess boundary; starts no job, guest or GPU |
@@ -110,18 +111,31 @@ accepted as the draft input: MTP needs `dense.txt`/`dense.bin` views and the
 CPU-planar `experts.bin` asset, which the GGUF layout does not provide, so
 Qwen4-35B-A3B Images are packed without MTP until that asset exists.
 
-Assembling a Qwen4-35B-A3B Flash Image takes three steps: build the missing
-modules with `python3 -m tools.qwen4_kernels CUBIN_DIR` (three new cubins);
-catalogue the two GGUF shards with the `gguf_catalog.py` command above; then run
-`python3 -m kernels.capture flash RECIPE.json --output PARTS_DIR` with a recipe
-that lists the catalogue and passes the three cubins among its prompt kernel
-modules. The recipe's `programs.prepare` call is the one
+Assembling a Qwen4-35B-A3B Flash Image is one command:
+
+```bash
+python3 tools/qwen4_image.py --pack SOURCE_PACK.raw --tokenizer TOKENIZER_DIR \
+  --gguf gguf/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
+  --gguf gguf/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf \
+  [--boot-disk BOOT.raw] --output NEW_DIR
+```
+
+It builds the three cubins (`qwen4_kernels.py`), the catalogue
+(`gguf_catalog.py`), a recipe (the retained Flash source recipe with this
+catalogue, the shards, the tokenizer and the cubins as prompt kernel modules,
+and no speculation arguments), runs `kernels.capture flash` and `parts`, and
+writes `NEW_DIR/image.json` with `model_disks` = the new `flash-parts.raw`, then
+the source pack. Serve it with `tools/serve.py --image NEW_DIR/image.json`
+(needs `--boot-disk`, or pass the boot disk as `--image` with repeated
+`--model-disk`); `smoke_serve.py` checks the running endpoint as for any model.
+The pack stays readonly and is never copied. Whether the guest expects the parts
+disk before the pack is settled by the boot builder; repeat `--model-disk` in
+that order to override the receipt. The recipe's `programs.prepare` call is the one
 `tests/test_flash_qwen4.py` exercises on the real shards.
 
 Qwen4-35B-A3B decode kernel inventory (n=2048, hc=4, top_k=8, lr=256,
 n_ff=512; main Experts: gate/up IQ4_XS type 23, down Q4_K type 12). The Flash
-runtime still rejects this geometry at `models/src/flash/mod.rs`
-(`(n, hc, top_k) != (2560, 4, 10)`). Checked against the retained Strata
+runtime accepts `(n, hc, top_k) = (2048, 4, 8)` and dispatches these kernels. Checked against the retained Strata
 modules and `iq_kernels.cu`/`native_moe.cu`:
 
 - Present and unchanged: `native_router` (`route_topk<256,8>`), the
@@ -158,9 +172,8 @@ modules and `iq_kernels.cu`/`native_moe.cu`:
   history}`); the n=2048 roles are dynamic tail roles with no fixed ordinal, so
   selecting them for `n == 2048` is part of the Rust gate work below. The
   n=2560 recipe is unchanged.
-- Rust gates still to relax with those kernels: `mod.rs` geometry check,
-  `lr == 320` when a draft is present, and the Rust launch geometry of the
-  combine/PLE kernels.
+- Rust gate: `models/src/flash/mod.rs` accepts `(2048, 4, 8)` only without a
+  draft and with `lr == 256`; `(2560, 4, 10)` keeps its fixed binaries.
 
 Each parsed command prints JSON (`pass_`, command, result or error), returns 0
 on success and 1 on a failed check, and optionally creates a new receipt without

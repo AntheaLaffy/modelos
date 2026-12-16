@@ -211,3 +211,18 @@ class ServeSmokeTests(unittest.TestCase):
             run = subprocess.run([sys.executable, script, 'http://127.0.0.1:1', *extra],
                                  capture_output=True, text=True, timeout=5)
             self.assertEqual(run.returncode, 2)
+
+
+class ServeModelDisksTests(unittest.TestCase):
+    def test_receipt_attaches_boot_and_model_disks_in_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            for name in ('boot.raw', 'parts.raw', 'pack.raw'):
+                (tmp / name).write_bytes(b'')
+            receipt = tmp / 'image.json'
+            receipt.write_text(json.dumps(dict(disk='boot.raw', model_disks=[dict(path='parts.raw'), dict(path='pack.raw')])))
+            serve = str(Path(__file__).resolve().parents[1] / 'tools/serve.py')
+            run = subprocess.run([sys.executable, serve, '--image', str(receipt), '--dry-run'], capture_output=True, text=True, timeout=30)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual([row['path'] for row in json.loads(run.stdout)['model_disks']],
+                             [str(tmp / 'parts.raw'), str(tmp / 'pack.raw')])
