@@ -190,10 +190,18 @@ impl super::Model<'_> {
             return Err(Error::Capacity);
         }
         let blob = self.live().plan.cache_blob;
-        // Bound packed payloads by the largest blob's large-page period.
-        let per = (2u64 << 20) >> blob.trailing_zeros().min(21);
-        let limit = blob.checked_mul((entries.len() as u64).min(per))
-            .and_then(|bytes| bytes.checked_add(4096)).ok_or(Error::Capacity)?;
+        // Bound packed payloads by the largest blob's large-page period,
+        // widened only when that would need more chunks than the caller has.
+        let base_per = (2u64 << 20) >> blob.trailing_zeros().min(21);
+        let min_per = (entries.len() as u64).div_ceil(chunks.len() as u64);
+        let limit = if min_per <= base_per {
+            blob.checked_mul((entries.len() as u64).min(base_per))
+                .and_then(|bytes| bytes.checked_add(4096)).ok_or(Error::Capacity)?
+        } else {
+            // Each slot is padded to a sector multiple, so budget whole slots.
+            let slot = blob.checked_add(1024 + 4095).ok_or(Error::Capacity)? & !4095;
+            slot.checked_mul(min_per).ok_or(Error::Capacity)?
+        };
         let experts = self.experts().experts();
         let (mut c, mut base, mut used) = (0usize, 0u64, 0u64);
         chunks[0] = modelos_core::model::CacheChunk::EMPTY;
