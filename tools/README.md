@@ -25,6 +25,15 @@ receipt, a report or an artifact.
 | `watchdog.py` | Bounded HTTP health probes, retained incident evidence and an explicit recovery command |
 | `serve.py` | Boot a prepared Image with the existing VM launcher and expose its HTTP server on a local port |
 | `smoke_serve.py` | Verify a running HTTP endpoint, generation and recovery after a streaming client disconnect |
+| `qwen4_kernels.py` | Build the Qwen4-35B-A3B decode cubins that no retained module holds (see below) |
+| `bench_identity.py` | Reject measurements taken against a carrier for another checkpoint |
+| `dry_run_bench.py` | Resolve the real bench submission up to its subprocess boundary; starts no job, guest or GPU |
+| `compile_target.py` | Compile a requested source's translation unit without writing objects |
+| `host_client.py` | Copy the load generator into a frozen job directory under the name its call site expects |
+| `index_results.py` | Index reported Markdown numbers, keeping missing provenance as null |
+| `harness_inventory.py` | Audit tracked references and queued input paths before retiring test harnesses |
+| `materialize_closed_reference.py` | Reuse completed production-worker observations for a native closed corpus; original job data is not modified |
+| `retire_native_tail.py` | Retire the four unused custom suffix modules from a derived native input; run only under the build lock |
 
 ## Depends on
 
