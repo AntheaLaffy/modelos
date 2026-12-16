@@ -20,6 +20,9 @@ for the Blackwell device (sm_120) from wrappers written next to the output:
 * ``qwen4_prefill.cubin``: prefill/kernels.cu (the prompt path's gated-residual, GDN,
   MoE and attention kernels) compiled for N=2048, LR=256, HV=32, C=8192, top_k=8,
   n_ff=512 and 16 query heads. ``route_kernel<8>`` is the 256-expert, top-8 router.
+* ``qwen4_fused_gr.cubin``: fused_gr.cu's ``gr_down_v4_kernel`` and ``gr_up_v4_kernel`` (the
+  decode hyper-connection pair, 1-6 and 8 rows) for N=2048, LR=256. The staged tile is
+  half a stream (1024 columns) and the geometry checks of kernels the decode roles never launch (sm_75's ``gr_up75_kernel``) follow LR.
 * ``qwen4_qsa_prompt.cubin`` and ``qwen4_qsa_decode.cubin``: the prompt and decode QSA
   attention with 8 query heads per KV head.
 * ``qwen4_router.cubin``: native_router.cu with ``route_topk<256, 8>`` instantiated.
@@ -35,7 +38,7 @@ from pathlib import Path
 
 from tools.paths import paths
 
-NAMES = ('qwen4_decode', 'qwen4_ple', 'qwen4_mmq', 'qwen4_prefill', 'qwen4_qsa_prompt', 'qwen4_qsa_decode', 'qwen4_router')
+NAMES = ('qwen4_decode', 'qwen4_ple', 'qwen4_mmq', 'qwen4_prefill', 'qwen4_fused_gr', 'qwen4_qsa_prompt', 'qwen4_qsa_decode', 'qwen4_router')
 
 DECODE = '''#include "iq_kernels.cu"
 namespace strata::kernels { namespace {
@@ -107,6 +110,23 @@ def prefill_source(text):
     return patched(text, '__global__ void split_q_kernel', '__global__ void kv_append_kernel', r'\b24\b', '16')
 
 
+FUSED_GR_ROWS = (1, 2, 3, 4, 5, 6, 8)
+
+
+def fused_gr_source(text):
+    """fused_gr.cu for N=2048, LR=256 with the v4 down and up kernels the decode roles launch instantiated."""
+    for old, new in (('constexpr int N = 2560; ', 'constexpr int N = 2048; '), ('constexpr int LR = 320; ', 'constexpr int LR = 256; '),
+                     ('constexpr int H_TILE = 1280;', 'constexpr int H_TILE = 1024;'), (' && LR / 8 - 32 == 8', ''),
+                     ('LR == 40 * 8 &&', 'LR == 32 * 8 &&')):
+        if text.count(old) != 1:
+            raise ValueError(f'fused_gr.cu no longer holds {old!r}')
+        text = text.replace(old, new)
+    instances = ''.join(f'template __global__ void gr_down_v4_kernel<{r}, {str(r <= 6).lower()}, false, 2>(GrMulti, float*, float*);\n'
+                        f'template __global__ void gr_up_v4_kernel<{r}, {str(r <= 6).lower()}, false>(GrMulti, const float*, const float*);\n'
+                        for r in FUSED_GR_ROWS)
+    return text + '\nnamespace strata::kernels { namespace {\n' + instances + '} }\n'
+
+
 def build(out):
     """Write every Qwen4 cubin (NAMES) into the directory `out`."""
     strata = paths['baselines'] / 'strata'
@@ -137,6 +157,7 @@ def build(out):
         (tmp / 'geometry/strata/core').mkdir(parents=True)
         (tmp / 'geometry/strata/core/geometry.hpp').write_text(geometry)
         (tmp / 'qwen4_prefill.cu').write_text(prefill_source((strata / 'src/prefill/kernels.cu').read_text()))
+        (tmp / 'qwen4_fused_gr.cu').write_text(fused_gr_source((kernels / 'fused_gr.cu').read_text()))
         for name, source in (('qsa_prompt', 'qsa_prompt_attn'), ('qsa_decode', 'qsa_decode_attn')):
             text = (kernels / f'{source}.cu').read_text()
             if 'constexpr int G = 12;' not in text:
