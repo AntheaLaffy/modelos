@@ -669,6 +669,12 @@ impl Body {
         }
     }
 
+    unsafe fn open_weight_disk(&mut self, catalogue: &'static [u8]) -> Result<()> {
+        let ModelSource::Graph { source_device, .. } = self.segment else { return Err(Error::Invalid) };
+        self.weight_disk = Some(SourceDisk::open(source_device, catalogue)?);
+        Ok(())
+    }
+
     unsafe fn prepare(&mut self, directory: &crate::image::Directory<'static>) -> Result<()> {
         let catalogue = directory.part(crate::image::Part::Catalogue)?.ok_or(Error::Invalid)?;
         // This immutable view borrows the admitted directory, not the mutable Body.
@@ -773,11 +779,7 @@ impl Body {
             // A model with a RAM expert tier reads its missed Experts through
             // this disk even when the wake loads no weights itself.
             if self.weight != 0 || self.resident.wanted_chunks() != 0 || model.ram_tier().is_some() {
-                let device = match self.segment {
-                    ModelSource::Graph { source_device, .. } => source_device,
-                    _ => return Err(Error::Invalid),
-                };
-                self.weight_disk = Some(SourceDisk::open(device, catalogue)?);
+                self.open_weight_disk(catalogue)?;
             }
             // Disk and zero records share the activation Step and Image order.
             self.prepare_metadata(&metadata)?;
@@ -1045,6 +1047,11 @@ impl Body {
         cursor: &mut u32,
         landed: &mut u32,
     ) -> Result<bool> {
+        // A park retired the weight port; a wake that refills cache chunks opens it again.
+        if self.weight_disk.is_none() {
+            let catalogue = self.directory().part(crate::image::Part::Catalogue)?.ok_or(Error::Invalid)?;
+            self.open_weight_disk(catalogue)?;
+        }
         let disk = self.weight_disk.as_ref().ok_or_else(|| super::upload::state(line!()))?;
         if self.read_lanes[1].is_none() {
             self.read_lanes[1] = Some(ReadLanes::new(disk.devices.len(), self.disk.devices.len()));
