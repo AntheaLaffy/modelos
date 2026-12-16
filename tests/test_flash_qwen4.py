@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from kernels.capture.image import initializers
-from models.flash import live, tier, weights
+from models.flash import bf16, live, tier, weights
 from models.flash.prompt import encode
 from kernels.capture.image.catalog import tensor_bytes
 
@@ -43,6 +43,47 @@ class Pack:
         size = len(self.data) if self.root is None else (self.root / path).stat().st_size
         self.sector += -(-size // 512)
         return size, [(0, self.sector - -(-size // 512), size)]
+
+
+class Bf16Conversion(unittest.TestCase):
+    def blocks(self):
+        import random
+        rng = random.Random(7)
+        half = lambda: struct.pack('<e', rng.uniform(-3, 3))
+        return {
+            0: (struct.pack('<6f', 1.0, -0.0, 1.00390625, 1.01171875, float('inf'), 1e-45), 6),
+            1: (struct.pack('<5e', 1.5, -2.25, 6e-8, 65504.0, 0.1), 5),
+            8: (half() + bytes(rng.randrange(256) for _ in range(32)), 32),
+            14: (bytes(rng.randrange(256) for _ in range(208)) + half(), 256)}
+
+    def test_native_and_python_paths_agree_bit_for_bit(self):
+        for dtype, (raw, n) in self.blocks().items():
+            out = bf16.to_bf16(dtype, raw, n)
+            self.assertEqual(out, bf16.to_bf16(dtype, raw, n, native=False), dtype)
+        self.assertEqual(struct.unpack('<6H', bf16.to_bf16(0, *self.blocks()[0])), (0x3f80, 0x8000, 0x3f80, 0x3f82, 0x7f80, 0))
+        self.assertEqual(struct.unpack('<2H', bf16.to_bf16(1, *self.blocks()[1])[:4]), (0x3fc0, 0xc010))
+        with self.assertRaises(ValueError):
+            bf16.to_bf16(30, b'\0\0', 1)
+
+    def test_quantized_blocks_follow_ggml_layout(self):
+        q8 = struct.pack('<e', 0.5) + bytes(range(32))
+        self.assertEqual(struct.unpack('<32H', bf16.to_bf16(8, q8, 32))[:3], (0, 0x3f00, 0x3f80))
+        # Q6_K: every 6-bit value 8-32=-24, scale 2, d=1 -> every element -48.0.
+        q6 = bytes([0x88] * 128) + bytes(64) + bytes([2] * 16) + struct.pack('<e', 1.0)
+        self.assertEqual(set(struct.unpack('<256H', bf16.to_bf16(14, q6, 256))), {0xc240})
+
+    def test_source_payload_is_virtual_without_a_stream(self):
+        import io
+        for stream in (None, io.BytesIO()):
+            place = weights.Source(1 << 20, stream)
+            ref = place.add_payload('a', 8, ('blk', '0'), lambda: bytes(range(8)))
+            place.add_payload('b', 4, ('blk', '0'), lambda: b'wxyz')
+            self.assertEqual((ref.alias, ref.offset), (0, 0))
+            bank = place.groups[('blk', '0')]
+            self.assertEqual([(s[1], s[3]) for s in bank['spans']], [(8, 1), (4, 1)])
+            self.assertEqual(place.payload_bytes if stream is None else stream.tell(), 4096 + 4)
+            self.assertEqual(bank['spans'][1][2], 4096)
+        self.assertEqual(stream.getvalue()[:8], bytes(range(8)))
 
 
 class Qwen4Image(unittest.TestCase):
@@ -166,10 +207,19 @@ class RealCatalog(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'catalog.json'
             path.write_text(json.dumps(names))
-            with patch.object(weights, 'Ext4', lambda _: pack):
+            with patch.object(weights, 'Ext4', lambda _: pack), \
+                    patch.object(weights, 'encode', wraps=weights.encode) as encoded:
                 binding, report = weights.prepare('pack', path, execution={}, native_rotary=True,
                                                   arguments=['--max-context', '262144'])
         self.assertEqual((report['layers'], report['tensors']), (40, 900))
+        table, globals_ = encoded.call_args.args[:2]
+        dense = [row[weights.ROLES.index(r)] for row in table for r in weights.BF16_ROLES]
+        dense += [globals_[weights.GLOBALS.index(g)] for g in weights.BF16_GLOBALS]
+        dense = [w for w in dense if w is not None]
+        self.assertGreater(len(dense), 200)
+        for data, native, _, _, kind in dense:
+            self.assertEqual((bool(data), native, kind), (True, 0, 30))
+        self.assertFalse({n for n in report['from_disk'] if n.split('.', 2)[-1] in weights.BF16_ROLES | weights.BF16_GLOBALS})
         self.assertEqual(initializers.main_expert_types(names['objects'], 40), {12, 23})
         self.assertTrue(tier.native_catalogue(report['geometry'], names['objects']))
         self.assertTrue(live.native(report['geometry'], ['--max-context', '262144'], cache_blob=0))

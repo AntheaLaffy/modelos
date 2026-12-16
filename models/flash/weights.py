@@ -25,6 +25,7 @@ from kernels.capture.image.ext4 import Ext4
 from kernels.capture.image.catalog import GEOMETRY as BLOCKS
 from kernels.capture.image.catalog import tensor_bytes
 from kernels.capture.image.native_image import align
+from models.flash import bf16
 from models.flash.state import gdn_layout
 
 # Per-layer tensors Prefill::run_impl reads, by their name after "blk.N.".
@@ -66,6 +67,15 @@ DRAFT_REST = [
     'self_attn.indexer.q_layernorm.weight', 'self_attn.o_proj.weight',
     'self_attn.q_norm.weight', 'self_attn.q_proj.weight',
 ]
+# Roles both Flash GPU stages read through WeightRef::data as row-major BF16,
+# whatever type the source file stores them in.
+BF16_ROLES = frozenset([
+    'hc_attn_down.weight', 'hc_attn_up.weight', 'hc_attn_inject.weight',
+    'hc_ffn_down.weight', 'hc_ffn_up.weight', 'hc_ffn_inject.weight',
+    'ssm_alpha.weight', 'ssm_beta.weight', 'indexer.k_proj.weight', 'indexer.q_proj.weight',
+    'ffn_gate_inp.weight', 'ffn_gate_inp_shexp.weight', 'ple_key.weight', 'ple_value.weight'])
+BF16_GLOBALS = frozenset(['output_hc_down.weight', 'output_hc_up.weight'])
+BF16_KIND = 30
 POOL_FILE = 0   # index.txt file id of dense.bin, the pool's source
 # The model facts the prompt path computes with, by their GGUF metadata key
 # after the architecture prefix.
@@ -266,6 +276,7 @@ class Source:
     def __init__(self, capacity, payload=None):
         self.capacity = capacity
         self.payload = payload
+        self.payload_bytes = 0
         self.groups = {}
         self.views = {}
 
@@ -285,6 +296,27 @@ class Source:
 
     def logical(self, at, n=1):
         return self.add(at, n, ('asset', at))
+
+    def add_payload(self, key, size, group, write):
+        """Place `size` bytes made by write() in the payload; not called without one."""
+        if key in self.views:
+            return self.views[key]
+        bank = self.groups.setdefault(group, dict(alias=len(self.groups), bytes=0, spans=[]))
+        if self.payload is not None:
+            start = align(self.payload.tell())
+            self.payload.write(bytes(start-self.payload.tell()))
+            data = write()
+            if len(data) != size:
+                raise ValueError('Payload tensor size mismatch')
+            self.payload.write(data)
+        else:
+            start = align(self.payload_bytes)
+            self.payload_bytes = start + size
+        offset = align(bank['bytes'])
+        bank['spans'].append((offset, size, start, 1))
+        bank['bytes'] = offset + size
+        self.views[key] = Reference(bank['alias'], offset)
+        return self.views[key]
 
     def gather(self, tensor, ids, read=None):
         """Copy original quantized head rows; contiguous IDs share one Move."""
@@ -319,7 +351,7 @@ class Source:
             aliases.append((len(banks)-1, 0, size))
             spans.extend(bank['spans'])
         return data_source(banks, spans, aliases, self.capacity,
-                           sum(s[1] for s in spans), self.payload.tell() if self.payload is not None else 0)
+                           sum(s[1] for s in spans), self.payload.tell() if self.payload is not None else self.payload_bytes)
 
 
 def head_weights(pack, objects, place, arguments):
@@ -448,9 +480,10 @@ def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft
     layers = geometry['layers']
     names = [f'blk.{l}.{role}' for l in range(layers) for role in ROLES] + GLOBALS
     native = {}
+    is_bf16 = lambda name: name.split('.', 2)[-1] in BF16_ROLES if name.startswith('blk.') else name in BF16_GLOBALS
     for name in names:
         o, _ = tensors(name)
-        if o is not None and o['dtype'] not in (0, 1, 30):
+        if o is not None and o['dtype'] not in (0, 1, 30) and not (direct and is_bf16(name)):
             group = name.split('.', 2)[:2] if name.startswith('blk.') else ['globals']
             native[name] = (place.add(o['logical'], o['bytes'], tuple(group)) if direct else
                             place.logical(o['logical'], o['bytes']))
@@ -474,8 +507,17 @@ def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft
         if o is None and r is None:
             return None
         if direct:
+            group = tuple(name.split('.', 2)[:2]) if name.startswith('blk.') else ('globals',)
+            if is_bf16(name) and o['dtype'] != BF16_KIND:
+                if o['dtype'] not in bf16.BLOCK:
+                    raise ValueError(f"{name}: unsupported BF16 source dtype {o['dtype']}")
+                shape = o['shape'] + [0, 0]
+                elements = shape[0] * max(shape[1], 1)
+                path, base = files[o['source']]
+                data = place.add_payload(('bf16', o['logical'], o['bytes']), elements * 2, group,
+                    lambda: bf16.to_bf16(o['dtype'], pack.file_range(path, o['logical'] - base, o['bytes']), elements))
+                return data, 0, shape[0], shape[1], BF16_KIND
             if o['dtype'] in (0, 1, 30):
-                group = tuple(name.split('.', 2)[:2]) if name.startswith('blk.') else ('globals',)
                 data = place.add(o['logical'], o['bytes'], group)
             else:
                 data = 0
