@@ -298,7 +298,7 @@ NATIVE_QWEN4_KERNELS = [
     ('native_combine_k8', '6strata7kernels', 'combine_k8_vec4', '', 'qwen4_decode_cu'),
 ] + [
     (f'native_ple_2048_{role}', '6strata7kernels', f'{kernel}_kernel', '', 'qwen4_ple_cu')
-    for role, kernel in (('gate','gate'), ('broadcast','broadcast'), ('conv','conv_residual'))
+    for role, kernel in (('gate','gate'), ('broadcast','broadcast'), ('conv','conv_residual'), ('history','history_advance'))
 ]
 
 NATIVE_MTP_HEAD_KERNELS = [

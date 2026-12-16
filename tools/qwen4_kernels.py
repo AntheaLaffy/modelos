@@ -7,12 +7,15 @@ for the Blackwell device (sm_120) from wrappers written next to the output:
   from iq_kernels.cu, and ``combine_k8_vec4`` (the top_k=8 form of native_moe.cu's
   ``combine_k10_vec4``).
 * ``qwen4_ple.cubin``: native_ple_postops.cu with its compiled n_embd of 2560
-  replaced by 2048 (its ``constexpr int N`` and the geometry headers).
+  replaced by 2048 (its ``constexpr int N`` and the geometry headers), plus
+  ``history_advance_kernel`` taken verbatim from ple.cu, whose geometry
+  (``NG_HC_DIM``) then follows the patched ngram.hpp.
 
 native_gr_postops.cu, native_gr_norm.cu and the router take n at run time, so
 the retained modules serve n=2048 for them.
 """
 import argparse
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -66,7 +69,11 @@ def build(out):
         postops = (kernels / 'native_ple_postops.cu').read_text()
         if 'N = 2560' not in postops:
             raise ValueError('native_ple_postops.cu no longer fixes N = 2560')
-        (tmp / 'qwen4_ple.cu').write_text(postops.replace('N = 2560', 'N = 2048'))
+        history = re.search(r'__global__ void history_advance_kernel\(.*?\n}\n', (kernels / 'ple.cu').read_text(), re.S)
+        if history is None:
+            raise ValueError('ple.cu no longer defines history_advance_kernel')
+        (tmp / 'qwen4_ple.cu').write_text(postops.replace('N = 2560', 'N = 2048')
+                                          + '\nnamespace strata::kernels { namespace {\n' + history.group() + '} }\n')
         (tmp / 'qwen4_decode.cu').write_text(DECODE)
         common = [str(nvcc), '-cubin', '-arch=sm_120', '-std=c++20', '-w', '-I', str(tmp / 'inc'),
                   '-I', str(strata / 'include'), '-I', str(kernels), '-I', str(strata / 'third_party/ggml')]

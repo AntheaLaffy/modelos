@@ -145,6 +145,15 @@ class RealHeader(unittest.TestCase):
         self.assertEqual(weights.ple_vocab(meta, 'qwen4exp', geometry['n']), VOCAB)
 
 
+def flash_image_decoder():
+    build = subprocess.run(['cargo', 'build', '--manifest-path', 'models/Cargo.toml', '--example',
+                            'flash-image-decoder', '--message-format=json'],
+                           check=True, capture_output=True, text=True)
+    return next(Path(row['executable']) for line in build.stdout.splitlines()
+                if (row := json.loads(line)).get('target', {}).get('name') == 'flash-image-decoder'
+                and row.get('executable'))
+
+
 SHARDS = [FIRST, FIRST.with_name(FIRST.name.replace('00001', '00002'))]
 
 
@@ -165,12 +174,7 @@ class RealCatalog(unittest.TestCase):
         self.assertTrue(tier.native_catalogue(report['geometry'], names['objects']))
         self.assertTrue(live.native(report['geometry'], ['--max-context', '262144'], cache_blob=0))
         # Without --mtp the binding carries no draft block; the typed Image reader accepts it.
-        build = subprocess.run(['cargo', 'build', '--manifest-path', 'models/Cargo.toml', '--example',
-                                'flash-image-decoder', '--message-format=json'],
-                               check=True, capture_output=True, text=True)
-        decoder = next(Path(row['executable']) for line in build.stdout.splitlines()
-                       if (row := json.loads(line)).get('target', {}).get('name') == 'flash-image-decoder'
-                       and row.get('executable'))
+        decoder = flash_image_decoder()
         prompt = encode([b'a', b'b'], [(0, 'mmq'), (0, 'fixup'), (0, 'quantize')], [(8, 0, 64, 128, 256, 1, 16384, 0, 0, 1)], [(2, 2)],
                         nv_module=0, nv_asm=1, chunk=2949, parallel=False, weights=binding)
         with tempfile.TemporaryDirectory() as tmp:
@@ -215,3 +219,32 @@ class Qwen4DecodeKernels(unittest.TestCase):
         for role, space, ident, targs, source in programs.NATIVE_QWEN4_KERNELS:
             hits = [f for f in names if f.startswith('_ZN' + space) and source in f and f'{len(ident)}{ident}{targs}' in f]
             self.assertTrue(hits, role)
+
+    def test_prepare_packs_the_two_shard_model_with_every_built_role(self):
+        from models.flash import programs
+        source = json.loads(Path('kernels/capture/image/flash-source.json').read_text())['offload_data']
+        retained = [source['prefill_executable'], *source['prefill_gemm_modules'], *source['prefill_kernel_modules']]
+        if not all(Path(p).is_file() for p in retained) or not all(f.exists() for f in SHARDS):
+            self.skipTest('retained Strata modules or the real Qwen4-35B-A3B weights are not on this host')
+        modules = [*programs.modules(source['prefill_executable']), *(Path(p).read_bytes() for p in retained[1:])]
+        if not any('mul_mat_qIL9ggml_type12E' in f for m in modules for f in programs.functions(m)):
+            self.skipTest('no retained module holds the Q4_K MMQ kernel the {12, 23} experts need')
+        import qwen4_kernels
+        pack = Pack(b'', FIRST.parent)
+        catalog, names = gguf_catalog.build(pack, [f.name for f in SHARDS], 32 << 30)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / 'catalog.json').write_text(json.dumps(names))
+            with patch.object(weights, 'Ext4', lambda _: pack):
+                binding, report = weights.prepare('pack', tmp / 'catalog.json', execution={}, native_rotary=True,
+                                                  arguments=['--max-context', '262144'])
+            built = qwen4_kernels.build(tmp / 'cubins')
+            payload, _, summary = programs.prepare(
+                source['prefill_executable'], tmp, initializers.main_expert_types(names['objects'], 40),
+                source['prefill_gemm_modules'], chunk=2949, weights=binding,
+                kernel_modules=[*source['prefill_kernel_modules'], *built])
+            decoded = subprocess.run([str(flash_image_decoder()), '--prompt', str(payload)], capture_output=True, text=True)
+            self.assertEqual(decoded.returncode, 0, decoded.stderr)
+            image = json.loads(decoded.stdout)
+            self.assertEqual(image['kernels'], summary['kernels'])
+            self.assertTrue({r[0] for r in programs.NATIVE_QWEN4_KERNELS} <= set(image['names']))

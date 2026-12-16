@@ -120,12 +120,17 @@ modules and `iq_kernels.cu`/`native_moe.cu`:
   `native_down_multi_12_{0,1}`) and `combine_k8_vec4`, the top_k=8 form of
   `combine_k10_vec4` (role `native_combine_k8`); `qwen4_ple.cubin` holds
   `native_ple_postops.cu` rebuilt for n_embd=2048 (roles
-  `native_ple_2048_{gate,broadcast,conv}`), because its `constexpr int N`
-  and `ngram.hpp` fix 2560. All are dynamic tail roles, resolved only when
+  `native_ple_2048_{gate,broadcast,conv}`) and `history_advance_kernel` from
+  `ple.cu` (role `native_ple_2048_history`), because `constexpr int N` and
+  `ngram.hpp` fix 2560. Every Qwen4-35B-A3B decode kernel therefore builds from
+  source. All are dynamic tail roles, resolved only when
   an Image passes those modules. `native_gr_postops.cu`, `native_gr_norm.cu`
   (`native_gr_post`, `native_ple_norm`) and the router take n at run time and
-  stay as retained. Still not built: `native_ple_history`
-  (`history_advance_kernel` in `ple.cu`, which asserts n_embd 2560).
+  stay as retained.
+- Prompt-side gap: the `{12, 23}` main Experts need `mul_mat_q` for Q4_K
+  (type 12), which no retained Strata module holds, so `programs.prepare` for
+  the full model needs a module with that kernel (Strata's K-quant MMQ build
+  option) before it can run end to end; the test skips until one is retained.
 - Rust gates still to relax with those kernels: `mod.rs` geometry check,
   `lr == 320` when a draft is present, and the Rust launch geometry of the
   combine/PLE kernels.
