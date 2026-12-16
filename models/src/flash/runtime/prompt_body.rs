@@ -159,7 +159,8 @@ impl<'a> FlashSlot<'a> {
         if unsafe { (*body.copy.get()).is_some() } { return Ok(()); }
         let mut lease = match self.copy_lease.take() {
             Some(lease) => lease,
-            None => checkout().ok_or(Error::State)?,
+            None => checkout().ok_or(Error::State)
+                .inspect_err(|error| note(b"ROLE_FLASH_PREPARE site=", &[(b"", 6), (b" code=", *error as u64)]))?,
         };
         let taken = lease.take().ok_or(Error::State)?;
         unsafe {

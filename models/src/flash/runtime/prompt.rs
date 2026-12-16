@@ -204,10 +204,12 @@ impl<'a> FlashSlot<'a> {
             unsafe { core::slice::from_raw_parts_mut(self.native_execution.readbacks.get()[0].cast(),
                 self.model.live().roles.ple.bytes as usize / 4) }
         } else { ple_output };
-        unsafe { filler.start_prompt_inputs(ple_rows, ple_output) }?;
+        unsafe { filler.start_prompt_inputs(ple_rows, ple_output) }
+            .inspect_err(|error| note(b"ROLE_FLASH_PREPARE site=", &[(b"", 2), (b" code=", *error as u64)]))?;
         let bound = self.prepare_prompt_program(&r, slot, key)
+            .inspect_err(|error| note(b"ROLE_FLASH_PREPARE site=", &[(b"", 3), (b" code=", *error as u64)]))
             .and_then(|bound| {
-                self.prompt_program(step, checkout).and_then(|(layers, flag)| {
+                self.prompt_program(step, checkout).inspect_err(|error| note(b"ROLE_FLASH_PREPARE site=", &[(b"", 4), (b" code=", *error as u64)])).and_then(|(layers, flag)| {
                     if r.window.is_some() {
                         // The walk waits for layer 0 and releases the last layer;
                         // it raises each intermediate layer's flag itself.
@@ -222,7 +224,9 @@ impl<'a> FlashSlot<'a> {
                         });
                         if !r.device_plan { self.assist(step); }
                         Ok(())
-                    } else { self.prompt_body(r.inputs.rows(), step, layers, flag, checkout) }
+                    } else {
+                        self.prompt_body(r.inputs.rows(), step, layers, flag, checkout).inspect_err(|error| note(b"ROLE_FLASH_PREPARE site=", &[(b"", 5), (b" code=", *error as u64)]))
+                    }
                 })
                 .or_else(|error| { self.clear_program()?; Err(error) })?;
                 Ok(bound)
