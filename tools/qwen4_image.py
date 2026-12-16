@@ -11,12 +11,12 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tools'))
 
 SOURCE = ROOT / 'kernels/capture/image/flash-source.json'
-DROPPED = {'--mtp': 1, '--spec': 1, '--spec-min-p': 1, '--expert-profile': 1, '--native': 1, '--ple-gguf': 1}
+DROPPED = {'--mtp': 1, '--spec': 1, '--spec-min-p': 1, '--expert-profile': 1, '--native': 1, '--ple-gguf': 1, '--batch': 1}
 
 
-def recipe(pack, catalog, shards, tokenizer, cubins):
+def recipe(pack, catalog, shards, tokenizer, cubins, batch=4):
     """The retained Flash recipe re-pointed at this model: its catalogue, two shards, tokenizer
-    and the three built modules; speculation arguments are dropped (no MTP asset exists)."""
+    the three built modules and `--batch` concurrent slots; speculation arguments are dropped (no MTP asset exists)."""
     source = json.loads(SOURCE.read_text())
     data, arguments = source['offload_data'], []
     old = iter(data['arguments'])
@@ -26,7 +26,7 @@ def recipe(pack, catalog, shards, tokenizer, cubins):
         else:
             arguments.append(argument)
     data.update(source_pack=str(pack), source_catalog=str(Path(catalog) / 'catalog.bin'),
-                tokenizer_directory=str(tokenizer), arguments=arguments + ['--native', '/model/' + shards[0], '--ple-gguf', '/model/' + shards[1]],
+                tokenizer_directory=str(tokenizer), arguments=arguments + ['--native', '/model/' + shards[0], '--ple-gguf', '/model/' + shards[1], '--batch', str(batch)],
                 prefill_kernel_modules=[*data['prefill_kernel_modules'], *map(str, cubins)])
     return source
 
@@ -41,7 +41,7 @@ def tokenizer_receipt(tokenizer):
                 bos=text.get('bos_token_id'), eos=text.get('eos_token_id'))
 
 
-def assemble(pack, shards, tokenizer, output, boot_disk=None):
+def assemble(pack, shards, tokenizer, output, boot_disk=None, batch=4):
     """Build cubins, catalogue, recipe, cold inputs and flash-parts.raw in the new directory `output`."""
     import qwen4_kernels
     output = Path(output)
@@ -59,7 +59,7 @@ def assemble(pack, shards, tokenizer, output, boot_disk=None):
                                            stdout=subprocess.PIPE, text=True, check=True).stdout
     subprocess.run([sys.executable, str(ROOT / 'tools/gguf_catalog.py'), '--pack', str(pack), '--output', str(output / 'catalog'),
                     *[a for shard in shards for a in ('--gguf', shard)]], check=True, stdout=subprocess.DEVNULL)
-    (output / 'recipe.json').write_text(json.dumps(recipe(pack, output / 'catalog', shards, tokenizer, cubins), indent=2) + '\n')
+    (output / 'recipe.json').write_text(json.dumps(recipe(pack, output / 'catalog', shards, tokenizer, cubins, batch), indent=2) + '\n')
     report = json.loads(produce('flash', str(output / 'recipe.json'), '--output', str(output / 'inputs')))
     produce('parts', '--weights', str(pack), *(['--programs', report['programs']] if report['programs'] else []),
             '--initializer', report['initializer'], '--output', str(output / 'parts'))
@@ -77,10 +77,13 @@ def main():
     parser.add_argument('--tokenizer', type=Path, required=True, help='tokenizer directory with image.json, or a plain one with tokenizer.json')
     parser.add_argument('--boot-disk', type=Path, help='UEFI boot disk to record for tools/serve.py')
     parser.add_argument('--output', type=Path, required=True, help='new directory')
+    parser.add_argument('--batch', type=int, default=4, help='concurrent serve slots, 1 to 8')
     args = parser.parse_args()
+    if not 1 <= args.batch <= 8:
+        parser.error('--batch must be between 1 and 8')
     if len(args.gguf) != 2:
         parser.error('Pass exactly two --gguf shards')
-    print(json.dumps(assemble(args.pack, args.gguf, args.tokenizer, args.output, args.boot_disk), indent=2))
+    print(json.dumps(assemble(args.pack, args.gguf, args.tokenizer, args.output, args.boot_disk, args.batch), indent=2))
 
 
 if __name__ == '__main__':

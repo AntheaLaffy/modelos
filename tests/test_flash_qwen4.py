@@ -1,4 +1,5 @@
 """Qwen4-35B-A3B Image inputs: GGUF metadata arrays, fused tensor parts, PLE table."""
+import collections
 import json
 import shutil
 import struct
@@ -267,6 +268,13 @@ class AssemblyRecipe(unittest.TestCase):
         self.assertEqual(arguments[arguments.index('--native') + 1], '/model/a-1.gguf')
         self.assertEqual(arguments[arguments.index('--ple-gguf') + 1], '/model/a-2.gguf')
         self.assertEqual(arguments[arguments.index('--max-context') + 1], '262144')
+        for batch, expected in ((None, 4), (2, 2)):
+            data = qwen4_image.recipe('/p.raw', '/cat', ['a-1.gguf', 'a-2.gguf'], '/tok', cubins, *([batch] if batch else []))['offload_data']
+            arguments = data['arguments']
+            self.assertEqual(arguments.count('--batch'), 1)
+            self.assertEqual(arguments[arguments.index('--batch') + 1], str(expected))
+            blob = live.native(collections.defaultdict(int), arguments, cache_blob=0)
+            self.assertEqual(live.HEADER.unpack_from(blob)[4], expected)
 
 
 class TokenizerReceipt(unittest.TestCase):
