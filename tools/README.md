@@ -110,6 +110,14 @@ accepted as the draft input: MTP needs `dense.txt`/`dense.bin` views and the
 CPU-planar `experts.bin` asset, which the GGUF layout does not provide, so
 Qwen4-35B-A3B Images are packed without MTP until that asset exists.
 
+Assembling a Qwen4-35B-A3B Flash Image takes three steps: build the missing
+modules with `python3 -m tools.qwen4_kernels CUBIN_DIR` (three new cubins);
+catalogue the two GGUF shards with the `gguf_catalog.py` command above; then run
+`python3 -m kernels.capture flash RECIPE.json --output PARTS_DIR` with a recipe
+that lists the catalogue and passes the three cubins among its prompt kernel
+modules. The recipe's `programs.prepare` call is the one
+`tests/test_flash_qwen4.py` exercises on the real shards.
+
 Qwen4-35B-A3B decode kernel inventory (n=2048, hc=4, top_k=8, lr=256,
 n_ff=512; main Experts: gate/up IQ4_XS type 23, down Q4_K type 12). The Flash
 runtime still rejects this geometry at `models/src/flash/mod.rs`
@@ -129,7 +137,8 @@ modules and `iq_kernels.cu`/`native_moe.cu`:
   `native_down_multi_12_{0,1}`) and `combine_k8_vec4`, the top_k=8 form of
   `combine_k10_vec4` (role `native_combine_k8`); `qwen4_ple.cubin` holds
   `native_ple_postops.cu` rebuilt for n_embd=2048 (roles
-  `native_ple_2048_{gate,broadcast,conv}`) and `history_advance_kernel` from
+  `native_ple_2048_{gate,broadcast,conv}`, plus the prompt batch forms
+  `ple_2048_{rms,broadcast,conv_residual,history_rows}`) and `history_advance_kernel` from
   `ple.cu` (role `native_ple_2048_history`), because `constexpr int N` and
   `ngram.hpp` fix 2560. Every Qwen4-35B-A3B decode kernel therefore builds from
   source. All are dynamic tail roles, resolved only when

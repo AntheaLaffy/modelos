@@ -300,6 +300,13 @@ NATIVE_QWEN4_KERNELS = [
     (f'native_ple_2048_{role}', '6strata7kernels', f'{kernel}_kernel', '', 'qwen4_ple_cu')
     for role, kernel in (('gate','gate'), ('broadcast','broadcast'), ('conv','conv_residual'), ('history','history_advance'))
 ]
+# The prompt batch forms of the same post-ops (n=2048), appended after the
+# decode roles so every earlier ordinal keeps its slot.
+NATIVE_QWEN4_KERNELS += [
+    (f'ple_2048_{role}', '6strata7kernels', f'{kernel}_kernel', '', 'qwen4_ple_cu')
+    for role, kernel in (('rms','rms_rep'), ('broadcast','broadcast_batch'),
+                         ('conv_residual','conv_residual_batch'), ('history_rows','history_batch'))
+]
 
 NATIVE_MTP_HEAD_KERNELS = [
     ('mtp_top_probability', '6strata7kernels', 'row_top_prob_split_kernel', '', 'verify_kernels_cu'),

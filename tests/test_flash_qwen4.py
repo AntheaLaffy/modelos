@@ -204,6 +204,18 @@ class WideGateUp(unittest.TestCase):
             self.assertTrue(any(f.startswith('_ZN' + space) and f'{len(ident)}{ident}{targs}E' in f for f in names), role)
 
 
+class ArchRecords(unittest.TestCase):
+    def test_graphs_and_recipe_of_the_geometry_without_a_draft(self):
+        from tools.arch import flash
+        g = dict(layers=40, n=2048, hc=4, lr=256, s=128, hk=16, hv=32, zv=4096, conv=4, experts=256, top_k=8,
+                 ff=512, heads=16, kv_heads=2, head_dim=256, idx_heads=0, idx_dim=0, idx_top_k=0,
+                 attention_interval=4, rope_dims=64, eps=0)
+        records = flash.records(g, 0, chunk=512, ple_scale=0, mmq=[], roles={})
+        self.assertEqual(len(records), 97)
+        self.assertTrue(all(records[:5] + records[-10:-8] + records[-3:]))
+        self.assertFalse(any(records[-8:-3]))
+
+
 NVCC = Path('/workspaces/modelos/assets/cuda-13.5.0/bin/nvcc')
 
 
