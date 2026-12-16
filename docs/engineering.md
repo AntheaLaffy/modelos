@@ -58,7 +58,7 @@ The operator: "代码文件夹组织和低耦合也要做, 减少无意义的代
 - **No model or engine names under `os/`.** Model facts live in `models/`. Code taken from another engine is named for what it does, not for its source.
 - **Each type has one owner module**, and every other module imports it from there.
 - **No mutable state shared across modules.** A module's state is reached only through its interface.
-- **An interface change is announced** in COORDINATION.md by the lane that owns the module.
+- **An interface change is announced** in the pull request by the owner of the module.
 
 ## Adding a model
 

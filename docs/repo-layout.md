@@ -47,8 +47,7 @@ and the one interface it presents to the rest of the tree.
 
 ## Rules for a directory
 
-- One owner writes it; another lane may edit it and announces the edit in
-  `COORDINATION.md`.
+- One owner writes it; another contributor may edit it and announces the edit in the pull request.
 - Its README says what it does, its one public interface, what it depends on
   and how to test it.
 - `os/resources` is the leaf everything may depend on; no runtime module
