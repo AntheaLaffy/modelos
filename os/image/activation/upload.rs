@@ -21,7 +21,7 @@ use core::{alloc::Layout, ptr, sync::atomic::{AtomicU32, Ordering}};
 
 /// Source line of the latest `Error::State` raised on the upload path.
 pub(crate) static STATE_SITE: AtomicU32 = AtomicU32::new(0);
-fn state(line: u32) -> Error {
+pub(crate) fn state(line: u32) -> Error {
     STATE_SITE.store(line, Ordering::Relaxed);
     Error::State
 }
@@ -389,7 +389,7 @@ impl<'c> Upload<'c> {
             for (i, mapping) in external.iter().enumerate() {
                 this.refs.add(1 + i).write(*mapping);
             }
-            let command = this.command.as_ref().ok_or(Error::State)?;
+            let command = this.command.as_ref().ok_or_else(|| state(line!()))?;
             (*this.slots.add(at)).id = Some(command.object());
             (*this.slots.add(at)).reservation = Some(
                 space
@@ -428,7 +428,7 @@ impl<'c> Upload<'c> {
         movement
     }
     pub(crate) fn cache_mappings(&self) -> Result<&'static [&'static Mapping]> {
-        let count = self.cache.as_ref().ok_or(Error::State)?.mappings.len() + 1;
+        let count = self.cache.as_ref().ok_or_else(|| state(line!()))?.mappings.len() + 1;
         Ok(unsafe { core::slice::from_raw_parts(self.refs, count) })
     }
     /// Initialized tensor mappings after the original disk/MMU/COPY fences.
@@ -508,7 +508,7 @@ impl<'c> Upload<'c> {
     /// The fence the next stage continues after: a native upload's own id
     /// once its Moves fenced in the body's Step, a cache upload's last Step.
     pub fn completed_step(&self) -> Result<u64> {
-        self.fence.ok_or(Error::State)
+        self.fence.ok_or_else(|| state(line!()))
     }
     /// Retire original allocation/mapping owners after the model detached.
     /// # Safety
@@ -567,7 +567,7 @@ impl Upload<'static> {
         };
         if let Err(mover) = body.attach_gpu(mover, self.pool) {
             self.device = mover.into_device().ok();
-            return Err((Error::State, None));
+            return Err((state(line!()), None));
         }
         self.fence = Some(id);
         Ok(())

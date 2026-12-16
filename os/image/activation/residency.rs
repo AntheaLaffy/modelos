@@ -62,7 +62,7 @@ impl Banks {
     ) -> Result<bool> {
         if let Some(pool) = self.pool.as_mut() {
             if self.pool_published {
-                return Err(Error::State);
+                return Err(super::upload::state(line!()));
             }
             if !pool.retire(space)? {
                 return Ok(false);
@@ -332,7 +332,7 @@ impl Residency {
             return Err(error);
         }
         if self.mapped != self.count {
-            return Err(Error::State);
+            return Err(super::upload::state(line!()));
         }
         Ok(unsafe { core::slice::from_raw_parts(self.refs, self.count) })
     }

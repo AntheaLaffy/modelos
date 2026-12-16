@@ -296,7 +296,7 @@ impl Body {
         (0..self.prepared).map(|index| unsafe { &*self.reads.add(index) })
             .filter(move |read| read.arena == bank as usize + 1).map(|read| {
                 if let Some(e) = self.failed { return Err(e); }
-                let owner = read.buffer.as_ref().ok_or(Error::State)?;
+                let owner = read.buffer.as_ref().ok_or_else(|| super::upload::state(line!()))?;
                 Ok((owner.object(), read.finished.then(|| LoadedPart {
                     source: FileRange { offset: read.source.offset - self.segment.initializer().sector * 512, bytes: read.source.bytes },
                     owner,
@@ -914,7 +914,7 @@ impl Body {
     /// weight lanes, then the GPU. ReadLanes restores landed neighbours in
     /// the body's pass before their buffers can be reused.
     pub(crate) unsafe fn step_pass(&mut self) -> Result<()> {
-        let step = self.step.as_mut().ok_or(Error::State)?;
+        let step = self.step.as_mut().ok_or_else(|| super::upload::state(line!()))?;
         let mut ports = [const { MaybeUninit::<&mut dyn Device>::uninit() }; 2 * crate::disk::weights::LANES + 1];
         let mut count = 0;
         for lane in self.disk.devices.iter_mut()
@@ -927,7 +927,7 @@ impl Body {
             count += 1;
         }
         let devices = core::slice::from_raw_parts_mut(ports.as_mut_ptr().cast(), count);
-        step.poll(devices)
+        step.poll(devices).map_err(|e| if matches!(e, Error::State) { super::upload::state(line!()) } else { e })
     }
     /// The channel's copy engine joins this Step for Upload's Moves. A body
     /// whose Step already retired opens a fresh one: a wake copies from the
@@ -953,7 +953,7 @@ impl Body {
     /// One of Upload's Moves, a node of this Step on the copy engine.
     pub(crate) fn append_gpu(&mut self, plan: &'static Move) -> Result<u16> {
         let device = self.disk.devices.len() + self.weight_disk.as_ref().map_or(0, |d| d.devices.len());
-        Ok(self.step.as_mut().ok_or(Error::State)?.step.append(Node {
+        Ok(self.step.as_mut().ok_or_else(|| super::upload::state(line!()))?.step.append(Node {
             device,
             op: Op::Move { plan },
             after: 0,
@@ -975,7 +975,7 @@ impl Body {
             StepTicket<'static, ()>,
         )>,
     > {
-        let step = self.step.as_ref().ok_or(Error::State)?;
+        let step = self.step.as_ref().ok_or_else(|| super::upload::state(line!()))?;
         if step.step.status() != Status::Complete || self.current != self.count {
             return Ok(None);
         }
@@ -996,7 +996,7 @@ impl Body {
     }
     /// Collect landed tags; `current` publishes the prefix of finished loads.
     unsafe fn finish_fenced(&mut self, now: u64) -> Result<()> {
-        let step = self.step.as_ref().ok_or(Error::State)?;
+        let step = self.step.as_ref().ok_or_else(|| super::upload::state(line!()))?;
         for lanes in self.read_lanes.iter_mut().flatten() {
             while let Some((index, _)) = lanes.landed(&step.step)? {
                 let read = &mut *self.reads.add(index as usize);
@@ -1045,15 +1045,15 @@ impl Body {
         cursor: &mut u32,
         landed: &mut u32,
     ) -> Result<bool> {
-        let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
+        let disk = self.weight_disk.as_ref().ok_or_else(|| super::upload::state(line!()))?;
         if self.read_lanes[1].is_none() {
             self.read_lanes[1] = Some(ReadLanes::new(disk.devices.len(), self.disk.devices.len()));
         }
-        let model = self.model.ok_or(Error::State)?;
+        let model = self.model.ok_or_else(|| super::upload::state(line!()))?;
         let mut reads = Fill {
             reader: self.read_lanes[1].as_mut().unwrap(),
-            step: &mut self.step.as_mut().ok_or(Error::State)?.step,
-            source: disk._pin.as_ref().ok_or(Error::State)?,
+            step: &mut self.step.as_mut().ok_or_else(|| super::upload::state(line!()))?.step,
+            source: disk._pin.as_ref().ok_or_else(|| super::upload::state(line!()))?,
         };
         self.resident.fill(
             chunk,
