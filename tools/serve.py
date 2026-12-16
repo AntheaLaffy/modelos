@@ -141,6 +141,8 @@ def main():
             raise ValueError('Image receipt must be a JSON object')
         if record.get('pass_') is False:
             raise ValueError('Image build did not finish')
+        if not isinstance(record.get('disk'), str):
+            raise ValueError('Image receipt names no boot disk; assemble it with --boot-disk or pass the boot disk as --image')
         base = args.image.resolve().parent
         settings = dict(disk=str((base / record['disk']).resolve()))
         if args.model_disk is not None:

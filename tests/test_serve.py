@@ -226,3 +226,12 @@ class ServeModelDisksTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertEqual([row['path'] for row in json.loads(run.stdout)['model_disks']],
                              [str(tmp / 'parts.raw'), str(tmp / 'pack.raw')])
+
+    def test_receipt_without_boot_disk_is_explained(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            receipt = Path(tmp) / 'image.json'
+            receipt.write_text(json.dumps(dict(disk=None, model_disks=[])))
+            serve = str(Path(__file__).resolve().parents[1] / 'tools/serve.py')
+            run = subprocess.run([sys.executable, serve, '--image', str(receipt), '--dry-run'], capture_output=True, text=True, timeout=30)
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('names no boot disk', run.stderr)
