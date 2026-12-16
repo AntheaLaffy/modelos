@@ -78,6 +78,10 @@ pub(crate) struct Grouped {
 }
 impl Grouped {
     pub(crate) fn parameters(&self) -> Launch<256> {
+        self.parameters_with(None)
+    }
+    /// `up` follows the output (gate) pointer for the wide gate/up kernel.
+    pub(crate) fn parameters_with(&self, up: Option<u64>) -> Launch<256> {
         Recipe::arguments::<256>([
             (8, self.pointers), (8, self.starts), (8, self.counts),
             (8, self.entries), (8, self.input), (4, (self.layout.gu_type) as u64),
@@ -85,7 +89,7 @@ impl Grouped {
             (8, self.layout.gu_row), (8, self.layout.down_row), (8, self.layout.up_offset),
             (8, self.layout.down_offset), (8, self.layout.bytes), (8, self.layout.tail_offset),
             (4, (self.layout.hadamard) as u64), (8, self.layout.signs), (8, self.output),
-        ])
+        ].into_iter().chain(up.map(|up| (8, up))))
     }
 }
 pub(crate) fn grouped_gu_key(kind: u32) -> Result<u32> {
@@ -110,6 +114,31 @@ pub(crate) fn grouped_down_key(kind: u32) -> Result<u32> {
 mod grouped_tests;
 
 pub(crate) const COMBINE_KEY: u32 = 279;
+/// Qwen4-35B-A3B (n = 2048, top_k = 8) decode kernels, found by name in the
+/// Image: gate/up as separate full-warp kernels, the Q4_K down, the top-8 combine
+/// and the n = 2048 PLE post-ops. Flash-Next keeps its fixed keys above.
+pub(crate) const QWEN4_KERNELS: [&[&str]; 8] = [
+    &[QWEN4_GU], &["native_gu_multi_kernelILi23ELb0ELb1E"], &[QWEN4_DOWN], &["native_down_multi_kernelILi12ELb1E"],
+    &[QWEN4_COMBINE], &["qwen4_ple_cu", "gate_kernel"], &["qwen4_ple_cu", "broadcast_kernel"],
+    &["qwen4_ple_cu", "conv_residual_kernel"],
+];
+const QWEN4_GU: &str = "native_gu_multi_kernelILi23ELb0ELb0E";
+const QWEN4_DOWN: &str = "native_down_multi_kernelILi12ELb0E";
+const QWEN4_COMBINE: &str = "combine_k8_vec4";
+/// The wide path writes gate and up as floats ahead of the Q8_1 rows.
+pub(crate) fn wide(g: &super::weights::Geometry) -> bool {
+    g.n == 2048
+}
+/// Bytes of the grouped hidden scratch for `rows` tokens.
+pub(crate) fn hidden_bytes(g: &super::weights::Geometry, rows: u32) -> u64 {
+    let entries = u64::from(rows) * u64::from(g.top_k);
+    super::native_mmvq::q8_bytes(g.ff * rows) * u64::from(g.top_k)
+        + if wide(g) { 8 * entries * u64::from(g.ff) } else { 0 }
+}
+pub(crate) fn combine_role(prompt: &super::prompt::Prompt<'_>, g: &super::weights::Geometry) -> Result<u32> {
+    if g.top_k == 10 { return Ok(COMBINE_KEY); }
+    prompt.find(&[QWEN4_COMBINE]).ok_or(Error::Missing)
+}
 pub(crate) const EXPERT_QUANTIZE_KEY: u32 = 287;
 #[cfg(test)]
 #[path = "native_ffn_tests.rs"]

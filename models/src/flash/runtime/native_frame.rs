@@ -45,10 +45,7 @@ impl<'a> NativeLayerLayout<'a> {
         let arena = append(&mut device, array::<u8>(arena_bytes)?)?;
         let hidden = append(
             &mut device,
-            array::<u8>(
-                crate::flash::native_mmvq::q8_bytes(g.ff * capacity)
-                    * u64::from(g.top_k),
-            )?,
+            array::<u8>(crate::flash::native_moe::hidden_bytes(&g, capacity))?,
         )?;
         let mut host = empty;
         let keep = append(&mut host, array::<i32>(1)?)?;

@@ -172,6 +172,10 @@ impl<'a> Prompt<'a> {
             module: e.module, name: unsafe { core::str::from_utf8_unchecked(&tail[..n]) },
         })
     }
+    /// The catalogue row of the kernel whose name contains every needle.
+    pub fn find(&self, needles: &[&str]) -> Option<u32> {
+        (0..self.kernels()).find(|&i| self.kernel(i).is_some_and(|e| needles.iter().all(|n| e.name.contains(n))))
+    }
     pub fn mmq(&self, index: u32) -> PromptMmq {
         unsafe { ptr::read_unaligned(self.mmq[index as usize].as_ptr().cast()) }
     }

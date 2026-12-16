@@ -460,7 +460,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     (8, range(0)?.address()), (8, range(1)?.address()),
                     (8, range(2)?.address()), (8, range(3)?.address()), (8, u64::from(g.n / 4)),
                 ]);
-                sink(Command::Kernel { role: (role(super::native_moe::COMBINE_KEY)?, None, &[], &[]), parameters: args.bytes(), grid: [(g.n / 4).div_ceil(128), rows, 1], block: [128, 1, 1], shared: 0 })
+                let key = super::native_moe::combine_role(self.model.prompt(), &g)?;
+                sink(Command::Kernel { role: (role(key)?, None, &[], &[]), parameters: args.bytes(), grid: [(g.n / 4).div_ceil(128), rows, 1], block: [128, 1, 1], shared: 0 })
             }
             "native_quantize" => {
                 let elements = scalar(2) * rows;
@@ -1221,8 +1222,17 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let grid_y = (rows * self.model.live().top_k).min(
                     if rows <= 8 { super::walk::prompt::GROUP as u32 }
                     else { self.model.experts().experts() });
-                let gu_role = self.registry.role(self.model.prompt.program_role(grouped_gu_key(layout.gu_type)?))?;
-                let down_role = self.registry.role(self.model.prompt.program_role(grouped_down_key(layout.down_type)?))?;
+                let prompt = &self.model.prompt;
+                let g = prompt.weights().geometry();
+                let wide = super::native_moe::wide(&g);
+                let (gu_key, down_key) = if wide {
+                    let find = |needle| prompt.find(&[needle]).ok_or(gpu::Error::Missing);
+                    (find("native_gu_multi_kernelILi23ELb0ELb0E")?, find("native_down_multi_kernelILi12ELb0E")?)
+                } else {
+                    (grouped_gu_key(layout.gu_type)?, grouped_down_key(layout.down_type)?)
+                };
+                let gu_role = self.registry.role(prompt.program_role(gu_key))?;
+                let down_role = self.registry.role(prompt.program_role(down_key))?;
                 let args = Grouped {
                     pointers: p.groups.pointers.address(),
                     starts: p.groups.starts.address(),
@@ -1232,14 +1242,27 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     layout,
                     output: p.hidden.address(),
                 };
-                sink(Command::Kernel { role: (gu_role, None, &[], &[]), parameters: args.parameters().bytes(), grid: [f.ff / 32, grid_y, 1], block: [512, 1, 1], shared: 0 })?;
+                let hidden = if wide {
+                    // gate and up floats, then the Q8_1 rows the down kernel reads.
+                    let elements = rows * g.top_k * g.ff;
+                    let (gate, up) = (p.hidden.address(), p.hidden.address() + u64::from(elements) * 4);
+                    let q81 = up + u64::from(elements) * 4;
+                    let parameters = Grouped { output: gate, ..args }.parameters_with(Some(up));
+                    sink(Command::Kernel { role: (gu_role, None, &[], &[]), parameters: parameters.bytes(), grid: [(2 * f.ff).div_ceil(8), grid_y, 1], block: [256, 1, 1], shared: 0 })?;
+                    let swiglu = Recipe::arguments::<256>([(8, gate), (8, up), (8, q81), (4, u64::from(elements))]);
+                    sink(Command::Kernel { role: (self.registry.role(prompt.program_role(super::native_moe::SWIGLU_KEY))?, None, &[], &[]), parameters: swiglu.bytes(), grid: [elements.div_ceil(256), 1, 1], block: [256, 1, 1], shared: 0 })?;
+                    q81
+                } else {
+                    sink(Command::Kernel { role: (gu_role, None, &[], &[]), parameters: args.parameters().bytes(), grid: [f.ff / 32, grid_y, 1], block: [512, 1, 1], shared: 0 })?;
+                    p.hidden.address()
+                };
                 let args = Grouped {
                     entries: p.groups.destinations.address(),
-                    input: p.hidden.address(),
+                    input: hidden,
                     output: p.routed.address(),
                     ..args
                 };
-                let down_rows = if f.down_type == 20 { 32 } else { 16 };
+                let down_rows = if wide { 8 } else if f.down_type == 20 { 32 } else { 16 };
                 sink(Command::Kernel { role: (down_role, None, &[], &[]), parameters: args.parameters().bytes(), grid: [f.n.div_ceil(down_rows), grid_y, 1], block: [256, 1, 1], shared: 0 })
             }
             "shared" => {

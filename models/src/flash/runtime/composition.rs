@@ -128,9 +128,7 @@ impl<'a> CompositionLayout<'a> {
         // The stream-k fixup, when needed, has one tile per actual compute unit.
         let mut device = [Span::default(); 4];
         for (slot, size) in device.iter_mut().zip([
-            super::super::native_mmvq::q8_bytes(g.ff * rows)
-                .checked_mul(u64::from(g.top_k))
-                .ok_or(Error::Capacity)?,
+            super::super::native_moe::hidden_bytes(&g, rows),
             fixup,
             // Original grouped staged walk: two sixteen-Expert intervals.
             // The next copies never overwrite the interval compute still reads.
