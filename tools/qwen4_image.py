@@ -31,6 +31,16 @@ def recipe(pack, catalog, shards, tokenizer, cubins):
     return source
 
 
+def tokenizer_receipt(tokenizer):
+    """The image.json fields kernels.capture reads, taken from a plain HF directory's config.json
+    (the language model's nested `text_config` when present) and tokenizer.json."""
+    tokenizer = Path(tokenizer)
+    config = json.loads((tokenizer / 'config.json').read_text())
+    text = config.get('text_config', config)
+    return dict(tokenizer=str(tokenizer / 'tokenizer.json'), model=tokenizer.name, vocab=text['vocab_size'],
+                bos=text.get('bos_token_id'), eos=text.get('eos_token_id'))
+
+
 def assemble(pack, shards, tokenizer, output, boot_disk=None):
     """Build cubins, catalogue, recipe, cold inputs and flash-parts.raw in the new directory `output`."""
     import qwen4_kernels
@@ -43,7 +53,7 @@ def assemble(pack, shards, tokenizer, output, boot_disk=None):
         # A plain tokenizer directory (tokenizer.json) is described by a receipt written next to the build.
         described = output / 'tokenizer'
         described.mkdir()
-        (described / 'image.json').write_text(json.dumps(dict(tokenizer=str(tokenizer / 'tokenizer.json'))) + '\n')
+        (described / 'image.json').write_text(json.dumps(tokenizer_receipt(tokenizer)) + '\n')
         tokenizer = described
     produce = lambda *argv: json.loads(subprocess.run([sys.executable, '-m', 'kernels.capture', *argv], cwd=ROOT,
                                                       stdout=subprocess.PIPE, text=True, check=True).stdout)

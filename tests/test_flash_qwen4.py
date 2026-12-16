@@ -219,6 +219,16 @@ class AssemblyRecipe(unittest.TestCase):
         self.assertEqual(arguments[arguments.index('--max-context') + 1], '262144')
 
 
+class TokenizerReceipt(unittest.TestCase):
+    def test_plain_directory_with_nested_text_config(self):
+        import qwen4_image
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'config.json').write_text(json.dumps(dict(text_config=dict(vocab_size=248320, bos_token_id=248044, eos_token_id=248046))))
+            receipt = qwen4_image.tokenizer_receipt(d)
+        self.assertEqual((receipt['model'], receipt['vocab'], receipt['bos'], receipt['eos']), (Path(d).name, 248320, 248044, 248046))
+        self.assertEqual(receipt['tokenizer'], d + '/tokenizer.json')
+
+
 class ArchRecords(unittest.TestCase):
     def test_graphs_and_recipe_of_the_geometry_without_a_draft(self):
         from tools.arch import flash
