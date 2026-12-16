@@ -124,13 +124,12 @@ It builds the three cubins (`qwen4_kernels.py`), the catalogue
 (`gguf_catalog.py`), a recipe (the retained Flash source recipe with this
 catalogue, the shards, the tokenizer and the cubins as prompt kernel modules,
 and no speculation arguments), runs `kernels.capture flash` and `parts`, and
-writes `NEW_DIR/image.json` with `model_disks` = the new `flash-parts.raw`, then
-the source pack. Serve it with `tools/serve.py --image NEW_DIR/image.json`
+writes `NEW_DIR/image.json` with `model_disks` = the source pack, then the new
+`flash-parts.raw` (the boot builder's order). Serve it with `tools/serve.py --image NEW_DIR/image.json`
 (needs `--boot-disk`, or pass the boot disk as `--image` with repeated
 `--model-disk`); `smoke_serve.py` checks the running endpoint as for any model.
-The pack stays readonly and is never copied. Whether the guest expects the parts
-disk before the pack is settled by the boot builder; repeat `--model-disk` in
-that order to override the receipt. The recipe's `programs.prepare` call is the one
+The pack stays readonly and is never copied. `--tokenizer` takes either a
+prepared directory with `image.json` or a plain one holding `tokenizer.json`. The recipe's `programs.prepare` call is the one
 `tests/test_flash_qwen4.py` exercises on the real shards.
 
 Qwen4-35B-A3B decode kernel inventory (n=2048, hc=4, top_k=8, lr=256,

@@ -38,6 +38,13 @@ def assemble(pack, shards, tokenizer, output, boot_disk=None):
     output.mkdir(parents=True)
     pack = Path(pack).resolve()
     cubins = qwen4_kernels.build(output / 'cubins')
+    tokenizer = Path(tokenizer).resolve()
+    if not (tokenizer / 'image.json').exists():
+        # A plain tokenizer directory (tokenizer.json) is described by a receipt written next to the build.
+        described = output / 'tokenizer'
+        described.mkdir()
+        (described / 'image.json').write_text(json.dumps(dict(tokenizer=str(tokenizer / 'tokenizer.json'))) + '\n')
+        tokenizer = described
     produce = lambda *argv: json.loads(subprocess.run([sys.executable, '-m', 'kernels.capture', *argv], cwd=ROOT,
                                                       stdout=subprocess.PIPE, text=True, check=True).stdout)
     subprocess.run([sys.executable, str(ROOT / 'tools/gguf_catalog.py'), '--pack', str(pack), '--output', str(output / 'catalog'),
@@ -47,7 +54,7 @@ def assemble(pack, shards, tokenizer, output, boot_disk=None):
     parts = produce('parts', '--weights', str(pack), *(['--programs', report['programs']] if report['programs'] else []),
                     '--initializer', report['initializer'], '--output', str(output / 'parts'))
     receipt = dict(disk=str(Path(boot_disk).resolve()) if boot_disk else None,
-                   model_disks=[dict(path=parts['path']), dict(path=str(pack))])
+                   model_disks=[dict(path=str(pack)), dict(path=parts['path'])])
     (output / 'image.json').write_text(json.dumps(receipt, indent=2) + '\n')
     return receipt
 
@@ -56,7 +63,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pack', type=Path, required=True, help='ext4 disk holding the two GGUF shards')
     parser.add_argument('--gguf', action='append', required=True, help='GGUF path inside the disk, in shard order (two)')
-    parser.add_argument('--tokenizer', type=Path, required=True, help='tokenizer directory with image.json')
+    parser.add_argument('--tokenizer', type=Path, required=True, help='tokenizer directory with image.json, or a plain one with tokenizer.json')
     parser.add_argument('--boot-disk', type=Path, help='UEFI boot disk to record for tools/serve.py')
     parser.add_argument('--output', type=Path, required=True, help='new directory')
     args = parser.parse_args()
