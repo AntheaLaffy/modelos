@@ -611,10 +611,17 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "native_router" => {
                 let (logits, ids, weights) = (range(0)?, range(1)?, range(2)?);
-                let entry = role(if rows == 1 { 263 } else { 264 })?;
+                let g = self.model.prompt().weights().geometry();
+                // The 256-expert, top-8 router always takes the row count.
+                let topk = g.experts == 256 && g.top_k == 8;
+                let entry = if topk {
+                    role(self.model.prompt().find(&["route_topk"]).ok_or(gpu::Error::Missing)?)?
+                } else {
+                    role(if rows == 1 { 263 } else { 264 })?
+                };
                 let args = Recipe::arguments::<256>([
                     (8, logits.address()), (8, ids.address()), (8, weights.address()),
-                ].into_iter().chain((rows > 1).then_some((4, u64::from(rows)))));
+                ].into_iter().chain((topk || rows > 1).then_some((4, u64::from(rows)))));
                 sink(Command::Kernel { role: (entry, None, &[], &[]), parameters: args.bytes(), grid: [rows.div_ceil(8), 1, 1], block: [32, 8, 1], shared: 0 })
             }
             "resident_plan" if self.plans.get(layer as usize).is_some_and(|p| !p.device_plan) => Ok(()),
