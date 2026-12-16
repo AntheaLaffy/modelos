@@ -47,11 +47,11 @@ def configured(**fields):
  data['initialized_bytes']+=4
  args=['--max-context',sys.argv[1],'--batch',sys.argv[2],'--spec','4','--suffix-draft','0']
  if sys.argv[3]=='1':args+=['--mtp','/model/mtp/rt']
- fields['live']=native(g,args,cache_blob=1<<20)
+ fields['live']=native(g,args,cache_blob=int(sys.argv[4]))
  return encode(**fields)
 with patch.object(flash_image,'directory',configured):
- sys.stdout.buffer.write(flash_image.registered_footer(g,1<<20,mtp=sys.argv[3]=='1',prompt=prompt,head=False))
-"#).args([context.to_string(), banks.to_string(), u8::from(draft).to_string()])
+ sys.stdout.buffer.write(flash_image.registered_footer(g,int(sys.argv[4]),mtp=sys.argv[3]=='1',prompt=prompt,head=False))
+"#).args([context.to_string(), banks.to_string(), u8::from(draft).to_string(), crate::flash::Model::parse(&input).unwrap().live().plan.cache_blob.to_string()])
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
         .spawn().unwrap();
     child

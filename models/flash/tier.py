@@ -102,7 +102,9 @@ def native_catalogue(geometry,objects, *, arguments=()):
         declarations.append((roles[0],roles[2],n,ff))
     unique=list(dict.fromkeys(declarations))
     layouts=dict(zip(unique,original_formats(unique),strict=True))
-    ranks=profile_ranks(arguments,experts)
+    # Without a profile every Expert is a candidate in layer-major order, so
+    # the VRAM cache and the RAM seed still fill (a zero rank names none).
+    ranks=profile_ranks(arguments,experts) or {(l,e):l*experts+e+1 for l in range(layers) for e in range(experts)}
     formats=bytearray();entries=bytearray()
     for layer,shape in enumerate(declarations):
         layout=layouts[shape]

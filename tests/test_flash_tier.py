@@ -91,8 +91,18 @@ class TierProfile(unittest.TestCase):
                 preferred.append(after[-1])
             self.assertEqual(preferred, [0, 2, 0, 3, 0, 1])
 
-    def test_unprofiled_source_keeps_legacy_zero_preference(self):
+    def test_unprofiled_native_source_ranks_every_expert_layer_major(self):
         self.assertEqual(tier.profile_ranks(['--expert-cache', 'auto'], 512), {})
+        geometry=dict(layers=2,experts=3,n=1024,ff=256)
+        objects={'tensor/per_layer_token_embd.weight':dict(key=1)}
+        for layer in range(2):
+            for role,shape in [('gate',[1024,256,3]),('up',[1024,256,3]),('down',[256,1024,3])]:
+                objects[f'tensor/blk.{layer}.ffn_{role}_exps.weight']=dict(key=len(objects)+1,dtype=8,shape=shape,bytes=0)
+        from kernels.capture.image import catalog
+        objects={k:(dict(v,bytes=catalog.tensor_bytes(v['dtype'],v['shape'])) if 'shape' in v else v) for k,v in objects.items()}
+        payload=tier.encode({},geometry,objects,native=True)
+        h=tier.HEADER.unpack_from(payload)
+        self.assertEqual([tier.INITIAL.unpack_from(payload,h[7]+n*tier.INITIAL.size)[2] for n in range(6)],[1,2,3,4,5,6])
 
 
 if __name__ == '__main__':
