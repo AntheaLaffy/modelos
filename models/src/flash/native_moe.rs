@@ -116,11 +116,13 @@ mod grouped_tests;
 pub(crate) const COMBINE_KEY: u32 = 279;
 /// Qwen4-35B-A3B (n = 2048, top_k = 8) decode kernels, found by name in the
 /// Image: gate/up as separate full-warp kernels, the Q4_K down, the top-8 combine
-/// and the n = 2048 PLE post-ops. Flash-Next keeps its fixed keys above.
-pub(crate) const QWEN4_KERNELS: [&[&str]; 9] = [
+/// and the n = 2048 PLE post-ops, decode and prompt batch forms. Flash-Next keeps its fixed keys above.
+pub(crate) const QWEN4_KERNELS: [&[&str]; 13] = [
     &[QWEN4_GU], &["native_gu_multi_kernelILi23ELb0ELb1E"], &[QWEN4_DOWN], &["native_down_multi_kernelILi12ELb1E"],
     &[QWEN4_COMBINE], &["qwen4_ple_cu", "gate_kernel"], &["qwen4_ple_cu", "broadcast_kernel"],
     &["qwen4_ple_cu", "conv_residual_kernel"], &["qwen4_ple_cu", "history_advance_kernel"],
+    &["qwen4_ple_cu", "rms_rep_kernel"], &["qwen4_ple_cu", "broadcast_batch_kernel"],
+    &["qwen4_ple_cu", "conv_residual_batch_kernel"], &["qwen4_ple_cu", "history_batch_kernel"],
 ];
 const QWEN4_GU: &str = "native_gu_multi_kernelILi23ELb0ELb0E";
 const QWEN4_DOWN: &str = "native_down_multi_kernelILi12ELb0E";
