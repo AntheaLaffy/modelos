@@ -357,7 +357,7 @@ fn serve(live: &mut Live, now: u64) -> bool {
                 if ordinal == 0 {
                     match unsafe { crate::engine::first_instance() } {
                         Some(id) => id,
-                        None => break,
+                        None => continue,
                     }
                 } else {
                     ordinal
