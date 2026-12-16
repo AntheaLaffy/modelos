@@ -88,7 +88,7 @@ class ServeReadinessTests(unittest.TestCase):
 
 
 @contextmanager
-def wire_reply(body, media='text/event-stream'):
+def wire_reply(body, media='text/event-stream', length=None):
     """Exercise the real HTTP chunk decoder over a socket with fragmented UTF-8."""
     client, peer = socket.socketpair()
     with client, peer:
@@ -97,10 +97,13 @@ def wire_reply(body, media='text/event-stream'):
                           for i in range(0, len(body), 7))
         wire = (f'HTTP/1.1 200 OK\r\nContent-Type: {media}\r\nTransfer-Encoding: chunked\r\n\r\n'.encode()
                 + chunks + b'0\r\n\r\n')
+        if length is not None:
+            wire = f'HTTP/1.1 200 OK\r\nContent-Type: {media}\r\nContent-Length: {length}\r\n\r\n'.encode() + body
 
         def send():
             try:
                 peer.sendall(wire)
+                peer.shutdown(socket.SHUT_WR)
             except OSError:
                 pass
 
@@ -122,6 +125,21 @@ def sse_chunk(content='', reason=None):
 
 
 class ServeSmokeTests(unittest.TestCase):
+    def test_content_length_must_be_satisfied_even_with_complete_content(self):
+        row = dict(object='chat.completion', choices=[dict(index=0, message=dict(content='4'), finish_reason='stop')])
+        cases = [
+            (b'healthy', 'text/plain', read_body),
+            (json.dumps(row).encode(), 'application/json', completion),
+            (sse_chunk('4') + sse_chunk(reason='stop') + b'data: [DONE]\n\n', 'text/event-stream', stream),
+        ]
+        for body, media, decode in cases:
+            with self.subTest(media=media):
+                with wire_reply(body, media, length=len(body)) as reply:
+                    self.assertTrue(decode(reply))
+                with wire_reply(body, media, length=len(body) + 7) as reply:
+                    with self.assertRaisesRegex(ValueError, 'Content-Length'):
+                        decode(reply)
+
     def test_stream_uses_http_chunks_and_sse_delimiters_independently(self):
         body = b': heartbeat\r\n\r\n' + sse_chunk('四') + sse_chunk(reason='stop') + b'data: [DONE]\n\n'
         with wire_reply(body) as reply:

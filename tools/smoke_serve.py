@@ -39,6 +39,7 @@ def request(url, path, timeout, body=None):
 def read_body(reply):
     body = reply.read(LIMIT + 1)
     require(len(body) <= LIMIT, 'Response exceeds 4 MiB')
+    require(reply.length in (None, 0), 'HTTP response ended before Content-Length')
     return body.decode('utf-8')
 
 
@@ -56,6 +57,7 @@ def events(reply):
         size += len(raw)
         require(size <= LIMIT, 'SSE exceeds 4 MiB')
         if not raw:
+            require(reply.length in (None, 0), 'HTTP response ended before Content-Length')
             require(not data, 'SSE event lacks a blank-line delimiter')
             return
         require(raw.endswith(b'\n'), 'Unterminated SSE line')

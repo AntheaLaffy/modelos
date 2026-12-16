@@ -263,7 +263,9 @@ checked again even if an earlier check fails. This verifies continued service,
 not internal resource accounting or cancellation timing.
 
 Each connection uses `--timeout` seconds per blocking socket operation (60 by
-default); bodies and complete SSE streams are limited to 4 MiB. The base URL
+default); bodies and complete SSE streams are limited to 4 MiB. Responses must
+satisfy their advertised `Content-Length`, even if JSON or SSE content is
+already complete. The base URL
 must be an HTTP(S) origin without credentials, a path prefix or query. The
 command starts no guest, builds nothing and installs no scheduled checks.
 It prints one JSON report containing `pass_` and per-check results/errors;
