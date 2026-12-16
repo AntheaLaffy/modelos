@@ -1439,7 +1439,8 @@ impl<'c> Resources<'c> {
     pub(crate) unsafe fn reclaim_unused(&mut self, space: &mut Space<'_>, instance: &mut crate::engine::objects::Instance<'_>) -> Result<bool> {
         if !self.done { return Ok(false); }
         let Some(tail) = self.tail.as_deref_mut() else { return Ok(false); };
-        let pool = (&mut *self.pool).as_mut().ok_or(Error::State)?;
+        // A parked Image retired its KV pool; there is nothing to reclaim.
+        let Some(pool) = (&mut *self.pool).as_mut() else { return Ok(false); };
         let range = tail.range;
         let starting = !tail.reclaiming;
         if starting {
