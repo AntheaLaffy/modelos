@@ -386,8 +386,20 @@ fn serve(live: &mut Live, now: u64) -> bool {
             continue;
         };
         let parked = match instance.state() {
+            // A transient KV block move closes admission for a few milliseconds.
+            crate::InstanceState::Ready if instance.kv_placement => {
+                instance.note_waiting_deadline(connections[index].request_deadline);
+                continue;
+            }
             crate::InstanceState::Ready => false,
             crate::InstanceState::Retained => true,
+            crate::InstanceState::Retired
+                if matches!(connections[index].route, crate::server::http::Route::OpenAi(_)) =>
+            {
+                connections[index].refusal = Some(Refusal::Unavailable);
+                connections[index].phase = Phase::Adopt;
+                continue;
+            }
             _ => {
                 instance.note_waiting_deadline(connections[index].request_deadline);
                 continue;
@@ -429,6 +441,7 @@ fn serve(live: &mut Live, now: u64) -> bool {
         }
         if instance.state() != crate::InstanceState::Ready {
             instance.note_waiting_deadline(connections[index].request_deadline);
+            continue;
         }
         let before = connections[index].admitted_rows;
         let outcome = crate::server::serve::admit_body(
