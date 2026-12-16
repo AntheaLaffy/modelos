@@ -308,6 +308,12 @@ NATIVE_QWEN4_KERNELS += [
                          ('conv_residual','conv_residual_batch'), ('history_rows','history_batch'))
 ]
 
+# The 256-expert, top-8 router the Qwen4 decode path dispatches (the retained route kernel picks ten).
+NATIVE_QWEN4_KERNELS.append(('native_router_topk_256_8', '6strata7kernels', 'route_topk', 'ILi256ELi8EE', 'qwen4_router_cu'))
+
+# A retained source file's Qwen4 build (tools/qwen4_kernels.py) is named differently in the mangled names.
+QWEN4_SOURCES = {'qsa_decode_attn_cu': 'qwen4_qsa_decode_cu', 'qsa_prompt_attn_cu': 'qwen4_qsa_prompt_cu'}
+
 NATIVE_MTP_HEAD_KERNELS = [
     ('mtp_top_probability', '6strata7kernels', 'row_top_prob_split_kernel', '', 'verify_kernels_cu'),
     ('mtp_map_ids', '6strata7kernels', 'map_ids_kernel', '', 'verify_kernels_cu'),
@@ -376,6 +382,9 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     device = (struct.unpack_from('<I', found[0], 0x30)[0] >> 8) & 0xff
     table = mmq_table(directory, device, sorted(set(expert_types) | ({8} if kernel_modules else set())))
     kernels = list(KERNELS)
+    if any('qwen4_prefill_cu' in name for module in found for name in functions(module)):
+        # Qwen4-35B-A3B's 256 experts fill eight registers a lane: route_kernel<8> is the prompt router.
+        kernels = [(*row[:3], 'ILi8EE') if row[0] == 'route16' else row for row in kernels]
     if kernel_modules:
         kernels += DRAFT_KERNELS+NATIVE_HC_KERNELS+NATIVE_GDN_KERNELS
     if native_mmvq:
@@ -418,7 +427,10 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
                              if space else '^' + re.escape(ident) +
                              ('' if ident.startswith('_Z') and ident.endswith('EE') else '$'))
         hits = sorted({(m, f) for m, fs in enumerate(names) for f in fs
-                       if pattern.search(f) and (not source or source[0] in f)})
+                       if pattern.search(f) and (not source or source[0] in f or QWEN4_SOURCES.get(source[0], '\0') in f)})
+        # A Qwen4 build of a retained kernel (tools/qwen4_kernels.py) replaces the retained one.
+        if len({f for _, f in hits}) > 1 and any('_qwen4_' in f for _, f in hits):
+            hits = [h for h in hits if '_qwen4_' in h[1]]
         # A global template instantiated in several modules is one kernel:
         # take it from a module already loaded, else the first.
         if len({f for _, f in hits}) == 1 and len(hits) > 1:

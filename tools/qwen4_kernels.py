@@ -17,8 +17,15 @@ for the Blackwell device (sm_120) from wrappers written next to the output:
   Strata's own library builds (``mul_mat_q_case<GGML_TYPE_Q4_K>``), from the same
   headers the MMQ configuration table reads.
 
-native_gr_postops.cu, native_gr_norm.cu and the router take n at run time, so
-the retained modules serve n=2048 for them.
+* ``qwen4_prefill.cubin``: prefill/kernels.cu (the prompt path's gated-residual, GDN,
+  MoE and attention kernels) compiled for N=2048, LR=256, HV=32, C=8192, top_k=8,
+  n_ff=512 and 16 query heads. ``route_kernel<8>`` is the 256-expert, top-8 router.
+* ``qwen4_qsa_prompt.cubin`` and ``qwen4_qsa_decode.cubin``: the prompt and decode QSA
+  attention with 8 query heads per KV head.
+* ``qwen4_router.cubin``: native_router.cu with ``route_topk<256, 8>`` instantiated.
+
+native_gr_postops.cu and native_gr_norm.cu take n at run time, so the retained
+modules serve n=2048 for them.
 """
 import argparse
 import re
@@ -27,6 +34,8 @@ import tempfile
 from pathlib import Path
 
 from tools.paths import paths
+
+NAMES = ('qwen4_decode', 'qwen4_ple', 'qwen4_mmq', 'qwen4_prefill', 'qwen4_qsa_prompt', 'qwen4_qsa_decode', 'qwen4_router')
 
 DECODE = '''#include "iq_kernels.cu"
 namespace strata::kernels { namespace {
@@ -73,8 +82,33 @@ def build_mmq(nvcc, tmp, out):
                     '-o', str(out / 'qwen4_mmq.cubin'), str(source)], check=True)
 
 
+# Qwen4-35B-A3B's value for each compiled-geometry field that differs from Flash-Next's.
+GEOMETRY = dict(n_embd=2048, n_layers=40, ssm_v_heads=32, ssm_conv_channels=8192, ssm_value_dim=4096,
+                n_head=16, hc_lr=256, n_expert=256, n_expert_used=8, n_ff=512, n_ff_shexp=512)
+
+
+def patched(text, start, end, old, new):
+    """`text` with `old` replaced by `new` between the markers `start` and `end`."""
+    a, b = text.index(start), text.index(end)
+    if a > b or not re.search(old, text[a:b]):
+        raise ValueError(f'{start} no longer holds {old}')
+    return text[:a] + re.sub(old, new, text[a:b]) + text[b:]
+
+
+def prefill_source(text):
+    """prefill/kernels.cu with its Flash-Next constants replaced by Qwen4-35B-A3B's."""
+    old = 'constexpr int N = 2560, HC = 4, D = N * HC, LR = 320;\nconstexpr int S = 128, HK = 16, HV = 48, C = 10240;'
+    if old not in text:
+        raise ValueError('kernels.cu no longer fixes its geometry')
+    text = text.replace(old, 'constexpr int N = 2048, HC = 4, D = N * HC, LR = 256;\nconstexpr int S = 128, HK = 16, HV = 32, C = 8192;')
+    text = patched(text, 'template <int REG>\n__global__ void route_kernel', '// Strata blob', r'\b10\b', '8')
+    text = patched(text, '__global__ void swiglu_pair_kernel', '__global__ void gather_rows16_kernel', r'\b640\b', '512')
+    text = patched(text, '__global__ void moe_combine_kernel', '__global__ void rms_rows_kernel', r'\b10\b', '8')
+    return patched(text, '__global__ void split_q_kernel', '__global__ void kv_append_kernel', r'\b24\b', '16')
+
+
 def build(out):
-    """Write qwen4_decode.cubin, qwen4_ple.cubin and qwen4_mmq.cubin into the directory `out`."""
+    """Write every Qwen4 cubin (NAMES) into the directory `out`."""
     strata = paths['baselines'] / 'strata'
     nvcc = paths['state'] / 'assets/cuda-13.5.0/bin/nvcc'
     kernels = strata / 'src/kernels/cuda'
@@ -94,16 +128,40 @@ def build(out):
         (tmp / 'qwen4_ple.cu').write_text(postops.replace('N = 2560', 'N = 2048')
                                           + '\nnamespace strata::kernels { namespace {\n' + history.group() + '} }\n')
         (tmp / 'qwen4_decode.cu').write_text(DECODE)
-        common = [str(nvcc), '-cubin', '-arch=sm_120', '-std=c++20', '-w', '-I', str(tmp / 'inc'),
-                  '-I', str(strata / 'include'), '-I', str(kernels), '-I', str(strata / 'third_party/ggml')]
-        for name in ('qwen4_decode', 'qwen4_ple'):
-            subprocess.run(common + ['-o', str(out / f'{name}.cubin'), str(tmp / f'{name}.cu')], check=True)
+        # Geometry for the sources that assert core/geometry.hpp: a header found before Strata's own.
+        geometry = (strata / 'include/strata/core/geometry.hpp').read_text()
+        for field, value in GEOMETRY.items():
+            geometry, count = re.subn(rf'(int64_t {field} = )\d+;', rf'\g<1>{value};', geometry)
+            if count != 1:
+                raise ValueError(f'geometry.hpp no longer declares {field}')
+        (tmp / 'geometry/strata/core').mkdir(parents=True)
+        (tmp / 'geometry/strata/core/geometry.hpp').write_text(geometry)
+        (tmp / 'qwen4_prefill.cu').write_text(prefill_source((strata / 'src/prefill/kernels.cu').read_text()))
+        for name, source in (('qsa_prompt', 'qsa_prompt_attn'), ('qsa_decode', 'qsa_decode_attn')):
+            text = (kernels / f'{source}.cu').read_text()
+            if 'constexpr int G = 12;' not in text:
+                raise ValueError(f'{source}.cu no longer fixes G = 12')
+            text = text.replace('constexpr int G = 12;', 'constexpr int G = 8;')
+            if name == 'qsa_decode':
+                # The gfx906 attn_chunk_kernel_v3 reads a cell's twelve probabilities as three float4; with eight
+                # it must still compile (no role launches it).
+                text = patched(text, 'const float4 p2 = *reinterpret_cast', 'for (int h = 0; h < G; ++h) acc[h] = fmaf(pr[h]',
+                               r'const float4 p2 = [^\n]*\n|, p2\.x, p2\.y, p2\.z, p2\.w', '')
+            (tmp / f'qwen4_{name}.cu').write_text(text)
+        (tmp / 'qwen4_router.cu').write_text('#include "native_router.cu"\nnamespace strata::kernels { namespace {\n'
+            'template __global__ void route_topk<256, 8>(const float*, int32_t*, float*, int);\n} }\n')
+        flags = [str(nvcc), '-cubin', '-arch=sm_120', '-std=c++20', '-w']
+        includes = ['-I', str(strata / 'include'), '-I', str(kernels), '-I', str(strata / 'third_party/ggml')]
+        for name in NAMES[:2]:
+            subprocess.run(flags + ['-I', str(tmp / 'inc')] + includes + ['-o', str(out / f'{name}.cubin'), str(tmp / f'{name}.cu')], check=True)
+        for name in NAMES[3:]:
+            subprocess.run(flags + ['-I', str(tmp / 'geometry')] + includes + ['-o', str(out / f'{name}.cubin'), str(tmp / f'{name}.cu')], check=True)
         build_mmq(nvcc, tmp, out)
-    return [out / 'qwen4_decode.cubin', out / 'qwen4_ple.cubin', out / 'qwen4_mmq.cubin']
+    return [out / f'{name}.cubin' for name in NAMES]
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('out', type=Path, help='directory replaced by the three cubins')
+    parser.add_argument('out', type=Path, help='directory replaced by the cubins')
     for cubin in build(parser.parse_args().out):
         print(cubin)

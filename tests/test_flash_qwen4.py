@@ -298,6 +298,10 @@ class Qwen4DecodeKernels(unittest.TestCase):
             for role, space, ident, targs, source in programs.NATIVE_QWEN4_KERNELS:
                 self.assertTrue(any(source in n and f'{len(ident)}{ident}{targs}' in n for n in image['names']), role)
             self.assertTrue(any(n.startswith('_Z9mul_mat_qIL9ggml_type12E') for n in image['names']))
+            # Roles with a Qwen4 build (prefill, QSA attention) resolve to it, not to the Flash-Next module.
+            roles = [row[0] for row in programs.STABLE_KERNELS]
+            for role in ('route16', 'swiglu_pair', 'moe_combine', 'split_q', 'gate_attn', 'prompt_attn', 'native_attn_chunks_1'):
+                self.assertIn('_qwen4_', image['names'][roles.index(role)], role)
 
 
 class FlashParts(unittest.TestCase):

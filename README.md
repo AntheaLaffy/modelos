@@ -226,7 +226,7 @@ python3 tools/serve.py --image NEW_DIR/image.json --port 8000 --watchdog
 ```
 
 `--gguf` paths are inside the pack disk, in shard order, and `NEW_DIR` must
-not exist. The step builds the decode kernels (`tools/qwen4_kernels.py`) and
+not exist. The step builds the decode, prefill, QSA and router kernels (`tools/qwen4_kernels.py`) and
 the GGUF catalogue (`tools/gguf_catalog.py`) itself; see
 [operating tools](tools/README.md) for each. Serve and smoke-test it exactly
 as in the steps above.
