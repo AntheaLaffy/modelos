@@ -1565,7 +1565,8 @@ impl Vocabulary<'_, '_, '_> {
             (&|name| inputs.iter().find(|p| p.0.as_bytes() == name).map_or((0, 0), |p| p.1), bindings),
             &mut |step, bindings| {
                 let gpu::program::Step::Kernel { role, parameters, grid, block, shared } = step else { return Err(gpu::Error::Invalid) };
-                let entry = self.registry.role(role)?;
+                let prompt = self.model.prompt();
+                let entry = self.registry.role(super::native_moe::ple_role(prompt, &prompt.weights().geometry(), role)?)?;
                 sequence.kernel(entry.resources(), entry.template(), parameters, grid, block, shared, None, entry.vendor)?;
                 for (offset, port, base, scale) in bindings.filter(|p| p.1 != 0) {
                     sequence.argument(offset, port, base, scale)?;

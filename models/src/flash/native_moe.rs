@@ -139,6 +139,18 @@ pub(crate) fn combine_role(prompt: &super::prompt::Prompt<'_>, g: &super::weight
     if g.top_k == 10 { return Ok(COMBINE_KEY); }
     prompt.find(&[QWEN4_COMBINE]).ok_or(Error::Missing)
 }
+/// The recipes name the fixed n = 2560 PLE post-op kernels; an n = 2048 Image
+/// runs the same-named kernels built from the qwen4 PLE source instead.
+pub(crate) fn ple_role<'a>(prompt: &super::prompt::Prompt<'a>, g: &super::weights::Geometry, role: &'a [u8]) -> Result<&'a [u8]> {
+    const KERNELS: [&str; 8] = ["rms_rep_kernel", "gate_kernel", "broadcast_batch_kernel", "broadcast_kernel",
+        "conv_residual_batch_kernel", "conv_residual_kernel", "history_batch_kernel", "history_advance_kernel"];
+    if !wide(g) { return Ok(role); }
+    let name = (0..prompt.kernels()).find(|&i| prompt.program_role(i) == role)
+        .and_then(|i| prompt.kernel(i)).map_or("", |e| e.name);
+    if !name.contains("native_ple_postops_cu") && !name.contains("6_ple_cu") { return Ok(role); }
+    let kernel = KERNELS.iter().find(|k| name.contains(**k)).ok_or(Error::Missing)?;
+    prompt.find(&["qwen4_ple_cu", kernel]).map(|i| prompt.program_role(i)).ok_or(Error::Missing)
+}
 pub(crate) const EXPERT_QUANTIZE_KEY: u32 = 287;
 #[cfg(test)]
 #[path = "native_ffn_tests.rs"]
