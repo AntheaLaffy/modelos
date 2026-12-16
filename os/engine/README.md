@@ -82,8 +82,8 @@ The earliest token deadline selects the batch phase before phase fairness;
 equal deadlines retain rotation, and explicitly selected round-robin keeps phase fairness.
 Overdue prompt work takes a prompt-only turn so decode cannot spend its physical
 pass budget first. Other mixed turns keep decode before prompt in causal metadata.
-The existing trace records accepted node tickets as TRACE_STEP_POST and actual
-completions as TRACE_STEP_DONE; neither record substitutes for a device fence.
+The existing trace records a failed node completion as TRACE_STEP_DONE; per-Op
+posts and successes are not traced, which would flood the serial ring.
 
 The default policy object and its private core build once per Cargo profile,
 shared by the host feature/test variants under the same Cargo build lock.

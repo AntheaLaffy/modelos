@@ -25,10 +25,9 @@ an already accepted Step that has not fenced.
 - An overdue prompt selected by the default policy takes a prompt-only turn.
   Reserving a batch slot alone did not reserve its pass row/query budget when
   decode rows were allocated first. Other mixed turns retain causal row ordering.
-- The existing optional trace now records each accepted node as `TRACE_STEP_POST`
-  (`step`, `op`, `device`) and its real completion as `TRACE_STEP_DONE`
-  (`step`, `op`, `ok`). It has no per-poll scan or timeout completion. Join these
-  tickets to `TRACE_SUBMIT instance=... step=...` in the existing trace build.
+- The existing optional trace records a failed node completion as `TRACE_STEP_DONE`
+  (`step`, `op`, `ok=0`). It has no per-poll scan or timeout completion. Join it
+  to `TRACE_SUBMIT instance=... step=...` in the existing trace build.
 
 The previous wake-order comment at `2071172d0` records RQ1 count-6 on
 `a3895d9d4`: an 8B wake stood ahead of the 0.6B growth reactivations, and copy m03
