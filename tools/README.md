@@ -136,10 +136,19 @@ modules and `iq_kernels.cu`/`native_moe.cu`:
   an Image passes those modules. `native_gr_postops.cu`, `native_gr_norm.cu`
   (`native_gr_post`, `native_ple_norm`) and the router take n at run time and
   stay as retained.
-- Prompt-side gap: the `{12, 23}` main Experts need `mul_mat_q` for Q4_K
-  (type 12), which no retained Strata module holds, so `programs.prepare` for
-  the full model needs a module with that kernel (Strata's K-quant MMQ build
-  option) before it can run end to end; the test skips until one is retained.
+- Prompt side: the `{12, 23}` main Experts need `mul_mat_q` for Q4_K
+  (type 12). Strata keeps its K-quant MMQ instances in the separate library
+  `mmq_kq_lib.cu`, so no retained module holds them. `qwen4_mmq.cubin` (same
+  tool) instantiates `mul_mat_q_case<GGML_TYPE_Q4_K>` from the headers the MMQ
+  configuration table reads, giving every `mmq_12_*` and `fixup_12_*` role.
+  With it, `programs.prepare` packs the real two-shard model and the typed
+  Image reader accepts the result: every Qwen4-35B-A3B prompt and decode
+  kernel builds and packs end to end.
+- PLE recipe: the Image recipe (`tools/arch/flash.py`) names the PLE kernels by
+  the fixed ordinals of the n=2560 roles (`native_ple_{norm,gate,broadcast,conv,
+  history}`); the n=2048 roles are dynamic tail roles with no fixed ordinal, so
+  selecting them for `n == 2048` is part of the Rust gate work below. The
+  n=2560 recipe is unchanged.
 - Rust gates still to relax with those kernels: `mod.rs` geometry check,
   `lr == 320` when a draft is present, and the Rust launch geometry of the
   combine/PLE kernels.

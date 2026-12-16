@@ -1,6 +1,6 @@
 """Build the Qwen4-35B-A3B decode kernels that no retained Strata module holds.
 
-The sources stay untouched under baselines/strata. Two small cubins are built
+The sources stay untouched under baselines/strata. Three small cubins are built
 for the Blackwell device (sm_120) from wrappers written next to the output:
 
 * ``qwen4_decode.cubin``: ``native_down_multi_kernel<12, sub16>`` (Q4_K down)
@@ -10,6 +10,12 @@ for the Blackwell device (sm_120) from wrappers written next to the output:
   replaced by 2048 (its ``constexpr int N`` and the geometry headers), plus
   ``history_advance_kernel`` taken verbatim from ple.cu, whose geometry
   (``NG_HC_DIM``) then follows the patched ngram.hpp.
+
+* ``qwen4_mmq.cubin``: the Q4_K (type 12) prompt MMQ kernels, ``mul_mat_q`` and
+  ``mul_mat_q_stream_k_fixup``. Strata keeps its K-quant MMQ instances in the separate
+  library mmq_kq_lib.cu, so no retained module holds them. The instance is the one
+  Strata's own library builds (``mul_mat_q_case<GGML_TYPE_Q4_K>``), from the same
+  headers the MMQ configuration table reads.
 
 native_gr_postops.cu, native_gr_norm.cu and the router take n at run time, so
 the retained modules serve n=2048 for them.
@@ -54,8 +60,21 @@ __global__ void combine_k8_vec4(const float4* __restrict__ parts4, const float* 
 '''
 
 
+def build_mmq(nvcc, tmp, out):
+    """Compile the Q4_K MMQ instance for sm_120 with the flags the configuration table uses."""
+    overlay = paths['offload_legacy_state'] / 'annotated-build/ggml-tq-overlay'
+    ggml = paths['llama_source'] / 'ggml'
+    source = tmp / 'qwen4_mmq.cu'
+    source.write_text('#include "mmq.cuh"\nDECL_MMQ_CASE(GGML_TYPE_Q4_K);\n')
+    includes = [overlay, overlay / 'include', ggml / 'include', ggml / 'src', ggml / 'src/ggml-cuda',
+                paths['offload_legacy_state'] / 'annotated-source/include']
+    subprocess.run([str(nvcc), '-cubin', '-arch=sm_120', '-std=c++20', '-w', '-DSTRATA_MMQ_TQ=1', '-DSTRATA_Q6K_EXPERTS=1',
+                    '--extended-lambda', '-use_fast_math', *['-I' + str(i) for i in includes],
+                    '-o', str(out / 'qwen4_mmq.cubin'), str(source)], check=True)
+
+
 def build(out):
-    """Write qwen4_decode.cubin and qwen4_ple.cubin into the directory `out`."""
+    """Write qwen4_decode.cubin, qwen4_ple.cubin and qwen4_mmq.cubin into the directory `out`."""
     strata = paths['baselines'] / 'strata'
     nvcc = paths['state'] / 'assets/cuda-13.5.0/bin/nvcc'
     kernels = strata / 'src/kernels/cuda'
@@ -79,11 +98,12 @@ def build(out):
                   '-I', str(strata / 'include'), '-I', str(kernels), '-I', str(strata / 'third_party/ggml')]
         for name in ('qwen4_decode', 'qwen4_ple'):
             subprocess.run(common + ['-o', str(out / f'{name}.cubin'), str(tmp / f'{name}.cu')], check=True)
-    return [out / 'qwen4_decode.cubin', out / 'qwen4_ple.cubin']
+        build_mmq(nvcc, tmp, out)
+    return [out / 'qwen4_decode.cubin', out / 'qwen4_ple.cubin', out / 'qwen4_mmq.cubin']
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('out', type=Path, help='directory replaced by the two cubins')
+    parser.add_argument('out', type=Path, help='directory replaced by the three cubins')
     for cubin in build(parser.parse_args().out):
         print(cubin)

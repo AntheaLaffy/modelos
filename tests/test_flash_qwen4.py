@@ -226,9 +226,6 @@ class Qwen4DecodeKernels(unittest.TestCase):
         retained = [source['prefill_executable'], *source['prefill_gemm_modules'], *source['prefill_kernel_modules']]
         if not all(Path(p).is_file() for p in retained) or not all(f.exists() for f in SHARDS):
             self.skipTest('retained Strata modules or the real Qwen4-35B-A3B weights are not on this host')
-        modules = [*programs.modules(source['prefill_executable']), *(Path(p).read_bytes() for p in retained[1:])]
-        if not any('mul_mat_qIL9ggml_type12E' in f for m in modules for f in programs.functions(m)):
-            self.skipTest('no retained module holds the Q4_K MMQ kernel the {12, 23} experts need')
         import qwen4_kernels
         pack = Pack(b'', FIRST.parent)
         catalog, names = gguf_catalog.build(pack, [f.name for f in SHARDS], 32 << 30)
@@ -247,4 +244,6 @@ class Qwen4DecodeKernels(unittest.TestCase):
             self.assertEqual(decoded.returncode, 0, decoded.stderr)
             image = json.loads(decoded.stdout)
             self.assertEqual(image['kernels'], summary['kernels'])
-            self.assertTrue({r[0] for r in programs.NATIVE_QWEN4_KERNELS} <= set(image['names']))
+            for role, space, ident, targs, source in programs.NATIVE_QWEN4_KERNELS:
+                self.assertTrue(any(source in n and f'{len(ident)}{ident}{targs}' in n for n in image['names']), role)
+            self.assertTrue(any(n.startswith('_Z9mul_mat_qIL9ggml_type12E') for n in image['names']))
