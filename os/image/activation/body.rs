@@ -770,7 +770,9 @@ impl Body {
             // Device queue records are small RAM allocations too. Open the
             // weight port only after the mandatory arenas, or its own metadata
             // could split the very gap the largest arena was admitted against.
-            if self.weight != 0 || self.resident.wanted_chunks() != 0 {
+            // A model with a RAM expert tier reads its missed Experts through
+            // this disk even when the wake loads no weights itself.
+            if self.weight != 0 || self.resident.wanted_chunks() != 0 || model.ram_tier().is_some() {
                 let device = match self.segment {
                     ModelSource::Graph { source_device, .. } => source_device,
                     _ => return Err(Error::Invalid),
