@@ -1130,9 +1130,9 @@ impl Retained {
             if !instance.engine.prefix.is_idle() {
                 return None;
             }
-            // An overdue wake closes a dynamic donor's admission even within
-            // its floor. Accepted Requests drain; explicit caps keep their bytes.
-            let borrow = (tier == crate::memory::Tier::Vram && overdue
+            // An overdue wake drains RAM donors too: capped weight tails can
+            // otherwise keep a cold wake blocked indefinitely. VRAM caps stay set.
+            let borrow = (overdue
                 || (demanded || tier == crate::memory::Tier::Ram || instance.state() == crate::InstanceState::Drained)
                     && !instance.holds_requests() && instance.pending_state_tokens() == 0)
                 && (tier == crate::memory::Tier::Ram || crate::engine::owner::registry::explicit_vram_share(owner.instance).is_ok_and(|share| share.is_none()));
@@ -1158,7 +1158,7 @@ impl Retained {
                 let id = owner.instance;
                 let instance = crate::engine::owner::registry::get(id).ok()?;
                 (matches!(instance.state(), crate::InstanceState::Ready | crate::InstanceState::Drained | crate::InstanceState::Retained)
-                    && !instance.holds_requests() && instance.pending_state_tokens() == 0)
+                    && (overdue || !instance.holds_requests() && instance.pending_state_tokens() == 0))
                     .then(|| crate::platform::objects::with_memory(|m| m.owned(id, tier).1))
             }).fold(crate::platform::objects::with_memory(|m| m.stats(tier).free_bytes), u64::saturating_add);
             // Even returning all eligible bytes cannot fit this wake. Leave
@@ -1172,10 +1172,10 @@ impl Retained {
                 .ok()
                 .and_then(|i| crate::engine::policy::budget::worth(i.budget_measured(now)))
         };
-        // Try every idle donor before asking busy VRAM donors to drain their
+        // Try every idle donor before asking busy donors to drain their
         // accepted Requests. Advance by the same heat/value/recency/slot key.
         for draining in [false, true] {
-            if draining && tier != crate::memory::Tier::Vram { break; }
+            if draining && tier == crate::memory::Tier::Ram && !overdue { break; }
             let mut after = None;
             while let Some(key) = self.slots.iter().enumerate()
                 .filter_map(|(index, owner)| candidate(index, owner))

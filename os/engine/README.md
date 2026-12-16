@@ -75,7 +75,10 @@ First binding reuses the registered policy object and installs its initial table
 reactivation resets the same policy counters before installing the table.
 New Instances use deadline ordering for initial and queued activation. A queued
 request ages after one measured wake of lateness; expired wake deadlines precede
-new in-share arrivals. An accepted Request ages after one measured Step of
+new in-share arrivals. An overdue RAM wake can also drain busy donors after
+idle reclamation, provided their RAM covers the wake. Accepted Requests finish
+before their backing is reclaimed, and explicit VRAM shares stay set.
+An accepted Request ages after one measured Step of
 lateness. The oldest aged Instance stops yielding to shorter Steps and receives
 the high runlist; conflicting shared/captured channels drain before posting it.
 The earliest token deadline selects the batch phase before phase fairness;
