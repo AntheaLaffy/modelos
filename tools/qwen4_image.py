@@ -45,7 +45,7 @@ def assemble(pack, shards, tokenizer, output, boot_disk=None):
     """Build cubins, catalogue, recipe, cold inputs and flash-parts.raw in the new directory `output`."""
     import qwen4_kernels
     output = Path(output)
-    output.mkdir(parents=True)
+    output.mkdir(parents=True, exist_ok=True)
     pack = Path(pack).resolve()
     cubins = qwen4_kernels.build(output / 'cubins')
     tokenizer = Path(tokenizer).resolve()
@@ -55,14 +55,15 @@ def assemble(pack, shards, tokenizer, output, boot_disk=None):
         described.mkdir()
         (described / 'image.json').write_text(json.dumps(tokenizer_receipt(tokenizer)) + '\n')
         tokenizer = described
-    produce = lambda *argv: json.loads(subprocess.run([sys.executable, '-m', 'kernels.capture', *argv], cwd=ROOT,
-                                                      stdout=subprocess.PIPE, text=True, check=True).stdout)
+    produce = lambda *argv: subprocess.run([sys.executable, '-m', 'kernels.capture', *argv], cwd=ROOT,
+                                           stdout=subprocess.PIPE, text=True, check=True).stdout
     subprocess.run([sys.executable, str(ROOT / 'tools/gguf_catalog.py'), '--pack', str(pack), '--output', str(output / 'catalog'),
                     *[a for shard in shards for a in ('--gguf', shard)]], check=True, stdout=subprocess.DEVNULL)
     (output / 'recipe.json').write_text(json.dumps(recipe(pack, output / 'catalog', shards, tokenizer, cubins), indent=2) + '\n')
-    report = produce('flash', str(output / 'recipe.json'), '--output', str(output / 'inputs'))
-    parts = produce('parts', '--weights', str(pack), *(['--programs', report['programs']] if report['programs'] else []),
-                    '--initializer', report['initializer'], '--output', str(output / 'parts'))
+    report = json.loads(produce('flash', str(output / 'recipe.json'), '--output', str(output / 'inputs')))
+    produce('parts', '--weights', str(pack), *(['--programs', report['programs']] if report['programs'] else []),
+            '--initializer', report['initializer'], '--output', str(output / 'parts'))
+    parts = json.loads((output / 'parts/flash-parts.json').read_text())
     receipt = dict(disk=str(Path(boot_disk).resolve()) if boot_disk else None,
                    model_disks=[dict(path=str(pack)), dict(path=parts['path'])])
     (output / 'image.json').write_text(json.dumps(receipt, indent=2) + '\n')

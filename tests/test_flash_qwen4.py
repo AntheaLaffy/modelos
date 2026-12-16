@@ -225,8 +225,22 @@ class TokenizerReceipt(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / 'config.json').write_text(json.dumps(dict(text_config=dict(vocab_size=248320, bos_token_id=248044, eos_token_id=248046))))
             receipt = qwen4_image.tokenizer_receipt(d)
-        self.assertEqual((receipt['model'], receipt['vocab'], receipt['bos'], receipt['eos']), (Path(d).name, 248320, 248044, 248046))
-        self.assertEqual(receipt['tokenizer'], d + '/tokenizer.json')
+        self.assertEqual((receipt['model'], receipt['vocab'], receipt['bos'], receipt['eos'], receipt['tokenizer']),
+                         (Path(d).name, 248320, 248044, 248046, d + '/tokenizer.json'))
+
+    def test_assemble_reads_the_parts_receipt_when_stdout_is_empty(self):
+        import qwen4_image
+        def run(argv, **_):
+            out = Path(argv[argv.index('--output') + 1]) if '--output' in argv else None
+            if 'parts' in argv:
+                (out / 'flash-parts.json').parent.mkdir(exist_ok=True)
+                (out / 'flash-parts.json').write_text(json.dumps(dict(path='/p/flash-parts.raw')))
+            return subprocess.CompletedProcess(argv, 0, json.dumps(dict(programs=None, initializer='/i')) if 'flash' in argv else '')
+        with tempfile.TemporaryDirectory() as d, patch('qwen4_kernels.build', return_value=[]), patch('subprocess.run', run):
+            (Path(d) / 'tok').mkdir()
+            (Path(d) / 'tok/image.json').write_text('{}')
+            receipt = qwen4_image.assemble('/pack', ['a', 'b'], Path(d) / 'tok', Path(d) / 'out')
+        self.assertEqual(receipt['model_disks'][1]['path'], '/p/flash-parts.raw')
 
 
 class ArchRecords(unittest.TestCase):
