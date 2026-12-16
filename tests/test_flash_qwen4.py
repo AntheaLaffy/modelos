@@ -284,3 +284,36 @@ class Qwen4DecodeKernels(unittest.TestCase):
             for role, space, ident, targs, source in programs.NATIVE_QWEN4_KERNELS:
                 self.assertTrue(any(source in n and f'{len(ident)}{ident}{targs}' in n for n in image['names']), role)
             self.assertTrue(any(n.startswith('_Z9mul_mat_qIL9ggml_type12E') for n in image['names']))
+
+
+class FlashParts(unittest.TestCase):
+    """The build's graph refresh and identity read accept a 40-layer v7 Image without a draft."""
+
+    def test_graphs_and_identity_of_a_ple_image_without_a_draft(self):
+        from kernels.capture.image.flash_parts import model_identity, prepare
+        from models.flash.weights import GEOMETRY as FIELDS, GLOBALS, ROLES
+        from tests.support.flash_image import programs, source_catalog, tensors
+        from tests.support.flash_image import encode as footer
+        from tests.test_flash_parts import inputs
+        from tools.arch.flash import catalogue, from_weights
+        geometry = dict(zip((f for f, _ in FIELDS), (40, 2048, 4, 256, 128, 16, 32, 4096, 4, 256, 8, 512,
+                                                      16, 2, 256, 4, 128, 512, 4, 64)))
+        row = [(0x2000, 0, 2048, 1, 0)] + [None] * (len(ROLES) - 1)
+        data = weights.encode([row] * 40, [(0x1000, 0, 2048, 512, 0)] * len(GLOBALS), [], geometry,
+                              eps=1e-6, rope_base=1e7, ple_scale=0x3d000000, attn_scale=0x3d3504f3,
+                              blocks=[(8, 32, 34)], aliases=[(1, 1 << 32)], ple_vocab=VOCAB,
+                              execution=dict(rotary=dict.fromkeys((*weights.ROTARY_FIELDS, 'mrope', 'cos', 'sin'), 0), ple_conv=0, gdn_conv_offset=0))
+        self.assertEqual(struct.unpack_from('<8sI', data), (b'MOSWGT01', 7))
+        live = bytearray(1024)
+        struct.pack_into('<I', live, 24, 8)
+        struct.pack_into('<I', live, 720, 1)
+        graphs = from_weights(data, 4096, 4, chunk=512, live=bytes(live), captured=False,
+                              mmq=[(12, 0, 64, 128, 256, 1, 16384, 0, 0, 1)], roles={})
+        self.assertTrue(all(graphs[-3:]))
+        self.assertEqual(graphs[-6:-3][2:], [b''])
+        self.assertEqual(len(catalogue(graphs, 0)) % 8, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pack, code, init = inputs(root)
+            parts = prepare(pack, code, init, root / 'parts')
+            self.assertEqual(model_identity(parts)['name'], 'Flash')
