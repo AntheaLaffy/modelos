@@ -76,6 +76,9 @@ impl Format {
                 row(h, Q8_0_BLOCK, Q8_0_BYTES)?,
                 Q8_0_ALIGN,
             ),
+            12 if self.gate_up != 40 => {
+                (row(h, Q8_K_BLOCK, Q4_K_BYTES)?, row(h, Q8_K_BLOCK, Q8_K_BYTES)?, Q8_K_ALIGN)
+            }
             42 if self.gate_up != 40 && h <= Q2_CAPACITY => {
                 (row(h, Q2_BLOCK, Q2_BLOCK_BYTES)?, Q2_BYTES, Q2_ALIGN)
             }
@@ -140,6 +143,7 @@ pub unsafe fn expert(
                 let x = hidden.as_ptr().add(token * format.hidden);
                 let q = hidden_quantized.as_mut_ptr().add(token * layout.hidden_bytes).cast();
                 if format.down == 42 { ffi::quantize_q2(x, format.hidden as i32, q); }
+                else if format.down == 12 { ffi::quantize_q8_k(x, q, format.hidden as i64); }
                 else { ffi::quantize_q8_0(x, q, format.hidden as i64); }
             }
         } else {
@@ -216,10 +220,11 @@ pub unsafe fn expert(
                         r0,
                         r1,
                     );
-                } else if singleton {
+                } else if singleton || format.down == 12 {
+                    let one = if format.down == 12 { ffi::q4_k_down_one } else { ffi::iq_down_one };
                     for t in 0..count {
                         for r in r0..r1 {
-                            ffi::iq_down_one(
+                            one(
                                 format.hidden as i32,
                                 output[t].add(r as usize),
                                 0,

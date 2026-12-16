@@ -119,6 +119,10 @@ mod vendor_absent {
     extern "C" fn absent_9() {
         panic!("vendor CPU entry is not linked in a lib test")
     }
+    #[export_name = "mos_cpu_ggml_vec_dot_q4_K_q8_K"]
+    extern "C" fn absent_12() {
+        panic!("vendor CPU entry is not linked in a lib test")
+    }
     #[export_name = "_ZN6strata7kernels3cpu19act_quant_q8_1_avx2EPKfiRNS1_4ActQE"]
     extern "C" fn absent_10() {
         panic!("vendor CPU entry is not linked in a lib test")

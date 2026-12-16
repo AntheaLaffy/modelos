@@ -80,6 +80,7 @@ def emit_abi(destination):
         'Q8_0_ALIGN': 'alignof(block_q8_0)',
         'Q8_K_BLOCK': 'QK_K', 'Q8_K_BYTES': 'sizeof(block_q8_K)',
         'Q8_K_ALIGN': 'alignof(block_q8_K)',
+        'Q4_K_BYTES': 'sizeof(block_q4_K)',
         'NVFP4_BLOCK': 'QK_NVFP4', 'NVFP4_BYTES': 'sizeof(block_nvfp4)',
         'IQ4_NL_BLOCK': 'QK4_NL', 'IQ4_NL_BYTES': 'sizeof(block_iq4_nl)',
     }
@@ -158,12 +159,13 @@ with (state/'cpu-build.lock').open('a') as lock:
             '_ZN6strata7kernels3cpu23iq256_gu_rows_exact_oneEiPKhmmiPKvPfii',
             '_ZN6strata7kernels3cpu27q2_0_gguf_rows_multi_avx2_vEbPKhmiPKPKNS1_4ActQEiPKPfii',
             'ggml_vec_dot_iq4_nl_q8_0',
+            'ggml_vec_dot_q4_K_q8_K',
             'dequantize_row_iq4_nl',
             'quantize_row_q8_0') for part in ('-u', symbol)],
         *(str(x) for x in objects),
         '-o', str(linked)], check=True, env=env)
     names = ['getenv', 'atoi', 'strtol', '__cxa_guard_acquire', '__cxa_guard_release', '__cxa_guard_abort',
-             'ggml_abort', 'quantize_row_q8_0', 'ggml_vec_dot_iq4_nl_q8_0', 'ggml_table_f32_f16', 'expf', '__exp2f_data',
+             'ggml_abort', 'quantize_row_q8_0', 'ggml_vec_dot_iq4_nl_q8_0', 'ggml_vec_dot_q4_K_q8_K', 'ggml_table_f32_f16', 'expf', '__exp2f_data',
              '__math_oflowf', '__math_uflowf', '__math_xflowf']
     symbols = {line.split()[0] for line in subprocess.check_output(['nm', '-P', str(linked)], text=True).splitlines() if line.split()}
     command = ['objcopy']

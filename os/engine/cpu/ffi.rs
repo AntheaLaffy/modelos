@@ -85,6 +85,17 @@ extern "C" {
         input_stride: usize,
         rows: i32,
     );
+    #[link_name = "mos_cpu_ggml_vec_dot_q4_K_q8_K"]
+    pub fn q4_k_down_one(
+        n: i32,
+        output: *mut f32,
+        output_stride: usize,
+        weights: *const c_void,
+        weight_stride: usize,
+        input: *const c_void,
+        input_stride: usize,
+        rows: i32,
+    );
     #[link_name = "_ZN6strata7kernels3cpu19act_quant_q8_1_avx2EPKfiRNS1_4ActQE"]
     pub fn quantize_q2(input: *const f32, n: i32, output: *mut c_void);
     #[link_name = "_ZN6strata7kernels3cpu27q2_0_gguf_rows_multi_avx2_vEbPKhmiPKPKNS1_4ActQEiPKPfii"]
