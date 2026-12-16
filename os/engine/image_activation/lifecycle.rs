@@ -874,6 +874,13 @@ impl Retained {
             )]);
             owned = owned.saturating_add(held);
         }
+        // An Instance never measured (its first activation) would get only its
+        // floor of RAM and start with no expert cache beside a measured peer
+        // (RQ1-large count-2: the colocated Flash seeded 0 experts into RAM).
+        // It weighs as the most valuable peer until its own wake measures it.
+        if let Some(top) = self.claims.iter().filter_map(|c| c[0].value).max() {
+            for claim in self.claims.iter_mut().filter(|c| c[0].value.is_none()) { claim[0].value = Some(top); }
+        }
         let divisible = objects::with_memory(|m| {
             m.stats(crate::memory::Tier::Ram).free_bytes.saturating_add(owned).saturating_sub(m.held())
         });
