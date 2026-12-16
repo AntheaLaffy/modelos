@@ -1403,6 +1403,8 @@ impl<'a> Instance<'a> {
             return self.engine.submit_batch(&[], &mut self.loaded, &self.policy_inputs)
                 .map(|_| true).map_err(|error| self.reset(b"ROLE_TRAINING_RESET image=", error));
         }
+        // A shared COPY channel is leased or faulting: retry on the next owner turn.
+        if self.engine.copy_pool.is_some_and(|pool| unsafe { pool.saturated() }) { return Ok(false); }
         if self.prepare_step()? { self.last_active_ns = now; }
         let Some((_, _, _)) = self.engine.planned_slot.as_ref() else { return Ok(false) };
         let n = self.engine.program_planner.as_ref().unwrap().intent().entries.len();

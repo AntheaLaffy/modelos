@@ -59,6 +59,14 @@ impl<'a> Pool<'a> {
     pub unsafe fn take(&'a self, control: bool) -> Option<Lease<'a>> {
         self.take_matching(control, |_| true)
     }
+    /// Whether independent COPY channels exist yet none is idle right now.
+    /// # Safety
+    /// Serialized with every other pool user.
+    pub unsafe fn saturated(&self) -> bool {
+        let slots = &*self.slots.get();
+        self.table.independent && !slots.is_empty() && !slots.iter().flatten()
+            .any(|t| t.channel.views() == 1 && !t.channel.in_flight())
+    }
     /// The same checkout for a control's actual hardware requirements, such
     /// as privileged HOST methods and its retained ticket-storage capacity.
     /// # Safety
