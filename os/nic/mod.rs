@@ -99,6 +99,13 @@ unsafe fn device() -> &'static mut Device {
     &mut *core::ptr::addr_of_mut!(DEVICE)
 }
 
+/// Name the failing stage on the boot log, since every one is `Error::Engine`:
+/// 1 capabilities, 2 reset, 3 `FEATURES_OK`, 4 and 5 queue 0 and 1 binding.
+fn fail(site: u64) -> Error {
+    crate::log::note(b"ROLE_NIC_INIT_ERROR", &[(b" site=", site)]);
+    Error::Engine
+}
+
 /// Take the device, negotiate, and bring both queues up.
 ///
 /// The MAC it returns is the device's, which is why `NET_F_MAC` is required:
@@ -117,7 +124,7 @@ pub unsafe fn init(mac: &mut [u8]) -> Result<(), Error> {
     device.transport.bdf = bdf;
     // Decode memory and accept DMA, before any BAR is read as an address.
     pci::command(bdf, 0x0003, 0);
-    virtio::map_capabilities(bdf, &mut device.transport).map_err(|_| Error::Engine)?;
+    virtio::map_capabilities(bdf, &mut device.transport).map_err(|_| fail(1))?;
     let transport = &mut device.transport;
     let common = transport.common;
     // Reset, and require the device to report that it finished.
@@ -126,7 +133,7 @@ pub unsafe fn init(mac: &mut [u8]) -> Result<(), Error> {
     while virtio::registers::read8(common, virtio::common::DEVICE_STATUS) != 0 {
         if retry == 1000 {
             // It never reported the reset finished: uncertain, not a refusal.
-            return Err(Error::Engine);
+            return Err(fail(2));
         }
         retry += 1;
         for _ in 0..1000 {
@@ -151,7 +158,7 @@ pub unsafe fn init(mac: &mut [u8]) -> Result<(), Error> {
     virtio::registers::write32(common, virtio::common::GUEST_FEATURE_SELECT, 1);
     virtio::registers::write32(common, virtio::common::GUEST_FEATURE, VERSION_1);
     virtio::registers::write16(common, virtio::common::MSIX_CONFIG, NO_VECTOR);
-    virtio::features_ok(transport).map_err(|_| Error::Engine)?;
+    virtio::features_ok(transport).map_err(|_| fail(3))?;
     if virtio::queue_count(transport) < 2 {
         return Err(Error::Invalid);
     }
@@ -188,7 +195,7 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), Error> {
         0,
         &mut nic.queue,
     )
-    .map_err(|_| Error::Engine)?;
+    .map_err(|_| fail(4 + index as u64))?;
     // The receive ring is only as large as the device accepted.
     let buffer_bytes = num as usize * BUFFER_BYTES;
     let held =
