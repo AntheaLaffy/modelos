@@ -925,6 +925,10 @@ impl Retained {
             let (fault, binding) = self.faults.pop_front().unwrap();
             let Some(owner) = self.slots.iter_mut().find(|o| o.suspended.is_none()
                 && o.resources.as_ref().is_some_and(|r| r.access_channel(&binding))) else {
+                crate::log::note(
+                    b"ROLE_GPU_FAULT unmatched channel=",
+                    &[(b"", binding.channel), (b" address=", fault.address)],
+                );
                 continue;
             };
             let instance = owner.instance;
