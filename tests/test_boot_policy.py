@@ -11,12 +11,14 @@ from eval.boot import attach_policy,policy_input
 
 class PolicyObject(unittest.TestCase):
     def test_actual_object_is_accepted_by_the_production_policy_loader(self):
-        subprocess.run(['cargo','rustc','--manifest-path','models/Cargo.toml','--offline',
-            '--example','flash-window-policy','--release','--','-C','link-arg=-nostartfiles'],check=True)
-        subprocess.run(['cargo','build','--manifest-path','models/Cargo.toml','--offline',
-            '--example','flash-image-decoder'],check=True)
-        output=subprocess.check_output(['/workspaces/core/mtp-build/cargo/debug/examples/flash-image-decoder',
-            '--policy','/workspaces/core/mtp-build/cargo/release/examples/libflash_window_policy.so'],text=True)
+        def build(*command,tail=()):
+            lines=subprocess.check_output(['cargo',*command,'--manifest-path','models/Cargo.toml','--offline',
+                '--message-format=json',*tail],text=True).splitlines()
+            return [Path(f) for line in lines for f in json.loads(line).get('filenames',[])]
+        policy=build('rustc','--example','flash-window-policy','--release',tail=('--','-C','link-arg=-nostartfiles'))
+        decoder=build('build','--example','flash-image-decoder')
+        output=subprocess.check_output([[f for f in decoder if f.name=='flash-image-decoder'][0],
+            '--policy',[f for f in policy if f.name=='libflash_window_policy.so'][0]],text=True)
         admitted=json.loads(output)
         self.assertGreater(admitted['version'],0)
         self.assertGreater(admitted['mapped_bytes'],0)

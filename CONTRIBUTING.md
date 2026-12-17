@@ -5,9 +5,8 @@ Welcome! Read [`AGENTS.md`](AGENTS.md) and the [design](docs/design.md) first.
 
 ## Workspace resources
 
-- `/workspaces/repository` remains the shared checkout on `main`; never edit it
-  directly. Develop in a short-lived feature worktree under
-  `/workspaces/worktrees/`, with a TTL strictly `<3h`, and remove it once the PR
+- The main checkout stays on `main`; never edit it directly. Develop in a
+  short-lived feature worktree outside it, with a TTL strictly `<3h`, and remove it once the PR
   is opened or updated. No clones, copied source trees, or stashes.
 - Never revert a commit; fix forward with a new commit (operator quote 288:
   "不许 revert 提交"; quote 321: "c不许分支、不许 stash, 不许 revert 我说的").
@@ -23,9 +22,9 @@ named `fix/*`, `perf/*`, `feat/*`, `chore/*`, or `docs/*` and a Pull Request aga
 `main`.
 
 ```sh
-git -C /workspaces/repository fetch origin main
-git -C /workspaces/repository worktree add -b fix/short-description /workspaces/worktrees/short-description origin/main
-cd /workspaces/worktrees/short-description
+git fetch origin main
+git worktree add -b fix/short-description ../short-description origin/main
+cd ../short-description
 # edit, build, test
 unset RUST_MIN_STACK
 git add <explicit paths>
@@ -43,8 +42,8 @@ lines `<= 0` unless explicitly approved; avoid fake mocks and unrelated refactor
 Once the PR is opened or updated, leave the worktree and remove it:
 
 ```sh
-cd /workspaces
-git -C /workspaces/repository worktree remove /workspaces/worktrees/short-description
+cd ../<main-checkout>
+git worktree remove ../short-description
 ```
 
 Ensure `ModelOS tests` (`unit`) CI passes. Same-repository PRs run unit CI;
