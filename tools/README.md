@@ -72,11 +72,11 @@ capture a GPU, start a guest, or run inference. Use the Workspace's queued
 ```bash
 python3 tools/pack_image.py pack --weights WEIGHTS_DIR --programs PROGRAMS_DIR \
   --numerical NUMERICAL.json --catalog models/catalog/qwen3-0.6b.toml \
-  --output IMAGE_DIR --receipt /workspaces/modelos/jobs/PACK_JOB/pack.json
+  --output IMAGE_DIR --receipt PACK_JOB/pack.json
 python3 tools/pack_image.py verify IMAGE_DIR \
-  --receipt /workspaces/modelos/jobs/PACK_JOB/verify.json
-python3 tools/pack_image.py boot-tape-check /workspaces/core/mtp-build/image.json \
-  --receipt /workspaces/modelos/jobs/PACK_JOB/boot-tape.json
+  --receipt PACK_JOB/verify.json
+python3 tools/pack_image.py boot-tape-check BUILD_DIR/image.json \
+  --receipt PACK_JOB/boot-tape.json
 ```
 
 Create `PACK_JOB` first. `pack --dry-run` prints the producer argument vector
@@ -192,8 +192,8 @@ readiness. No SHA digest is computed.
 ## Serve a prepared Image
 
 ```bash
-python3 tools/serve.py --image /workspaces/core/mtp-build/build-done.json --port 8000 --dry-run
-python3 tools/serve.py --image /workspaces/core/mtp-build/build-done.json --port 8000 --watchdog
+python3 tools/serve.py --image BUILD_DIR/build-done.json --port 8000 --dry-run
+python3 tools/serve.py --image BUILD_DIR/build-done.json --port 8000 --watchdog
 curl http://127.0.0.1:8000/v1/models
 curl http://127.0.0.1:8000/v1/models/MODEL_NAME_FROM_V1_MODELS
 curl http://127.0.0.1:8000/v1/chat/completions \
