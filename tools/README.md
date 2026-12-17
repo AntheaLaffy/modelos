@@ -292,6 +292,19 @@ terminal event. A fresh completion must then succeed. Health and readiness are
 checked again even if an earlier check fails. This verifies continued service,
 not internal resource accounting or cancellation timing.
 
+Two opt-in modes extend the default run without changing it. `--production`
+adds structured pass/skip/fail records (`production` in the JSON) for an `OPTIONS`
+CORS preflight, an omitted `max_tokens`, `[{"type":"text",...}]` content parts,
+`stream_options.include_usage`, `chat_template_kwargs.enable_thinking`, a
+`tools` plus `role: "tool"` round trip and non-greedy `temperature`/`top_p`.
+An HTTP 4xx refusal is recorded as `skip`; any other failure fails the run.
+`--soak-seconds N` streams concurrently (`--concurrency`, default 4 for a soak)
+over every id in `/v1/models`, aborting every fifth stream mid-flight. The `soak`
+object holds per-model completed/failed/disconnected counts, TTFT and TPOT
+p50/p95/p99 in ms, total tokens and tokens/s. After the drain it requires
+`modelos_active_requests` to reach 0 on `/metrics`. Any failed request, timeout,
+HTTP 5xx, model without a completion or leaked active request exits non-zero.
+
 Each connection uses `--timeout` seconds per blocking socket operation (60 by
 default); bodies and complete SSE streams are limited to 4 MiB. Responses must
 satisfy their advertised `Content-Length`, even if JSON or SSE content is

@@ -217,6 +217,95 @@ class ServeSmokeTests(unittest.TestCase):
             self.assertEqual(run.returncode, 2)
 
 
+@contextmanager
+def openai_server(leak=False, broken=None):
+    """A small OpenAI-style endpoint; `leak` pins an active request, `broken` answers 500 for that model."""
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+
+        def send(self, status, body=b'', media='application/json', **headers):
+            self.send_response(status)
+            self.send_header('Content-Type', media)
+            self.send_header('Content-Length', str(len(body)))
+            for key, value in headers.items():
+                self.send_header(key.replace('_', '-'), value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_OPTIONS(self):
+            self.send(204, Access_Control_Allow_Origin='*')
+
+        def do_GET(self):
+            if self.path == '/v1/models':
+                self.send(200, json.dumps(dict(object='list', data=[dict(id='a'), dict(id='b')])).encode())
+            else:
+                self.send(200, b'modelos_active_requests %d\n' % leak, 'text/plain')
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            if body['model'] == broken:
+                return self.send(500, b'boom')
+            reason = 'stop'
+            if not body.get('stream'):
+                message = dict(role='assistant', content='' if body.get('stop') else '4')
+                return self.send(200, json.dumps(dict(object='chat.completion', choices=[
+                    dict(index=0, message=message, finish_reason=reason)])).encode())
+            rows = [sse_chunk('4'), sse_chunk('4'), sse_chunk(reason='stop')]
+            if body.get('stream_options'):
+                rows.append(b'data: ' + json.dumps(dict(choices=[], usage=dict(completion_tokens=2))).encode() + b'\n\n')
+            payload = b''.join(rows) + b'data: [DONE]\n\n'
+            try:
+                self.send(200, payload, 'text/event-stream')
+            except OSError:
+                pass
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield f'http://127.0.0.1:{server.server_port}'
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+class ServeProductionTests(unittest.TestCase):
+    def run_smoke(self, url, *extra):
+        script = str(Path(__file__).resolve().parents[1] / 'tools/smoke_serve.py')
+        run = subprocess.run([sys.executable, script, url, '--timeout', '3', *extra],
+                             capture_output=True, text=True, timeout=60)
+        return run.returncode, json.loads(run.stdout)
+
+    def test_production_capabilities_are_recorded_and_baseline_is_unchanged(self):
+        with openai_server() as url:
+            code, plain = self.run_smoke(url)
+            self.assertEqual((code, 'production' in plain, 'soak' in plain), (0, False, False))
+            code, result = self.run_smoke(url, '--production')
+        self.assertEqual(code, 0, result)
+        self.assertEqual({row['status'] for row in result['production']}, {'pass'})
+        self.assertEqual(len(result['production']), 7)
+
+    def test_soak_reports_percentiles_for_every_model_and_fails_on_leak_or_5xx(self):
+        with openai_server() as url:
+            code, result = self.run_smoke(url, '--soak-seconds', '1')
+        soak = result['soak']
+        self.assertEqual((code, soak['concurrency'], soak['active_requests_after_drain']), (0, 4, 0))
+        self.assertTrue(all(row['completed'] and not row['failed'] for row in soak['models'].values()), soak)
+        self.assertTrue(soak['tokens'] and soak['ttft_ms']['p99'] is not None and soak['tpot_ms']['p50'] is not None)
+        with openai_server(leak=True) as url:
+            code, result = self.run_smoke(url, '--soak-seconds', '1', '--timeout', '1')
+        self.assertEqual(code, 1)
+        self.assertIn('active requests after drain', result['error'])
+        with openai_server(broken='b') as url:
+            code, result = self.run_smoke(url, '--soak-seconds', '1')
+        self.assertEqual(code, 1)
+        self.assertGreater(result['soak']['server_errors'], 0)
+        self.assertIn('HTTP 5xx', result['error'])
+
+
 class ServeModelDisksTests(unittest.TestCase):
     def test_receipt_attaches_boot_and_model_disks_in_order(self):
         with tempfile.TemporaryDirectory() as tmp:
