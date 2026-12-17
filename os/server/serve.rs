@@ -363,7 +363,12 @@ pub fn admit_body(
         Ok((admitted, refused, refused_demand))
     })();
     if admission.is_err() && connection.phase == Phase::Body && connection.text_id != 0 {
-        crate::server::text_binding::drop(connection.text_id);
+        // Every row of the prepared wire holds a decoder slot, not only the first.
+        let mut at = 4;
+        for _ in 0..scratch_words[3] {
+            crate::server::text_binding::drop(scratch_words[at]);
+            at += 3 + scratch_words[at + 1] as usize;
+        }
         connection.text_id = 0;
     }
     let (admitted, refused, refused_demand) = admission?;
