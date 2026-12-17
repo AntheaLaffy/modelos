@@ -13,6 +13,14 @@ ESP_TYPE = uuid.UUID('c12a7328-f81f-11d2-ba4b-00a0c93ec93b').bytes_le
 IMAGE_TYPE = uuid.UUID('c8f9d9b5-1323-4b19-a3a8-4d4f53494d47').bytes_le
 ESP_START = 2048
 ESP_SECTORS = 262144  # Minimum 128 MiB; grow for the actual EFI application.
+SBIN = '/usr/sbin:/sbin'  # Often absent from PATH in non-login shells.
+
+
+def mkfs_vfat():
+    found = shutil.which('mkfs.vfat') or shutil.which('mkfs.vfat', path=SBIN)
+    if not found:
+        raise RuntimeError('mkfs.vfat not found in PATH, /usr/sbin or /sbin; install dosfstools')
+    return found
 
 
 def prepare(kernel, output, image=None, *, metadata=None):
@@ -56,7 +64,7 @@ def prepare(kernel, output, image=None, *, metadata=None):
         esp = Path(tmp) / 'esp.fat'
         with esp.open('wb') as stream:
             stream.truncate(esp_sectors * 512)
-        subprocess.run(['mkfs.vfat', '-F', '32', '-n', 'MODELOS', str(esp)], check=True)
+        subprocess.run([mkfs_vfat(), '-F', '32', '-n', 'MODELOS', str(esp)], check=True)
         subprocess.run(['mmd', '-i', str(esp), '::/EFI', '::/EFI/BOOT'], check=True)
         subprocess.run(['mcopy', '-i', str(esp), str(kernel), '::/EFI/BOOT/BOOTX64.EFI'], check=True)
         with output.open('xb') as stream:
