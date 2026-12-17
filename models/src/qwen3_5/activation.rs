@@ -12,7 +12,7 @@ use crate::qwen3::execution::{activation::{Arguments, ExecutionLayout}, InputsLa
 use core::mem::size_of;
 use modelos_core::{
     model::{self as port, graph::ShapeClass},
-    Error, Result,
+    Result,
 };
 
 impl<'a> Model<'a, Schema<'a>> {

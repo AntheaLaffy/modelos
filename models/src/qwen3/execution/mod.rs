@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Qwen3 compiler resources on the one Engine/Step/GpuDevice path.
 //! No allocator, IO loop, fake activation or model-specific GPU implementation.
-use crate::qwen3::{self, native::model};
 pub use crate::qwen3::program::Source;
 extern crate alloc;
 use core::cell::UnsafeCell;
-use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{
         channel::Channel,
@@ -15,7 +13,7 @@ use modelos_core::{
         launch::LocalStorage,
     },
     image::modules::Registry,
-    Error, Image, Phase, Result, Work,
+    Error, Result,
 };
 pub(crate) mod mtp;
 pub mod preparation;

@@ -218,7 +218,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
     }
     fn seal_program_step(
         &mut self,
-        phase: Phase,
+        _phase: Phase,
         step: modelos_core::step::Step<'a>,
         plan: (
             modelos_core::engine::policy::batch::BatchIntent<'_>,

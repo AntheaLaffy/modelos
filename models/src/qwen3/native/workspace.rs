@@ -28,14 +28,14 @@ impl WorkspaceLayout {
     pub fn for_model(model: &Model<'_>) -> Self {
         let f = model.binding.directory().metadata();
         let (r, b, h) = (u64::from(f.rows), u64::from(f.batch), u64::from(f.hidden));
-        let query = (u64::from(f.query_heads) * u64::from(f.head_dim));
-        let kv = (u64::from(f.kv_heads) * u64::from(f.head_dim));
-        let packed = (query + (kv * 2));
+        let query = u64::from(f.query_heads) * u64::from(f.head_dim);
+        let kv = u64::from(f.kv_heads) * u64::from(f.head_dim);
+        let packed = query + (kv * 2);
         let intermediate = u64::from(f.intermediate);
         let vocab = u64::from(f.vocab);
-        let partial_rows = (r * intermediate);
-        let down_partials = ((r * h) * u64::from(DOWN_SPLITS));
-        let partial_outputs = (b * vocab);
+        let partial_rows = r * intermediate;
+        let down_partials = (r * h) * u64::from(DOWN_SPLITS);
+        let partial_outputs = b * vocab;
         let mut at = 0;
         let mut offsets = [0; 15];
         for (offset, (count, width)) in offsets.iter_mut().zip([

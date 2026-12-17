@@ -2,7 +2,7 @@
 //! Retained GPU-only hybrid passes in the engine's original Step.
 use crate::qwen;
 use super::{
-    read_cells, Binding, RetainedRound, Source,
+    read_cells, Binding, RetainedRound,
 };
 use crate::{
     qwen3_5::{self, forward::Wave, rounds::Rounds, speculation::Speculation, workspace::Buffer},

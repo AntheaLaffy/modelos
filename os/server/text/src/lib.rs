@@ -57,6 +57,9 @@ pub unsafe extern "C" fn mos_text_init(
     slots: usize,
     binding: usize,
 ) -> i32 {
+    if json.is_null() || binding == 0 {
+        return -1;
+    }
     tokenizers::utils::parallelism::set_parallelism(false);
     let input = std::slice::from_raw_parts(json, bytes);
     let table = unsafe { &mut *std::ptr::addr_of_mut!(TOKENIZERS) };
