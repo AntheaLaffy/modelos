@@ -207,7 +207,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let (saved, copy_count): (Vec<_>, _) = (slot.program.as_ref().unwrap().1.iter().filter(|c| c.destination == hidden.address()).map(|c| c.bytes).collect(), slot.program.as_ref().unwrap().1.len());
         assert_eq!(saved, [target_rows * geometry.hidden_row_bytes() as u32]);
         let mut step = native.seal_hybrid_program(modelos_core::step::Step::open(next_id(9001).unwrap(), batch), slot).unwrap();
-        let extra = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8 };
+        let extra = (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8;
         let Some(RetainedRound::Mtp(flight)) = native.retained.as_ref() else { panic!("flight"); };
         let copies = unsafe { core::slice::from_raw_parts(extra.add(Flight::layout().bytes).cast::<CopyOperands>(),
             Flight::copy_ports(&geometry, batch.len())) };
@@ -463,9 +463,9 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     unsafe { gpu.bind_batch_storage(owner_batch.as_mut_ptr(), owner_batch.len()); }
     gpu.bind_model(&mut runtime).ok().unwrap();
     let areas = preparation.slots.reserve().unwrap().storage();
-    let readback = unsafe { (base + (areas.readback.address() - preparation_map.virtual_address()) as usize) as *mut i64 };
-    let signal = unsafe { (base + (areas.signal.address() - preparation_map.virtual_address()) as usize) as *mut u32 };
-    let timing = unsafe { (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *mut u64 };
+    let readback = (base + (areas.readback.address() - preparation_map.virtual_address()) as usize) as *mut i64;
+    let signal = (base + (areas.signal.address() - preparation_map.virtual_address()) as usize) as *mut u32;
+    let timing = (base + (areas.extra.unwrap().address() - preparation_map.virtual_address()) as usize) as *mut u64;
     let mut policy = modelos_core::engine::policy::loaded::Policy::new(modelos_core::engine::policy::loaded::DEFAULT).unwrap();
     let mut batch = [work];
     let mut out = [u32::MAX];

@@ -6,7 +6,7 @@ use modelos_core::{
     disk::{BlockQueue, ExtentQueue, weights::SourceDisk},
     image::{BootSegment, Directory, ImageLoads, LoadBank, LoadSource, ModelSource, TensorBinding},
     memory::{Location, MemoryRegion, CoherentRam},
-    model::{Factory, Model},
+    model::Factory,
 };
 use std::{os::unix::fs::FileExt, sync::{Arc, atomic::{AtomicBool, Ordering}}, thread};
 
