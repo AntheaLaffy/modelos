@@ -188,7 +188,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
     let mut planner = Planner::new(16, 3).unwrap();
     let mut programs = Vec::new();
     let mut previous_readback: Option<u64> = None;
-    for (previous, requested_slot, target_rows, request_slot) in [(0,0,3,0),(1,1,2,1),(2,0,3,1),(3,1,2,0),(0,1,3,0)] {
+    for (previous, requested_slot, target_rows, request_slot) in [(0,0,3,0),(1,1,2,1),(2,0,1,1),(3,1,2,0),(0,1,3,0)] {
         let batch = &batches[request_slot];
         let work = batch[0];
         let ready = [ReadyRequest { work, ..ready[0] }];
@@ -235,10 +235,10 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
         let parameters = kernel_parameters(bytes, &push[..installed.push_words.len()],
             areas.descriptors.address());
         let attention: Vec<_> = parameters.iter().filter(|p| p.len() == 384 && p[380] == 1).map(|p| u32::from_le_bytes(p[376..380].try_into().unwrap())).collect();
-        let draft_blocks = [16, 1].map(|rows| (rows * (model.schema().facts().query_heads / model.schema().facts().kv_heads)).div_ceil(model.schema().program.fact(3)) * model.schema().facts().attention_maximum);
+        let draft_blocks = [model.schema().recipe.physical_rows(b"sample", target_rows).unwrap(), 1].map(|rows| (rows * (model.schema().facts().query_heads / model.schema().facts().kv_heads)).div_ceil(model.schema().program.fact(3)) * model.schema().facts().attention_maximum);
         assert_eq!(attention, [vec![1; geometry.layer_counts()[1] as usize], draft_blocks.to_vec()].concat());
         assert_eq!(parameters.iter().filter(|p| p.windows(8).any(|b| b == index_source.to_le_bytes())).count(), 2);
-        assert_eq!(parameters.iter().filter(|p| p.len() == 1064).map(|p| u32::from_le_bytes(p[32..36].try_into().unwrap())).collect::<Vec<_>>(), [16, 1, 1]);
+        assert_eq!(parameters.iter().filter(|p| p.len() == 1064).map(|p| u32::from_le_bytes(p[32..36].try_into().unwrap())).collect::<Vec<_>>(), [model.schema().recipe.physical_rows(b"sample", target_rows).unwrap(), 1, 1]);
         for offset in [0, PRIME_BANK * ROWS * 8, SECOND_BANK * ROWS * 8, COLUMN_BANK * ROWS * 8,
             RECURRENT_BANK * ROWS * 8, NEXT_BANK * ROWS * 8, IDENTITY * 8, RECURRENT_TABLE * 8, ACCEPTANCE * 8, METADATA * 8] {
             let address = areas.readback.address() + offset as u64;
@@ -275,7 +275,7 @@ fn gpu_accept_drafts_and_runtime_policy_reuse_both_step_slots() {
             };
             assert_eq!(push.windows(4).any(|w| w == [(source>>32) as u32, source as u32, (destination>>32) as u32, destination as u32]), previous != 0);
         }
-        if let Some(mut successor) = preparation.slots.reserve() {
+        if let Some(mut successor) = preparation.slots.reserve().filter(|_| target_rows > 1) {
             let before = (native.inputs.assigned.as_ptr(), native.inputs.reservation(work).writer(), bytes.to_vec());
             assert_eq!((native.drafts(Work { position: work.position + 1, ..work }).mtp_len, native.speculation(Work { position: work.position + 1, ..work }).previous), (2, 0));
             native.prepare_hybrid_program(rounds, Phase::Decode, &[Work { position: work.position + 1, ..work }], intent, &mut successor).unwrap();

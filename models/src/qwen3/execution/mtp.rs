@@ -284,14 +284,15 @@ impl<'a> Binding<'a> {
                 for pass in &passes[1..] {
                     round.passes |= 1 << (2 * i + usize::from(pass.pass - 1));
                 }
-                if phase == Phase::Decode && mtp {
-                    round.verify |= rows > 1;
-                }
                 let input = Work { count: rows, ..w };
                 round.work[i] = input;
                 round.keep[i] = rows;
                 if mtp {
                     round.states[i] = self.speculation(w);
+                    // A pending selection must restore state even for one input.
+                    if phase == Phase::Decode {
+                        round.verify |= rows > 1 || round.states[i].previous != 0;
+                    }
                     round.known[i] = if w.position < round.prompt[i] {
                         self.inputs.round_tokens(input)
                     } else {
