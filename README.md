@@ -227,7 +227,7 @@ python3 tools/serve.py --image NEW_DIR/image.json --profile offload --port 8000 
 
 `--gguf` paths are inside the pack disk, in shard order, and `NEW_DIR` must
 not exist. `--batch` sets the concurrent slots (default 4, range `1..=8`). The
-step materializes the BF16 dense weights, compiles the sm_120 kernels and builds the decode, prefill, QSA and router kernels (`tools/qwen4_kernels.py`) and
+step materializes the BF16 dense weights, compiles the sm_120 decode, prefill, QSA and router kernels (`tools/qwen4_kernels.py`) and
 the GGUF catalogue (`tools/gguf_catalog.py`) itself; see
 [operating tools](tools/README.md) for each. Serve and smoke-test it exactly
 as in the steps above.

@@ -19,29 +19,30 @@ and vhost-net access.
 GPU suites additionally need the frozen VFIO devices and the shared GPU lock.
 Do not change the [evaluation setup](osdi/plan.md) or baseline tuning.
 
-The current prepared integration uses:
+The current prepared integration uses the host roots named in [`paths.toml`](../paths.toml)
+(`BUILD_DIR`, `IMAGES_DIR`, `JOBS_DIR`, `SOURCES_DIR`, `ASSETS_DIR`, `MODELS_DIR` below):
 
-- The one Linux-derived source tree at `/workspaces/modelos/sources/linux`, fetched
+- The one Linux-derived source tree at `SOURCES_DIR/linux`, fetched
   from `kernels/capture/environment/sources.env` when absent. Override it with `--linux-source` or
   `MODELOS_LINUX_SOURCE`; an explicit checkout must be clean and match the pin.
-- Toolchain roots `/workspaces/serve/toolchain/usr` and
-  `/workspaces/trim/toolchain/usr`; these are integration inputs, not portable defaults.
+- Toolchain roots (two `toolchain/usr` trees, set in `paths.toml`);
+  these are integration inputs, not portable defaults.
 - `kernels/capture/image/inputs.json` pins the paired captured bootstrap, state/family
   headers and original program payload under
-  `/workspaces/modelos/assets/qwen3-0.6b-dual-path-r1`, beside the semantic native
+  `ASSETS_DIR/qwen3-0.6b-dual-path-r1`, beside the semantic native
   model input. The producer reserves actual 4 GiB VRAM and 32 GiB VA resources;
   no free-looking range is inferred. Both GPU paths live in the one disk and
   share Request KV banks. The frozen control and its rebuild sources remain
   pinned separately.
 - The same input manifest pins the native acceptance bundle at
-  `/workspaces/modelos/assets/native-kernels-r1`; the open CUDA fixture is in
+  `ASSETS_DIR/native-kernels-r1`; the open CUDA fixture is in
   `serve/gpu-native/tests/`. The build links the native loader and generates
   fixture data for this same image. Native checks run before HTTP when a GPU
   exists; failure retains mappings/channel ownership and stops that guest.
   A `native_gpu` receipt flag describes linked capability, not a passing test.
   No captured GPU bytes or per-run evidence are committed.
-- Tokenizer `/workspaces/models/qwen3-0.6b/hf/tokenizer.json`, independent
-  text/ID oracle `/workspaces/hw/eval-image/text-reference.json`, and the pinned
+- Tokenizer `MODELS_DIR/qwen3-0.6b/hf/tokenizer.json`, independent
+  text/ID oracle `text-reference.json` from the evaluation image inputs, and the pinned
   Rust/WABT/native compiler inputs. The build compiles `serve/cpu-text` from
   current sources and records source, tool and object paths; it does not copy a
   frozen AOT object from another lane.
@@ -55,7 +56,7 @@ RM is absent from the resulting service image.
 ## Build and tests
 
 ```sh
-./modelos build --out /workspaces/modelos/build
+./modelos build --out BUILD_DIR
 ./modelos test unit
 ./modelos test cpu --wait
 ./modelos test gpu
@@ -63,8 +64,8 @@ RM is absent from the resulting service image.
 ```
 
 A successful build writes `build-done.json` in the output directory with kernel path, disk, repository commit and Linux commit. The kernel is
-`/workspaces/modelos/build/arch/x86/boot/bzImage`; its paired disk is
-`/workspaces/modelos/images/<generation>.raw`, named in the manifest. Build output `image.raw` is a symlink,
+`BUILD_DIR/arch/x86/boot/bzImage`; its paired disk is
+`IMAGES_DIR/<generation>.raw`, named in the manifest. Build output `image.raw` is a symlink,
 not another copy. Submission stages the same EFI-stub bzImage and Image on a
 GPT disk with an ESP. OVMF boots it from emulated NVMe; the polled NVMe reader
 loads the Image, without `-kernel` or QEMU loader injection. See
@@ -76,8 +77,8 @@ The CPU suite boots the same kernel/disk without passthrough, then checks
 complete text HTTP/SSE over TCP against a recorded fixture. It does not execute
 model arithmetic. The GPU suite checks independent token IDs and final text.
 The unified test suites use `eval/guest.py`; every GPU guest holds
-`/workspaces/gpu.lock`. CPU absence tests never probe or reserve the GPU. VM
-suites print `/workspaces/modelos/jobs/NAME/done.json`, the success/failure
+the GPU lock (`gpu_lock` in `paths.toml`). CPU absence tests never probe or reserve the GPU. VM
+suites print `JOBS_DIR/NAME/done.json`, the success/failure
 marker. Use `--wait` for foreground CPU CI. Raw per-run logs stay outside Git.
 
 The unified suites and CI cover hosted unit checks,
