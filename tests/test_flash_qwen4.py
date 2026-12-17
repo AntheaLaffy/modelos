@@ -300,6 +300,13 @@ class TokenizerReceipt(unittest.TestCase):
             receipt = qwen4_image.assemble('/pack', ['a', 'b'], Path(d) / 'tok', Path(d) / 'out')
         self.assertEqual(receipt['model_disks'][1]['path'], '/p/flash-parts.raw')
 
+    def test_cli_reports_an_existing_output_directory_as_json_error(self):
+        import qwen4_image
+        with tempfile.TemporaryDirectory() as d, patch('sys.stdout'), patch('sys.stderr') as err, patch(
+                'sys.argv', ['qwen4_image.py', '--pack', 'p', '--gguf', 'a', '--gguf', 'b', '--tokenizer', d, '--output', d]):
+            self.assertEqual(qwen4_image.main(), 1)
+        self.assertIn('error', ''.join(c.args[0] for c in err.write.call_args_list))
+
 
 class ArchRecords(unittest.TestCase):
     def test_graphs_and_recipe_of_the_geometry_without_a_draft(self):

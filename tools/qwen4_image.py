@@ -45,7 +45,7 @@ def assemble(pack, shards, tokenizer, output, boot_disk=None, batch=4):
     """Build cubins, catalogue, recipe, cold inputs and flash-parts.raw in the new directory `output`."""
     import qwen4_kernels
     output = Path(output)
-    output.mkdir(parents=True, exist_ok=True)
+    output.mkdir(parents=True)
     pack = Path(pack).resolve()
     cubins = qwen4_kernels.build(output / 'cubins')
     tokenizer = Path(tokenizer).resolve()
@@ -83,8 +83,12 @@ def main():
         parser.error('--batch must be between 1 and 8')
     if len(args.gguf) != 2:
         parser.error('Pass exactly two --gguf shards')
-    print(json.dumps(assemble(args.pack, args.gguf, args.tokenizer, args.output, args.boot_disk, args.batch), indent=2))
+    try:
+        print(json.dumps(assemble(args.pack, args.gguf, args.tokenizer, args.output, args.boot_disk, args.batch), indent=2))
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        print(json.dumps(dict(error=f'Missing tokenizer field: {error.args[0]}' if isinstance(error, KeyError) else str(error))), file=sys.stderr)
+        return 1
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())
