@@ -385,7 +385,7 @@ unsafe fn serve<'a>(binding: &'a mut dyn modelos_core::model::Runtime<'a>, drive
     for (index, request) in requests.iter().enumerate() {
         let prompt = core::slice::from_raw_parts(request.tokens, request.count as usize);
         let admission = Admission { session: 1, sharing_scope: 0, request: index as u32 + 1,
-            output: request.outputs, first_deadline: 0, token_interval: 0 };
+            output: request.outputs, first_deadline: 0, token_interval: 0, sampling: Default::default() };
         instance.admit(admission, prompt)?;
         status((driver.event)(0, index as u32, 0, 0))?;
         while instance.accounting().live != 0 {

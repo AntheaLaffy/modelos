@@ -741,7 +741,7 @@ fn a_failed_serving_pass_returns_allocations_to_the_system_owner() {
         get(id).unwrap().complete_activation();
         get(id).unwrap().admit(crate::engine::objects::Admission {
             session: 1, sharing_scope: 1, request: 1, output: 2,
-            first_deadline: 10, token_interval: 5,
+            first_deadline: 10, token_interval: 5, sampling: Default::default(),
         }, &[3, 4]).unwrap();
         let mut live = crate::engine::Live::new(None);
         let failed = registered();

@@ -140,7 +140,7 @@ fn admission(request: u32, deadline: u64) -> Admission {
         request,
         output: 2,
         first_deadline: deadline,
-        token_interval: 5,
+        token_interval: 5, sampling: Default::default(),
     }
 }
 

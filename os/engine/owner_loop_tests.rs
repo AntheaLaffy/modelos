@@ -14,14 +14,7 @@ fn serving(output: u32) -> TestInstance {
     let mut serving = instance(crate::Policy::Deadline, 1);
     serving
         .admit(
-            Admission {
-                session: 1,
-                sharing_scope: 1,
-                request: 1,
-                output,
-                first_deadline: 10,
-                token_interval: 5,
-            },
+            Admission { session: 1, sharing_scope: 1, request: 1, output, first_deadline: 10, token_interval: 5, sampling: Default::default() },
             &[3, 4],
         )
         .unwrap();
@@ -157,14 +150,7 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
     held.get_mut(&1)
         .unwrap()
         .admit(
-            Admission {
-                session: 1,
-                sharing_scope: 1,
-                request: 5,
-                output: 2,
-                first_deadline: 10,
-                token_interval: 5,
-            },
+            Admission { session: 1, sharing_scope: 1, request: 5, output: 2, first_deadline: 10, token_interval: 5, sampling: Default::default() },
             &[3, 4],
         )
         .unwrap();
@@ -249,7 +235,7 @@ fn a_pass_keeps_collection_order_and_each_requests_sequence() {
     let mut held = BTreeMap::from([(1, instance(crate::Policy::Deadline, 1)), (2, instance(crate::Policy::Deadline, 1))]);
     for (id, held) in &mut held {
         held.admit(Admission { session: *id, sharing_scope: 1, request: (3 - id) as u32,
-            output: 2, first_deadline: 10, token_interval: 5 }, &[3, 4]).unwrap();
+            output: 2, first_deadline: 10, token_interval: 5, sampling: Default::default() }, &[3, 4]).unwrap();
         assert_eq!(held.submit_step(0), Ok(true));
     }
     let candidates = [candidate(1, 0, 1), candidate(2, 1, 1)];
@@ -431,7 +417,7 @@ fn posting_reads_each_requests_committed_output_once_and_preserves_idle_activity
     for request in 1..=2 {
         busy.admit(Admission {
             session: 1, sharing_scope: 1, request, output: 1,
-            first_deadline: 10, token_interval: 5,
+            first_deadline: 10, token_interval: 5, sampling: Default::default(),
         }, &[3, 4]).unwrap();
     }
     busy.knobs.committed_reads.set(0);

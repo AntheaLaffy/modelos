@@ -1761,7 +1761,7 @@ mod cold_tests {
                     let tier = if stage == Stage::ReadyRam { Tier::Ram } else { Tier::Vram };
                     registry::get(id).unwrap().bind_model_activation(crate::engine::objects::tests::host::gpu(false, None).0).ok().unwrap();
                     let handle = registry::get(id).unwrap().admit(crate::engine::objects::Admission {
-                        session: 1, sharing_scope: 1, request: 1, output: 1, first_deadline: 10, token_interval: 5,
+                        session: 1, sharing_scope: 1, request: 1, output: 1, first_deadline: 10, token_interval: 5, sampling: Default::default(),
                     }, &[1]).unwrap();
                     registry::entries().find(|(info, _, _)| info.id == id).unwrap().1.write_policy_vram_share(u64::MAX);
                     assert!(!retained.request_room(tier, small_id));

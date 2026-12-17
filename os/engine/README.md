@@ -286,3 +286,15 @@ activation owner. Registration reads model names from the retained Image.
 The owner constructs each Step with node indices that fit the u16 ticket field.
 `Step::new` and `append` return the built graph and node index directly;
 device submission and completion retain their fallible fence protocol.
+
+## Sampling
+
+`Admission.sampling` (`engine::Sampling`: `temperature`, `top_p`, `seed`)
+defaults to `Sampling::GREEDY`, the only mode the device argmax executes today.
+`sample_logits_f32` is the `no_std` FP32 sampler for the other modes: greedy is
+the exact argmax (lowest index wins ties); `temperature > 0` takes a stable
+softmax and a top-p nucleus drawn from a fixed 256-entry candidate buffer
+(no vocabulary sort, no allocation), so a nucleus wider than 256 tokens is
+truncated to those 256 and renormalized. Draws are keyed by `(seed, step)` and
+reproducible on host and freestanding builds; `seed == 0` mixes in the
+timestamp counter. The contract is not yet wired to the server or device path.

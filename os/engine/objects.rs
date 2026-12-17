@@ -275,6 +275,7 @@ pub struct Admission {
     pub output: u32,
     pub first_deadline: u64,
     pub token_interval: u64,
+    pub sampling: super::sampling::Sampling,
 }
 /// One fenced row of a Step. `terminal` marks the Request's last output;
 /// `cancelled` marks a cancellation, which carries no token.

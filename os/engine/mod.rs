@@ -11,6 +11,7 @@ pub mod training;
 pub mod worker;
 
 pub mod policy;
+pub mod sampling;
 
 pub use step::{Completion, Device, Node, Op, Posted, Rows, SlotBatch, Status, Step, Ticket};
 #[cfg(target_arch = "x86_64")]
@@ -21,6 +22,7 @@ pub use worker::{CpuDevice, CpuQueue, Worker};
 pub mod owner;
 
 pub use objects::Policy;
+pub use sampling::{sample_logits_f32, Sampling};
 pub use objects::{
     Admission, Event as EngineEvent, Handle, Instance as PortInstance,
 };

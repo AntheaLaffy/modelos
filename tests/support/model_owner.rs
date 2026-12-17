@@ -368,7 +368,7 @@ fn drive_instance<'a>(
                         request: w.request,
                         output: if automatic { 2 } else { 1 },
                         first_deadline: 100,
-                        token_interval: 1,
+                        token_interval: 1, sampling: Default::default(),
                     },
                     &prompt,
                 )
@@ -480,10 +480,7 @@ fn drive_instance<'a>(
     }
     assert_eq!(instance.accounting().live, 0);
     let readmitted = instance.admit(
-        Admission {
-            session: 41, sharing_scope: 0, request: 9001, output: 1,
-            first_deadline: 200, token_interval: 1,
-        },
+        Admission { session: 41, sharing_scope: 0, request: 9001, output: 1, first_deadline: 200, token_interval: 1, sampling: Default::default() },
         &[7],
     ).unwrap();
     instance.cancel(41, readmitted).unwrap();
@@ -560,14 +557,7 @@ fn drive_late_cohort<'a>(
             .collect();
         instance
             .admit(
-                Admission {
-                    session: 41,
-                    sharing_scope: 0,
-                    request: w.request,
-                    output: output_budget,
-                    first_deadline: 100,
-                    token_interval: 1,
-                },
+                Admission { session: 41, sharing_scope: 0, request: w.request, output: output_budget, first_deadline: 100, token_interval: 1, sampling: Default::default() },
                 &prompt,
             )
             .unwrap()

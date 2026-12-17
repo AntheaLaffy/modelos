@@ -270,7 +270,7 @@ pub fn admit(
             request,
             output,
             first_deadline: deadline.unwrap_or(now.saturating_add(1_000_000_000)),
-            token_interval: interval.unwrap_or(50_000_000),
+            token_interval: interval.unwrap_or(50_000_000), sampling: Default::default(),
         },
         prompt,
     )

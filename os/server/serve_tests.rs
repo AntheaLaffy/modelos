@@ -478,14 +478,7 @@ fn partial_batch_retries_only_its_unadmitted_suffix_while_streaming() {
         occupied.push(
             instance
                 .admit(
-                    Admission {
-                        session: 1,
-                        sharing_scope: 0,
-                        request,
-                        output: 1,
-                        first_deadline: 100,
-                        token_interval: 1,
-                    },
+                    Admission { session: 1, sharing_scope: 0, request, output: 1, first_deadline: 100, token_interval: 1, sampling: Default::default() },
                     &[1],
                 )
                 .unwrap(),
