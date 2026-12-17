@@ -348,6 +348,8 @@ struct Flight {
     /// Whether the Step's events went out at its compute fence, before
     /// its prompt checkpoints landed.
     answered: bool,
+    /// Whether `ROLE_STEP_STALL` was already logged for this Step.
+    stalled: bool,
 }
 pub use modelos_policy_abi::StepBudget;
 const EMPTY_WORK: Work = Work {
@@ -1358,6 +1360,17 @@ impl<'a> Instance<'a> {
     pub fn step_in_flight(&self) -> bool {
         self.flight.is_some() || self.engine.task.is_some()
     }
+    /// Log once when the in-flight Step has not retired within `STEP_STALL_NS`.
+    pub(crate) fn report_step_stall(&mut self, id: u64, now: u64) {
+        const STEP_STALL_NS: u64 = 10_000_000_000;
+        let Some(flight) = self.flight.as_mut().filter(|f| !f.stalled) else { return };
+        let elapsed = now.saturating_sub(flight.posted_at);
+        if elapsed < STEP_STALL_NS { return; }
+        flight.stalled = true;
+        crate::log::note(b"ROLE_STEP_STALL instance=", &[
+            (b"", id), (b" ticket=", flight.step), (b" elapsed_ms=", elapsed / 1_000_000),
+        ]);
+    }
     /// Prepare N+1 in its original slot. The posted row copy remains owned by N.
     pub(crate) fn prepare_step(&mut self) -> Result<bool> {
         if self.engine.training_active() { return Ok(false); }
@@ -1458,7 +1471,7 @@ impl<'a> Instance<'a> {
         }
         self.flight = Some(Flight {
             phase, first, step: self.engine.serial, posted_at: now,
-            publish_cursor: 0, publish_ticket: None, answered: false,
+            publish_cursor: 0, publish_ticket: None, answered: false, stalled: false,
         });
         Ok(true)
     }

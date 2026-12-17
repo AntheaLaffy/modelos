@@ -44,6 +44,7 @@ pub fn pass(
                 pass.events += emitted;
                 result.map_err(|(error, _)| error)?;
             }
+            instance.report_step_stall(*id, now);
             *in_flight = u32::from(instance.step_in_flight());
             *step_ns = instance.step_ns();
             *deadlines = instance.deadlines(now);

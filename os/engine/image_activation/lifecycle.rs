@@ -920,7 +920,8 @@ impl Retained {
                 self.faults.push_back((fault, binding));
             }
         }
-        let mut placed = false;
+        let began = crate::platform::envelope::now_ns();
+        let (mut placed, mut count) = (0u64, 0u64);
         for _ in 0..self.faults.len().min(crate::gpu::device::events::PER_PASS) {
             let (fault, binding) = self.faults.pop_front().unwrap();
             let Some(owner) = self.slots.iter_mut().find(|o| o.suspended.is_none()
@@ -932,6 +933,7 @@ impl Retained {
                 continue;
             };
             let instance = owner.instance;
+            count += 1;
             let previous = crate::platform::objects::with_memory(|memory| memory.act_for(instance));
             let served = match owner.acceptance.as_mut().map(|a| a.serve_fault(space, fault)) {
                 None | Some(Ok(Served::Outside)) => owner.resources.as_mut().unwrap().serve_fault(space, fault),
@@ -939,7 +941,7 @@ impl Retained {
             };
             crate::platform::objects::with_memory(|memory| memory.act_for(previous));
             match served {
-                Ok(Served::Mapped) => { placed = true; crate::log::note(
+                Ok(Served::Mapped) => { placed += 1; crate::log::note(
                     b"ROLE_GPU_FAULT placed instance=", &[(b"", instance), (b" address=", fault.address)],
                 ); },
                 Ok(_) => {},
@@ -957,6 +959,8 @@ impl Retained {
                 }
             }
         }
+        let replay_began = crate::platform::envelope::now_ns();
+        let place_ns = replay_began.saturating_sub(began);
         for owner in self.slots.iter_mut().filter(|o| o.suspended.is_none()) {
             for (label, replay) in [
                 (b"ROLE_GPU_FAULT input_replay_refused code=".as_slice(), owner.acceptance.as_mut().map(|a| a.replay_faults(space))),
@@ -967,7 +971,13 @@ impl Retained {
                 }
             }
         }
-        if placed { self.write_shares(); }
+        let replay_ns = crate::platform::envelope::now_ns().saturating_sub(replay_began);
+        if count > 0 && place_ns + replay_ns >= 5_000_000 {
+            crate::log::note(b"ROLE_GPU_FAULT_PASS count=", &[
+                (b"", count), (b" placed=", placed), (b" place_ns=", place_ns), (b" replay_ns=", replay_ns),
+            ]);
+        }
+        if placed > 0 { self.write_shares(); }
     }
     /// Attribute through each original Resources owner's retained KV alias.
     /// No policy table is changed while its accepted Step is running.

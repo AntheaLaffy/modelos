@@ -88,6 +88,12 @@ pass budget first. Other mixed turns keep decode before prompt in causal metadat
 The existing trace records a failed node completion as TRACE_STEP_DONE; per-Op
 posts and successes are not traced, which would flood the serial ring.
 
+Two bounded diagnostics explain slow Steps. A GPU fault pass that served at
+least one fault and took 5 ms or more logs one `ROLE_GPU_FAULT_PASS count=
+placed= place_ns= replay_ns=` line; faster passes log nothing. A Step still in
+flight after 10 s logs one `ROLE_STEP_STALL instance= ticket= elapsed_ms=`
+line, once per Step.
+
 The default policy object and its private core build once per Cargo profile,
 shared by the host feature/test variants under the same Cargo build lock.
 The default policy places decode Requests before prompt Requests within one
