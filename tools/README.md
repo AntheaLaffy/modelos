@@ -263,6 +263,9 @@ lines and incident evidence beside the guest logs. It observes by default;
 `--restart-command 'COMMAND ARGUMENTS'` explicitly supplies its recovery action,
 with the parsing and timeout behavior described below. No scheduled job is installed.
 
+For the hardware contract, a systemd unit and Prometheus scrape config, see
+[production serving](../docs/getting-started.md#production-serving).
+
 ## Serving smoke verification
 
 Against an already running endpoint, with Python 3.11+ and no dependencies:

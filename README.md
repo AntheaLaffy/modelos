@@ -201,6 +201,9 @@ per model when updating an existing deployment.
 
    Use `--dry-run` to probe and record evidence without running recovery.
 
+For a long-lived deployment (hardware contract, systemd unit, Prometheus), see
+[production serving](docs/getting-started.md#production-serving).
+
 Completions return JSON by default; `stream: true` returns SSE ending in
 `[DONE]`. Chat supports Qwen ChatML text messages with thinking disabled.
 The engine uses greedy decoding (`temperature: 0`, `top_p: 1`); tool calls,

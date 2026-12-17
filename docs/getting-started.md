@@ -158,3 +158,101 @@ the last bucket has no upper bound. Polling a stats snapshot adds no timer. Core
 helper and other CPU workers; worker idle means its last mailbox Op has fenced.
 The CPU suite checks fixture traffic/drain/reload; the GPU suite checks native
 retirement and fresh Image restore against the original-worker token/text gate.
+
+## Production serving
+
+This section is the operator runbook for running one prepared Image as a
+long-lived service. Every flag below is taken from `--help` of the named tool.
+
+### Hardware and host contract
+
+- One NVIDIA Blackwell GPU (RTX 5090 class, 32 GB) bound to `vfio-pci`, with
+  its audio function (`0000:02:00.1` in the frozen setup) bound alongside. The
+  GPU is dedicated to the guest: the host must not use it, and only one guest
+  may hold the GPU lock at a time.
+- x86-64 Linux with KVM (`/dev/kvm` readable and writable by the service user),
+  `qemu-system-x86_64` on `PATH`, OVMF firmware, and TAP/vhost-net access.
+- Host CPUs: `--profile small` gives the guest 8 vCPUs, `--profile offload`
+  gives it 20. Leave the host at least that many free cores plus its own needs.
+- Host RAM: the guest RAM comes from the receipt's requested or required
+  memory, else `--memory-mib`, else 32768 MiB. The host needs that amount free
+  (reserved up front) plus headroom for QEMU and the OS. Use `small` for models
+  resident in VRAM; use `offload` for models that keep experts in host RAM
+  (for example Qwen4-35B-A3B) and size the receipt memory to the offloaded
+  weights plus working set.
+- A prepared boot receipt and model disks (see above and
+  [operating tools](../tools/README.md)).
+
+### Deploy
+
+```sh
+# 1. Assemble the Image (Qwen4-35B-A3B shown; see the README for others)
+python3 tools/qwen4_image.py --pack SOURCE_PACK.raw --tokenizer TOKENIZER_DIR \
+  --gguf gguf/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
+  --gguf gguf/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf \
+  --boot-disk BOOT.raw --output NEW_DIR
+
+# 2. Check the plan, then serve in the foreground
+python3 tools/serve.py --image NEW_DIR/image.json --profile offload --dry-run
+python3 tools/serve.py --image NEW_DIR/image.json --profile offload \
+  --host 127.0.0.1 --port 8000 --watchdog \
+  --restart-command "systemctl restart modelos-serve.service" \
+  --shutdown-timeout 15
+
+# 3. Verify the running endpoint (about five minutes of soak)
+python3 tools/smoke_serve.py http://127.0.0.1:8000 --production --soak-seconds 300
+```
+
+`serve.py` prints one ready JSON line once `/readyz` is 200 and no Instance is
+still activating (up to `--startup-timeout`, 180 s by default). The watchdog
+starts after readiness; `--restart-command` is run without a shell after
+`--failures` consecutive failed rounds. `smoke_serve.py` exits nonzero on any
+failure. `--host` defaults to 127.0.0.1: put a reverse proxy in front for TLS,
+CORS and request buffering (see [operating tools](../tools/README.md#serve-a-prepared-image)).
+
+### systemd unit
+
+```ini
+# /etc/systemd/system/modelos-serve.service
+[Unit]
+Description=ModelOS serving endpoint
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=modelos
+WorkingDirectory=/opt/modelos
+ExecStart=/usr/bin/python3 tools/serve.py --image /srv/modelos/image/image.json \
+  --profile offload --host 127.0.0.1 --port 8000 --watchdog \
+  --restart-command "systemctl restart modelos-serve.service" \
+  --shutdown-timeout 15
+Restart=on-failure
+RestartSec=10
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
+```
+
+On SIGTERM `serve.py` drains open connections for up to `--shutdown-timeout`
+seconds, stops the guest and watchdog, and exits 143; `TimeoutStopSec` must stay
+larger than the shutdown timeout. Exit 143 is a clean stop, so add
+`SuccessExitStatus=143` if you want systemd to record it as success. Enable with
+`systemctl enable --now modelos-serve.service`. Set `--evidence-root` to a
+persistent directory the service user can write.
+
+### Prometheus
+
+`/metrics` is served through the same endpoint:
+
+```yaml
+scrape_configs:
+  - job_name: modelos
+    metrics_path: /metrics
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["127.0.0.1:8000"]
+```
+
+Use `/healthz` for liveness and `/readyz` for readiness in load balancers.
