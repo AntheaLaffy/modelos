@@ -18,8 +18,8 @@ and it is not evidence of where things stand now.
 | The code's form and layout | [engineering.md](engineering.md), [repo-layout.md](repo-layout.md) |
 | How to build, boot and run | [getting-started.md](getting-started.md), [environment.md](environment.md), [bring-up.md](bring-up.md) |
 
-A receipt is a job directory under `/workspaces/modelos/jobs/` and its line in
-`results/index.jsonl`; `numbers.md` names the one each number comes from.
+A receipt is a job directory under the `jobs` root set in `paths.toml` and its
+line in `results/index.jsonl`; `numbers.md` names the one each number comes from.
 
 ## Dated records
 
