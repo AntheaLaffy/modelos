@@ -367,7 +367,8 @@ pub unsafe extern "C" fn mos_text_http_event(
         // Hold a possible stop prefix until the next token, so split stops never leak.
         let mut end = request.text.len();
         if !terminal {
-            let held = api.stops.iter().flat_map(|s| s.char_indices().skip(1).map(move |(n, _)| &s[..n]))
+            let pending = request.text.len().saturating_sub(api.emitted);
+            let held = api.stops.iter().flat_map(|s| s.char_indices().skip(1).take_while(|(n, _)| *n <= pending).map(move |(n, _)| &s[..n]))
                 .filter(|prefix| request.text.ends_with(prefix)).map(str::len).max().unwrap_or(0);
             end -= held;
         }
