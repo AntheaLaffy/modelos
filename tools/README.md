@@ -214,7 +214,9 @@ The command stays in the foreground. It binds the local port before acquiring
 build leases or reserving the GPU, so an occupied port fails immediately with
 an address-in-use error and no guest is launched. It reserves guest memory
 through the existing launcher, waits up to `--startup-timeout` seconds (180 by
-default) for `/readyz`, then prints one ready JSON line with the base `url`,
+default) for `/readyz` to return 200 and for `/metrics` to report no Instance in
+the `activating` state (`/readyz` already turns 200 once any model is Ready, so
+the remaining models are given time to finish activating), then prints one ready JSON line with the base `url`,
 evidence directory and full URLs for `/v1/models`, `/v1/chat/completions`,
 `/healthz`, `/readyz` and `/metrics` in `endpoints`. `--host` defaults to
 127.0.0.1; `--port` selects the listening port. A byte relay forwards both JSON
