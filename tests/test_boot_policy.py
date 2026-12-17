@@ -1,5 +1,6 @@
 """The existing policy-object HTTP route gets this job's exact retained body."""
 import json
+import shutil
 from pathlib import Path
 import tempfile
 import subprocess
@@ -15,10 +16,11 @@ class PolicyObject(unittest.TestCase):
             lines=subprocess.check_output(['cargo',*command,'--manifest-path','models/Cargo.toml','--offline',
                 '--message-format=json',*tail],text=True).splitlines()
             return [Path(f) for line in lines for f in json.loads(line).get('filenames',[])]
-        policy=build('rustc','--example','flash-window-policy','--release',tail=('--','-C','link-arg=-nostartfiles'))
-        decoder=build('build','--example','flash-image-decoder')
-        output=subprocess.check_output([[f for f in decoder if f.name=='flash-image-decoder'][0],
-            '--policy',[f for f in policy if f.name=='libflash_window_policy.so'][0]],text=True)
+        with tempfile.TemporaryDirectory() as folder:
+            built=build('rustc','--example','flash-window-policy','--release',tail=('--','-C','link-arg=-nostartfiles'))
+            policy=Path(shutil.copy([f for f in built if f.name=='libflash_window_policy.so'][0],folder))
+            decoder=build('build','--example','flash-image-decoder')
+            output=subprocess.check_output([[f for f in decoder if f.name=='flash-image-decoder'][0],'--policy',policy],text=True)
         admitted=json.loads(output)
         self.assertGreater(admitted['version'],0)
         self.assertGreater(admitted['mapped_bytes'],0)
