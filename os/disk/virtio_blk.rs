@@ -15,7 +15,7 @@ use super::Refusal;
 use crate::pci::virtio;
 use crate::{
     disk::BlockQueue,
-    memory::{Location, Tier},
+    memory::Location,
     step::Posted,
     Error, Result,
 };

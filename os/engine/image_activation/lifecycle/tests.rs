@@ -13,7 +13,7 @@ impl Retained {
 mod vram_footprint_tests {
     use super::super::native_vram_claim;
     use crate::engine::policy::budget::{self, Claim, Measured};
-    use crate::image::activation::resources::held_vram;
+    use crate::image::activation::resources::owner::held_vram;
     use crate::memory::{self, Kind, Range, Tier};
     #[test]
     fn native_share_counts_fixed_code_and_split_local_objects_before_dividing_room() {

@@ -13,7 +13,7 @@ use crate::{
     gpu::{
         access,
         fault::Fault,
-        fault_buffer::{self, FaultBuffer, Progress},
+        fault_buffer::{FaultBuffer, Progress},
         page_tables::{bar::{self, PendingWindow}, Hardware, PageTables},
     },
     memory::{CoherentRam, Error, MemoryRegion, Range, Result, Tier},

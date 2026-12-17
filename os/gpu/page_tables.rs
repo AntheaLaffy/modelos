@@ -876,14 +876,14 @@ mod tests {
     /// `demand.rs`: a KV tail declared from the model's state layouts and
     /// placed on first touch through the same object memory and MMU owner.
     mod first_touch {
-        use super::{setup, Device};
+        use super::setup;
         use crate::gpu::fault::{Binding, Fault};
         use crate::gpu::page_tables::demand::{
             KvTail, Served, Tail, Touch,
         };
         use crate::gpu::page_tables::{at, PageTables, PAGE};
         use crate::memory::state::kv::{KvBacking, KvPool};
-        use crate::memory::{Error, Kind, Location, ObjectMemory, Range, Tier};
+        use crate::memory::{Error, Kind, ObjectMemory, Range, Tier};
         use crate::model::StateLayout;
         const VA: u64 = 0x4000000;
         const BINDING: Binding = Binding {

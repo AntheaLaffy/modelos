@@ -11,7 +11,6 @@ use crate::{
     image::activation::retirement::Allocation,
     memory::{CoherentRam, Kind, MemoryRegion, Tier},
     model::{program::{BindingSlots, SlotStorage}, PreparationHandoff, PreparationSlot},
-    platform::objects,
     resources::SlotBatch,
     Error, Result,
 };
@@ -150,7 +149,7 @@ impl PrepareBackings {
         space: &mut Space<'_>,
         allocations: &'static mut [Allocation; PREPARE_BACKINGS],
     ) -> core::result::Result<Self, (Error, Self)> {
-        let mut this = Self {
+        let this = Self {
             requirements,
             ram: Rc::new(UnsafeCell::new((0..PREPARE_BACKINGS).map(|_| None).collect())),
             allocations,
@@ -327,7 +326,7 @@ unsafe fn alias<T>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use {super::*, crate::platform::objects};
     use crate::memory::Ask;
 
     fn region(backing: u8, offset: u64, bytes: u64) -> RegionRequirement {

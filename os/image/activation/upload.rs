@@ -13,7 +13,7 @@ use crate::{
         page_tables::Mapping,
     },
     image::MappedPart,
-    memory::{self, Kind, ObjectId, Tier},
+    memory::{self, Kind, Tier},
     platform::objects,
     Error, Result,
 };

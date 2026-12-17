@@ -1182,7 +1182,7 @@ impl<'a> Instance<'a> {
         let cacheable = a.sharing_scope != 0 && self.engine.prefix.enabled();
         let handle = Handle { slot: slot as u32,
         };
-        let mut r = Request {
+        let r = Request {
             cacheable,
             started_ns: 0,
             restoring: None,

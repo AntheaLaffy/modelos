@@ -5,7 +5,6 @@
 //! device would see.
 extern crate std;
 use super::*;
-use core::mem::size_of;
 
 /// One queue's rings plus a staging region and a destination buffer, in one
 /// allocation so the addresses are stable.

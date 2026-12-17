@@ -4,7 +4,6 @@
 //! themselves: the existing activation owners remain the only mechanism
 //! that can reserve and release them.
 use crate::{
-    gpu::program::RelocationSlot,
     memory::{
         self,
         state::layout::{StateBacking, StateRequirements},

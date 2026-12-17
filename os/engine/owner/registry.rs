@@ -2,7 +2,7 @@
 //! Instance-lifetime metadata in ObjectMemory, serialized by the model owner.
 use super::Gpu;
 use crate::{
-    memory::ObjectId, Error, Image, Instance, InstanceState, InstanceWorkspace,
+    memory::ObjectId, Error, Image, Instance, InstanceWorkspace,
     InstanceWorkspaceLayout, Policy, Result,
 };
 use core::{

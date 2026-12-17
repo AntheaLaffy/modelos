@@ -15,7 +15,7 @@ use crate::{
     Error, Result,
 };
 use core::{
-    mem::{align_of, size_of, MaybeUninit},
+    mem::MaybeUninit,
     ptr,
 };
 /// Same original RAM backing after its exact disk Step. Only logical bytes

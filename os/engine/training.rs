@@ -3,7 +3,7 @@
 //! A Job leases weights, Adam moments and a private gradient scratch object
 //! through forward, backward and optimizer fences. Image retains the mapped
 //! backing between updates; gradient contents have only update lifetime.
-use crate::gpu::{execution::GpuDevice, page_tables::Mapping};
+use crate::gpu::{execution::GpuDevice};
 use core::cell::UnsafeCell;
 use crate::memory::{state::transfer::MappedRange, Lease, ObjectId, ObjectMemory};
 use crate::model::program::{BoundProgram, ProgramStep, SlotLease};

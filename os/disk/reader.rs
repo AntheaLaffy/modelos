@@ -7,7 +7,7 @@ use super::BlockQueue;
 use crate::{
     memory::Location,
     step::Posted,
-    Error, Result,
+    Result,
 };
 use alloc::{rc::Rc, vec::Vec};
 use core::cell::RefCell;
@@ -141,7 +141,7 @@ mod tests {
             address,
         }
     }
-    use super::*;
+    use {super::*, crate::Error};
     use alloc::collections::VecDeque;
     struct Queue {
         pending: VecDeque<(u64, u64, u32)>,

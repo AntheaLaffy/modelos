@@ -3,7 +3,7 @@
 //! typed `platform::objects` pool; a test provisions one RAM range and gets
 //! the same object numbers, the same `Capacity`/`Busy` refusals and the same
 //! direct-map alias a guest sees.
-use super::*;
+use {super::*, crate::InstanceState};
 extern crate std;
 use self::std::boxed::Box;
 /// Retire and free a retired Instance's workspace and its registry entry.

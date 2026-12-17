@@ -10,7 +10,6 @@ use crate::{
         self,
         channel::{Channel, Engine, Pending},
     },
-    platform::objects,
 };
 use alloc::vec::Vec;
 use core::{
@@ -209,7 +208,7 @@ impl<'a> Channels<'a> {
 #[cfg(test)]
 mod tests {
     extern crate std;
-    use super::*;
+    use {super::*, crate::platform::objects};
     use std::boxed::Box;
 
     #[test]

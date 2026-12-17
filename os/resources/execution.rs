@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Shared device work and completion values. No allocator, owner loop, graph
 //! scheduler or model admission lives here. A post borrows its retained plan.
-use super::{Move, ObjectId};
+use super::Move;
 
 /// Failure class of a core call; the control port maps each to an errno.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

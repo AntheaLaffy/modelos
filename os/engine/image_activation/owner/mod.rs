@@ -8,7 +8,6 @@ mod copies;
 mod prefix;
 pub(crate) mod suspended;
 
-use crate::log::puts;
 
 const STAGES: [unsafe fn(&mut Owner); 10] = [
     Owner::native_image,
