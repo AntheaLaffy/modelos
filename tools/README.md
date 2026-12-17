@@ -120,6 +120,12 @@ python3 tools/qwen4_image.py --pack SOURCE_PACK.raw --tokenizer TOKENIZER_DIR \
   [--boot-disk BOOT.raw] --output NEW_DIR
 ```
 
+`NEW_DIR` must not exist; an existing directory fails before compilation.
+`--batch` sets concurrent slots (default 4, range `1..=8`).
+On success, the command prints the serve receipt as JSON. Assembly failures
+print a JSON object with an `error` field to stderr and exit 1; invalid command
+syntax prints a usage error to stderr and exits 2.
+
 It builds the three cubins (`qwen4_kernels.py`), the catalogue
 (`gguf_catalog.py`), a recipe (the retained Flash source recipe with this
 catalogue, the shards, the tokenizer and the cubins as prompt kernel modules,
@@ -129,7 +135,10 @@ writes `NEW_DIR/image.json` with `model_disks` = the source pack, then the new
 (needs `--boot-disk`, or pass the boot disk as `--image` with repeated
 `--model-disk`); `smoke_serve.py` checks the running endpoint as for any model.
 The pack stays readonly and is never copied. `--tokenizer` takes either a
-prepared directory with `image.json` or a plain one holding `tokenizer.json`. The recipe's `programs.prepare` call is the one
+prepared directory with `image.json` or a plain one holding both `tokenizer.json`
+and `config.json`. The config must provide `vocab_size` (inside `text_config`
+when present), with optional `bos_token_id` and `eos_token_id`.
+The recipe's `programs.prepare` call is the one
 `tests/test_flash_qwen4.py` exercises on the real shards.
 
 Qwen4-35B-A3B decode kernel inventory (n=2048, hc=4, top_k=8, lr=256,

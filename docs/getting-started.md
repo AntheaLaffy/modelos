@@ -6,7 +6,7 @@ bootstrap and image CLIs are historical and do not qualify this image.
 
 Public unit dependencies can be prepared with `./modelos capture environment --unit` in a
 fresh Ubuntu 24.04 root container with Python 3. Full `./modelos capture environment`
-acquires public source inputs and verifies/restores the canonical hash cache;
+acquires public source inputs and verifies/restores canonical inputs by path and size;
 missing capture products remain explicit blockers. See the
 [environment inventory and qualification](environment.md).
 

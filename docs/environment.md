@@ -15,7 +15,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 `--unit` installs exact Debian package versions from [ubuntu-unit.lock.json](../kernels/capture/environment/ubuntu-unit.lock.json), with apt source/index access disabled during installation. Rust 1.98.1, its standard library, rustfmt and Clippy use the pinned toolchain version. The load generator is `eval/loadgen/client.py`, copied into a job as `loadgen`; it compiles nothing and an old compiled executable is not an input.
 
-Canonical inputs are named in [environment.lock.json](../kernels/capture/environment/environment.lock.json) by fixed paths, package versions, upstream revisions and sizes. `MODELOS_DOWNLOAD_CACHE` defaults to `/workspaces/modelos/cache`; downloads use their versioned URL paths. Existing destinations are preserved and checked for the declared size. Public source/model inputs use fixed Git revisions. Downloads are bounded to 10 GB in the Workspace cache, including streamed downloads with no supplied size. Licensed NVIDIA bytes remain operator-supplied.
+Canonical inputs are named in [environment.lock.json](../kernels/capture/environment/environment.lock.json) by fixed paths, package versions, upstream revisions and sizes. `MODELOS_DOWNLOAD_CACHE` defaults to the `cache` root in [`paths.toml`](../paths.toml); downloads use their versioned URL paths. Existing destinations are preserved and checked for the declared size. Public source/model inputs use fixed Git revisions. Downloads are bounded to 10 GB in the Workspace cache, including streamed downloads with no supplied size. Licensed NVIDIA bytes remain operator-supplied.
 
 ## Actual reads and inventory
 
