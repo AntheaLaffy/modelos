@@ -144,7 +144,7 @@ mod tests {
                         misses: &mut misses,
                         room: 4,
                         pending: &pending, pending_state: &pending_state,
-                        resident: unsafe { modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2) },
+                        resident: modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2),
                         counts: &[0; 8],
                     },
                     |e| {
@@ -170,7 +170,7 @@ mod tests {
             );
             assert_eq!(misses, if loaded { [2, 7, 5, 1] } else { [7, 1, 5, 2] });
             assert_eq!(pending_state[0].load(Ordering::Acquire), 2);
-            assert_eq!(unsafe { join.target(other) }, Target::Probe);
+            assert_eq!(join.target(other), Target::Probe);
             // The same pending swap while the window routes its outgoing
             // Expert 0: no fetch into Expert 0's VRAM slot, the swap stays
             // pending, and Expert 7 is an ordinary share entry.
@@ -185,7 +185,7 @@ mod tests {
                         misses: &mut routed,
                         room: 4,
                         pending: &pending, pending_state: &pending_state,
-                        resident: unsafe { modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2) },
+                        resident: modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2),
                         counts: &[1, 0, 0, 0, 0, 0, 0, 0],
                     },
                     |e| {
@@ -218,7 +218,7 @@ mod tests {
                                 misses: &mut missing,
                                 room: 4,
                                 pending: &pending, pending_state: &pending_state,
-                                resident: unsafe { modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2) },
+                                resident: modelos_core::model::experts::resident::ResidentSources::after_activation(0x100000, 0, &[], &[128, 4096], 2),
                                 counts: &[0; 8],
                             },
                             |_| None,
