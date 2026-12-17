@@ -1174,7 +1174,10 @@ impl Retained {
             }).fold(crate::platform::objects::with_memory(|m| m.stats(tier).free_bytes), u64::saturating_add);
             // Even returning all eligible bytes cannot fit this wake. Leave
             // neighbours resident until a change in demand makes a cover.
-            if need > cover { return false; }
+            if need > cover {
+                crate::log::note(b"ROLE_WAKE_BLOCKED cover instance=", &[(b"", exclude), (b" need=", need), (b" cover=", cover), (b" overdue=", u64::from(overdue))]);
+                return false;
+            }
         }
         let need = self.vram_need(exclude);
         let within = need != 0 && need <= crate::engine::owner::registry::vram_share(exclude).unwrap_or(0);
@@ -1215,6 +1218,9 @@ impl Retained {
                     return true;
                 }
             }
+        }
+        if tier == crate::memory::Tier::Ram {
+            crate::log::note(b"ROLE_WAKE_BLOCKED donors instance=", &[(b"", exclude), (b" overdue=", u64::from(overdue))]);
         }
         false
     }
