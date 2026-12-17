@@ -219,6 +219,13 @@ disk must exist, including for `--dry-run`.
 `--profile offload` selects the existing offload CPU profile. The launcher
 requires the same KVM, VFIO GPU, TAP/vhost, firmware and CPU access as GPU jobs.
 
+Before creating evidence or reserving anything, a non-`--dry-run` launch checks
+that `qemu-system-x86_64` is on `PATH` and `/dev/kvm` is readable and writable;
+otherwise it prints a JSON `error` on stderr and exits 1.
+On SIGTERM or SIGINT it stops accepting connections, lets open ones finish for up
+to `--shutdown-timeout` seconds (15 by default), cancels the rest, then stops the
+VM and watchdog and exits 128 plus the signal number.
+
 The command stays in the foreground. It binds the local port before acquiring
 build leases or reserving the GPU, so an occupied port fails immediately with
 an address-in-use error and no guest is launched. It reserves guest memory

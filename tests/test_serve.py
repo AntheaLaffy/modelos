@@ -12,7 +12,7 @@ import tempfile
 import threading
 import unittest
 
-from tools.serve import wait_ready
+from tools.serve import drain, wait_ready
 from tools.smoke_serve import completion, events, read_body, request, stream
 
 
@@ -239,3 +239,25 @@ class ServeModelDisksTests(unittest.TestCase):
             run = subprocess.run([sys.executable, serve, '--image', str(receipt), '--dry-run'], capture_output=True, text=True, timeout=30)
             self.assertEqual(run.returncode, 1)
             self.assertIn('names no boot disk', run.stderr)
+
+
+class ServeShutdownTests(unittest.TestCase):
+    def test_drain_waits_for_open_connection_then_cancels_hung_one(self):
+        async def scenario():
+            server = await asyncio.start_server(lambda r, w: None, '127.0.0.1', 0)
+            done, hung = asyncio.create_task(asyncio.sleep(0.2)), asyncio.create_task(asyncio.sleep(60))
+            await drain(server, {done}, 5)
+            self.assertTrue(done.done() and not done.cancelled())
+            await drain(server, {hung}, 0.1)
+            self.assertTrue(hung.cancelled())
+        asyncio.run(scenario())
+
+    def test_missing_qemu_fails_with_json_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'boot.raw').write_bytes(b'')
+            serve = str(Path(__file__).resolve().parents[1] / 'tools/serve.py')
+            run = subprocess.run([sys.executable, serve, '--image', str(Path(tmp) / 'boot.raw'), '--evidence-root', tmp],
+                                 capture_output=True, text=True, timeout=30, env=dict(PATH=tmp))
+            self.assertEqual(run.returncode, 1)
+            self.assertIn('qemu-system-x86_64 is not on PATH', json.loads(run.stderr)['error'])
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ['boot.raw'])

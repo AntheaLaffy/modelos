@@ -2,10 +2,14 @@
 """Serve a prepared ModelOS boot Image through the existing VM launcher."""
 import argparse
 import asyncio
+import contextlib
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -49,6 +53,22 @@ async def wait_ready(vm, url, timeout, log):
     raise RuntimeError(f'VM exited before readiness (return code {code}); see {log}\n{tail}')
 
 
+def preflight():
+    if not shutil.which('qemu-system-x86_64'):
+        raise RuntimeError('qemu-system-x86_64 is not on PATH; install QEMU or add it to PATH')
+    if not os.access('/dev/kvm', os.R_OK | os.W_OK):
+        raise RuntimeError('/dev/kvm is missing or not accessible; enable KVM and grant this user access')
+
+
+async def drain(server, connections, timeout):
+    """Stop accepting, give open connections `timeout` seconds to finish, then cancel the rest."""
+    server.close()
+    _, pending = await asyncio.wait(tuple(connections), timeout=timeout) if connections else (None, ())
+    for connection in pending:
+        connection.cancel()
+    await asyncio.gather(*connections, return_exceptions=True)
+
+
 async def serve(args, settings, directory):
     from eval.guest import launch
     connections = set()
@@ -89,9 +109,14 @@ async def serve(args, settings, directory):
                     profile=args.profile, role_memory_mib=settings.get('required_memory_mib'),
                     data_disks=[row['path'] for row in settings.get('model_disks', [])]) as vm:
             watchdog = None
+            stopping = asyncio.Event()
+            received = []
+            loop = asyncio.get_running_loop()
             try:
                 await wait_ready(vm, 'http://10.0.2.15:8000/readyz', args.startup_timeout,
                                  directory / 'guest/eval-boot.log')
+                for number in (signal.SIGINT, signal.SIGTERM):
+                    loop.add_signal_handler(number, lambda number=number: (received.append(number), stopping.set()))
                 await server.start_serving()
                 if args.watchdog:
                     with (directory / 'watchdog.jsonl').open('x') as log:
@@ -99,18 +124,19 @@ async def serve(args, settings, directory):
                 print(json.dumps(dict(url=settings['url'], evidence=str(directory), status='ready',
                     endpoints={path: settings['url'] + path for path in
                                ('/v1/models', '/v1/chat/completions', '/healthz', '/readyz', '/metrics')})), flush=True)
-                while vm.poll() is None:
+                while vm.poll() is None and not stopping.is_set():
                     if watchdog and watchdog.poll() is not None:
                         raise RuntimeError(f'Watchdog exited; see {directory / "watchdog.jsonl"}')
-                    await asyncio.sleep(0.5)
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(stopping.wait(), 0.5)
+                if received:
+                    await drain(server, connections, args.shutdown_timeout)
+                    return 128 + received[0]
                 code = vm.poll()
                 print(json.dumps(dict(status='stopped', returncode=code, evidence=str(directory))), flush=True)
                 return code
             finally:
-                server.close()
-                for connection in tuple(connections):
-                    connection.cancel()
-                await asyncio.gather(*connections, return_exceptions=True)
+                await drain(server, connections, 0)
                 if watchdog:
                     stop_group(watchdog, timeout=5)
 
@@ -124,6 +150,7 @@ def main():
     parser.add_argument('--memory-mib', type=int, help='Guest RAM; defaults to receipt, otherwise 32768 MiB')
     parser.add_argument('--profile', choices=['small', 'offload'], default='small')
     parser.add_argument('--startup-timeout', type=float, default=180, help='Seconds to wait for /readyz before watchdog starts')
+    parser.add_argument('--shutdown-timeout', type=float, default=15.0, help='Seconds to let open connections finish after SIGTERM/SIGINT')
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8000)
     parser.add_argument('--watchdog', action='store_true', help='Retain health incidents with tools/watchdog.py')
@@ -131,8 +158,8 @@ def main():
     parser.add_argument('--evidence-root', type=Path, default=paths['jobs'])
     parser.add_argument('--dry-run', action='store_true', help='Print the launch plan without creating files or launching a VM')
     args = parser.parse_args()
-    if not 1 <= args.port <= 65535 or (args.memory_mib is not None and args.memory_mib <= 0) or not 0 < args.startup_timeout < float('inf'):
-        parser.error('Port must be 1..65535; memory and startup timeout must be positive and finite')
+    if not 1 <= args.port <= 65535 or (args.memory_mib is not None and args.memory_mib <= 0) or not all(0 < v < float('inf') for v in (args.startup_timeout, args.shutdown_timeout)):
+        parser.error('Port must be 1..65535; memory and timeouts must be positive and finite')
     if args.restart_command and not args.watchdog:
         parser.error('--restart-command requires --watchdog')
     try:
@@ -170,6 +197,7 @@ def main():
         if args.dry_run:
             print(json.dumps(dict(settings, dry_run=True, profile=args.profile, evidence=str(directory)), indent=2))
             return 0
+        preflight()
         directory.mkdir(parents=True)
         (directory / 'launch.json').write_text(json.dumps(settings, indent=2) + '\n')
         return asyncio.run(serve(args, settings, directory))
