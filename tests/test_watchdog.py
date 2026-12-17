@@ -1,6 +1,6 @@
 """Watchdog interruption retains incident evidence and stops recovery."""
 from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -27,6 +27,44 @@ class WatchdogTests(unittest.TestCase):
                 self.assertEqual(run.returncode, 2)
                 self.assertIn('must start with /', run.stderr)
                 self.assertEqual(list(Path(temporary).iterdir()), [])
+
+    def test_short_health_body_counts_as_failure_and_retains_recovery_exit(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header('Content-Length', '8')
+                self.end_headers()
+                self.wfile.write(b'ok')
+                self.close_connection = True
+
+            def log_message(self, *args):
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                run = subprocess.run([
+                    sys.executable, str(ROOT / 'tools/watchdog.py'), f'http://127.0.0.1:{server.server_port}',
+                    '--samples', '3', '--interval', '0.01', '--failures', '2', '--evidence-root', temporary,
+                    '--restart-command', shlex.join([sys.executable, '-c', 'raise SystemExit(7)'])],
+                    capture_output=True, text=True, timeout=10)
+            finally:
+                server.shutdown()
+                thread.join()
+            self.assertEqual((run.returncode, run.stderr), (1, ''))
+            rows = [json.loads(line) for line in run.stdout.splitlines()]
+            self.assertEqual([row['consecutive_failures'] for row in rows], [1, 2, 3])
+            self.assertTrue(all(not row['healthy'] for row in rows))
+            for row in rows:
+                for probe in row['probes'].values():
+                    self.assertIsNone(probe['status'])
+                    self.assertIn('Content-Length', probe['error'])
+            incidents = list(Path(temporary).glob('watchdog-*/incident.json'))
+            self.assertEqual(len(incidents), 1)
+            incident = json.loads(incidents[0].read_text())
+            self.assertEqual(incident['recovery_returncode'], 7)
+            self.assertEqual(incident['sample'], 2)
 
     def test_interrupted_recovery_retains_incident(self):
         with tempfile.TemporaryDirectory() as temporary:

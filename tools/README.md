@@ -325,7 +325,9 @@ round rearms recovery. On an incident, before recovery the tool creates
 the optional local flight recorder with its original size/offset. The final
 `incident.json` records the recovery argument vector, outcome and evidence
 collection errors. The source recorder is never modified. HTTP response bodies
-are limited to 4 MiB. Probe failures, including HTTP 404, count as failures;
+are limited to 4 MiB. A response that closes before its declared Content-Length
+is a probe failure, with a JSON error instead of a successful HTTP status.
+Probe failures, including HTTP 404, count as failures;
 there is no automatic route substitution.
 
 Recovery is an explicitly supplied command, parsed as arguments without a

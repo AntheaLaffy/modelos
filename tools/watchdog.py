@@ -52,6 +52,8 @@ def fetch(url, timeout):
             reply = error
         with reply:
             body = reply.read((4 << 20) + 1)
+            if len(body) <= (4 << 20) and reply.length not in (None, 0):
+                raise ValueError('HTTP response ended before Content-Length')
             result = dict(status=reply.status, body=body[:4 << 20].decode('utf-8', errors='replace'),
                           truncated=len(body) > (4 << 20))
     except (OSError, URLError, HTTPException, ValueError) as error:
