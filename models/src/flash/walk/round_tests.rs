@@ -100,7 +100,7 @@ fn the_runtime_swap_records_use_the_current_residency_and_keep_their_rounds() {
 
 #[test]
 fn residency_coverage_follows_slot_replacements_without_scanning_the_dictionary() {
-    let mut table = [0i32, 1, 2, 3, 4, 5, 6, 7];
+    let table = [0i32, 1, 2, 3, 4, 5, 6, 7];
     let filler = Filler::new();
     filler.fills.resident_view.set(Some(unsafe { ResidentSources::after_activation(0, 4,
         core::slice::from_raw_parts(table.as_ptr().cast(), table.len()), &[0; 8], 8) }));

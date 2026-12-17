@@ -66,7 +66,7 @@ fn dense_projection_accepts_stream_rows_and_original_kernel_abis() {
                     let mut count = 0;
                     model
                         .dense_calls(registry, &p, &mut |call| {
-            let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = call else { panic!("kernel") };
+            let crate::flash::program::Command::Kernel { role: (_, _cluster, ..), parameters, grid, block, shared: _ } = call else { panic!("kernel") };
                             let entry = model.prompt().kernel(crate::flash::runtime::tests::call_index(&model, &call)).unwrap();
                             let module = model.prompt().module(entry.module);
                             let kernel = gpu::Cubin::parse(module)

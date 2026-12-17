@@ -113,8 +113,8 @@ mod tests {
     fn captured_groups_consume_targets_and_keep_original_pair_order() {
         for scan in [false, true] {
             let keys = if scan { [2; 6] } else { [2, 0, 2, 1, 0, 3] };
-            let mut strategy = [Strategy::Probe as u32; 4];
-            let mut split = [Target::Cpu as u32; 8];
+            let strategy = [Strategy::Probe as u32; 4];
+            let split = [Target::Cpu as u32; 8];
             let mut pointers = [0; 6];
             let mut starts = [0; 7];
             let mut dst = [0; 6];

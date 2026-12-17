@@ -14,8 +14,6 @@ use std::{
 };
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
-use crate::flash;
-use support::Owner;
 
 struct Base;
 impl Places for Base {

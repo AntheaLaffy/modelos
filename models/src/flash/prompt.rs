@@ -196,7 +196,6 @@ mod capacity_tests {
     extern crate std;
     use super::*;
     use crate::flash::{
-        arch,
         runtime::{CompositionFrame, CompositionLayout, HostBuffer},
         walk::Filler,
         Model,
@@ -266,7 +265,7 @@ mod capacity_tests {
                     }
                     .unwrap();
                     assert_eq!(frame.layout.capacity, capacity);
-                    let mut c = unsafe {
+                    let c = unsafe {
                         frame.finish(
                             graph,
                             MappedRange::new(&host, 0, layout.frame.size() as u64),

@@ -3,14 +3,10 @@
 //! Program or claim that the current Image registers every E-9 entry.
 extern crate std;
 use super::*;
-use crate::flash::{self, arch, program::Command, Model};
+use crate::flash::{self, arch, Model};
 use core::cell::RefCell;
-use modelos_core::{
-    gpu,
-    memory::state::transfer::MappedRange,
-    model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS},
-};
-use std::{string::String, vec, vec::Vec};
+use modelos_core::model::graph::{self, Places, Resolved, MAX_BUFFERS};
+use std::{string::String, vec::Vec};
 #[path = "../../../tests/support/gpu_program.rs"]
 mod support;
 

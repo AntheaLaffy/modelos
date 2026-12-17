@@ -14,7 +14,6 @@ use modelos_core::{
         page_tables::Mapping,
         entry::DriverWindows,
         launch::LocalStorage,
-        program::CopyOperands,
     },
     memory::{state::{KvDemand, kv::KvReservation}, Region, Version},
     model::{self as os_model, program::CompletedStep, CheckpointLayout, Runtime, StateCopy},
@@ -191,8 +190,6 @@ pub(super) use modelos_core::platform::envelope::now_ns;
 // round's preparation, its refusal and its fence are rare events, not
 // per-token output.
 pub(crate) use modelos_core::log::note;
-#[cfg(test)]
-use modelos_core::log::{fields as note_line, NOTE_LINE};
 
 /// Storage for one Instance's request slots. The admitted count is the Live
 /// port's own `slots.count`; the execution Layout bounds it by this array's length.

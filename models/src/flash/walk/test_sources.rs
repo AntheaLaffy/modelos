@@ -129,7 +129,7 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
 fn resident_replacement_publishes_only_after_the_swap_fence() {
     use modelos_core::engine::policy::abi::Join;
     let filler = Filler::new();
-    let mut table = [0i32, -1];
+    let table = [0i32, -1];
     filler.fills.resident_view.set(Some(unsafe { ResidentSources::after_activation(0, 2,
         core::slice::from_raw_parts(table.as_ptr().cast(), table.len()), &[0; 1], 1) }));
     filler.resident.set(1);

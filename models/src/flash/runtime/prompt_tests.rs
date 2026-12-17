@@ -4,7 +4,7 @@ extern crate std;
 use super::*;
 use modelos_core::{
     gpu::{entry::DriverWindows, launch::LocalStorage, program::Sequence},
-    memory::{Kind, Range, Tier},
+    memory::{state::transfer::MappedRange, Kind, Range, Tier},
     model::graph::Graph,
     step::{Completion, Device, Posted, Rows, Status, Step, Ticket},
 };

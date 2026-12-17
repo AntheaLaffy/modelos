@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
-use crate::flash::{Model, arch::segment, vocabulary as V};
+use crate::flash::{Model, vocabulary as V};
 use core::cell::RefCell;
 use modelos_core::model::graph::{self, Places, Resolved, MAX_BUFFERS};
 use std::vec::Vec;

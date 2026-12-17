@@ -8,7 +8,6 @@ use modelos_core::{
 };
 use std::{
     alloc::{alloc_zeroed, dealloc},
-    vec,
     vec::Vec,
 };
 #[path = "../../../../tests/support/flash_catalogue.rs"]

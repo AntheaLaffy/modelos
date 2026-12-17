@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual row storage, bank leases and Memory metadata; no device math/fences.
 use super::*;
-use modelos_core::memory::state;
+use modelos_core::memory::{state, state::transfer::MappedRange};
 use crate::flash::runtime::tests::{metadata_step, restore_version};
 use modelos_core::image::BankBinding;
 use modelos_core::engine::policy::{StepRound, batch::*};

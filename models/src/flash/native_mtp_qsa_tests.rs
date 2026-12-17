@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
-use super::*;
 use crate::flash::{self, native_qsa, Model, vocabulary as v};
 use modelos_core::{gpu::page_tables::Mapping, image::BankBinding, model::graph::Resolved};
 use modelos_core::image::Part;

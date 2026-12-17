@@ -56,9 +56,6 @@ pub struct Q8 {
     pub page_table_va: u64,
 }
 use modelos_core::{Error, Result};
-pub(crate) fn add(a: u64, b: u64) -> Result<u64> {
-    a.checked_add(b).ok_or(Error::Invalid)
-}
 pub(crate) fn mul(a: u64, b: u64) -> Result<u64> {
     a.checked_mul(b).ok_or(Error::Invalid)
 }

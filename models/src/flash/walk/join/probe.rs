@@ -4,7 +4,7 @@
 use crate::flash::walk::{Swap, MAX_MISSES};
 use core::cell::Cell;
 use core::sync::atomic::{AtomicU32, Ordering};
-use modelos_core::{model::join::{Table, Target}, Error, Result};
+use modelos_core::{model::join::{Table, Target}, Result};
 pub(in crate::flash::walk) struct ProbeRows<'a> {
     pub layer: u32,
     pub misses: &'a mut [u32],
@@ -112,7 +112,7 @@ mod tests {
     fn probe_tables_preserve_adaptive_emit_order_and_first_occurrence_claims() {
         for loaded in [false, true] {
             let keys = [5, 2, 7, 1];
-            let mut strategy = [Strategy::Probe as u32; 3];
+            let strategy = [Strategy::Probe as u32; 3];
             let mut targets = [Target::Cpu as u32; 8];
             let bank = unsafe { Bank::from_coherent(
                 1, 8,

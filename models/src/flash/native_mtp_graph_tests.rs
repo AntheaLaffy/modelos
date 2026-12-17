@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use super::{arch::*, mtp::tensor as W, native_qsa, vocabulary as V};
-use crate::flash::{self, program::Registry, state};
+use crate::flash::{self, program::Registry};
 use core::cell::UnsafeCell;
 use modelos_core::image::Part;
 use modelos_core::{
@@ -676,7 +676,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             let stages: Vec<_> = (0..original.stages())
                 .map(|index| original.stage(index))
                 .collect();
-            let mut mtp = unsafe {
+            let mtp = unsafe {
                 mtp.advance(
                     Work {
                         position: work.position + 1,
@@ -692,7 +692,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 stages,
                 "advance must not rewrite any retained pass graph"
             );
-            let mut mtp = unsafe { mtp.advance(work) };
+            let mtp = unsafe { mtp.advance(work) };
             assert_eq!(
                 (0..mtp.graph.stages())
                     .map(|index| mtp.graph.stage(index))

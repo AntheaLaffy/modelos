@@ -6,7 +6,7 @@ use modelos_core::gpu::page_tables::Mapping;
 use crate::flash;
 use core::cell::RefCell;
 use modelos_core::model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS};
-use std::{vec, vec::Vec};
+use std::vec::Vec;
 #[path = "../../../tests/support/gpu_program.rs"]
 mod support;
 use support::Owner;

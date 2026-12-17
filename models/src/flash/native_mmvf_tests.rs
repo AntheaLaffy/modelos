@@ -40,7 +40,7 @@ fn single_and_multi_row_calls_use_original_arguments_and_reject_unsupported_rows
                     input: MappedRange::new(&input, 0, input.bytes()),
                     output: MappedRange::new(&output, 0, output.bytes()),
                 }, &maps, &mut |call| {
-            let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = call else { panic!("kernel") };
+            let crate::flash::program::Command::Kernel { role: (_, _cluster, ..), parameters, grid, block, shared: _ } = call else { panic!("kernel") };
                     let b = parameters;
                     let wide = |at| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
                     let word = |at| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());

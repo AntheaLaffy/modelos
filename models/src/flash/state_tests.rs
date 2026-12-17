@@ -244,7 +244,7 @@ fn access_regions_are_counted_visited_and_found_by_range() {
 fn unaligned_or_missing_storage_is_rejected() {
     let image = image();
     assert!(matches!(Shape::parse(&[]), Err(Error::Invalid)));
-    assert!(add(u64::MAX, 1).is_err() && mul(u64::MAX, 2).is_err());
+    assert!(mul(u64::MAX, 2).is_err());
     // An Image that starts off 8-byte alignment is refused as a whole.
     let mut shifted = std::vec![0u8; image.len + 8];
     let start = (8 - shifted.as_ptr() as usize % 8) % 8 + 1;

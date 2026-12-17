@@ -91,7 +91,7 @@ impl Trace<'_, '_, '_> {
         let registry = self.registry;
         let r = |i: usize| modelos_core::image::retained_range(self.maps, o[i].value, o[i].bytes).unwrap();
         let mut sink = |c: Command<'_>| {
-            let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters, grid, block, shared } = c else { panic!("kernel") };
+            let crate::flash::program::Command::Kernel { role: (_, cluster, ..), parameters: _, grid: _, block: _, shared } = c else { panic!("kernel") };
             assert_eq!(shared, 0);
             assert!(cluster.is_none());
             self.calls.borrow_mut().push(observe(self.model, c));

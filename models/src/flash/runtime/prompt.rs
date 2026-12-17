@@ -11,8 +11,7 @@ use crate::flash::{
 use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
 use modelos_core::{
     image::retained_range,
-    gpu::program::{CoherentFlag, CopyOperands, CopySlot},
-    memory::state::transfer::MappedRange,
+    gpu::program::{CoherentFlag, CopyOperands},
     resources::{Move, Producer, Release},
 };
 pub(crate) use prompt_body::PromptBody;

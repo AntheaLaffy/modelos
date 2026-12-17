@@ -58,9 +58,9 @@ impl<'a> PromptBody<'a> {
     }
     /// The source worker alone drives this Step's retained COPY device.
     pub(super) unsafe fn copy(&self, plan: &Move) -> Result<bool> {
-        let mut device = (*self.copy.get()).as_mut().map(|copy| copy as &mut dyn Device);
+        let device = (*self.copy.get()).as_mut().map(|copy| copy as &mut dyn Device);
         #[cfg(target_os = "linux")]
-        if let Some(copy) = (*self.vendor_copy.get()).as_mut() { device = Some(copy); }
+        let device = (*self.vendor_copy.get()).as_mut().map(|copy| copy as &mut dyn Device).or(device);
         let device = device.ok_or(Error::State)?;
         // Busy means this same ticket is already posted; only poll it again.
         device.post(self.ticket.get(), &Op::Move { plan }, &[])?;
