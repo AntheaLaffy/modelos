@@ -146,7 +146,7 @@ The retained Program and operand ABI, exclusive Instance lifetime and training
 scope are documented in [the engine interface](../engine/README.md).
 
 `POST /v1/completions` accepts a string `prompt`; `POST /v1/chat/completions`
-accepts nonempty `messages` with system/developer/user/assistant roles; developer is encoded as system. `content` is a string, an array of `{"type":"text","text":...}` parts (concatenated in order), or `null` for assistant messages; other part types return 400.
+accepts nonempty `messages` with system/developer/user/assistant/tool roles; developer is encoded as system. `content` is a string, an array of `{"type":"text","text":...}` parts (concatenated in order), or `null` for assistant messages; other part types return 400.
 Both select the registry's model name (or `native-copy-<id>`), as listed by
 `GET /v1/models`. `GET /v1/models/<id>` returns the same model object for one
 registered model, including a retained (parked) model, or the standard 404
@@ -156,8 +156,13 @@ Both model routes support HEAD and advertise `Allow: GET, HEAD` for unsupported
 methods. Chat uses the existing Qwen ChatML transcript with thinking
 disabled by default; `chat_template_kwargs.enable_thinking: true` opens the
 assistant turn with `<think>` and returns the text before `</think>` as
-`reasoning_content` and the rest as `content`, in both JSON and SSE deltas. Tokenizers without its markers are refused. Tool calls and structured
-output are refused. The original engine is greedy: omitted/null temperature or
+`reasoning_content` and the rest as `content`, in both JSON and SSE deltas. Tokenizers without its markers are refused. Chat accepts OpenAI `tools` (type `function`),
+`tool_choice` (`auto`, `none`, `required` or a named function), assistant `tool_calls` history and
+`role: "tool"` messages. Declarations use the Qwen `<tools>` system block and
+history uses `<tool_call>`/`<tool_response>` turns; without tools, or with `tool_choice: "none"`, the
+transcript is unchanged. `required` and a named function are accepted but not enforced. `<tool_call>{...}</tool_call>`
+output becomes `tool_calls` (object arguments are stringified) with `finish_reason: "tool_calls"`, in JSON and as a final SSE delta, and never appears in `content`.
+Legacy `functions`/`function_call` and structured output are refused. The original engine is greedy: omitted/null temperature or
 `temperature: 0` and omitted/null `top_p` or `top_p: 1` are supported; other
 sampling values return a 400 error rather than being ignored. Token bias is
 unsupported: `logit_bias` accepts only omitted, null or empty-object values;

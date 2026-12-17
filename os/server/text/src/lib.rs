@@ -32,6 +32,7 @@ struct Api {
     frame_start: usize,
     include_usage: bool,
     thinking: bool,
+    tools: bool,
 }
 /// One owned immutable input and the upstream tokenizer it produced.
 #[derive(Clone, Copy)]
@@ -130,7 +131,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
             Some(v) => match v.as_bool() { Some(v) => v, None => return -1 },
         };
         if body.get("n").is_some_and(|v| !v.is_null() && v.as_u64() != Some(1))
-            || ["tools", "tool_choice", "functions", "function_call", "response_format", "best_of", "suffix"]
+            || ["functions", "function_call", "response_format", "best_of", "suffix"]
                 .iter().any(|k| body.get(*k).is_some_and(|v| !v.is_null()))
             || ["frequency_penalty", "presence_penalty"].iter().any(|k| body.get(*k).is_some_and(|v| !v.is_null() && v.as_f64() != Some(0.0)))
             || body.get("logit_bias").is_some_and(|v| !v.is_null() && v.as_object().is_none_or(|bias| !bias.is_empty()))
@@ -155,7 +156,27 @@ pub unsafe extern "C" fn mos_text_http_prepare(
             },
             _ => return -1,
         };
-        config = Some(Api { id: 0, chat: body.get("messages").is_some(), streaming, model: model.into(),
+        let chat = body.get("messages").is_some();
+        let present = |k: &str| body.get(k).is_some_and(|v| !v.is_null());
+        let mut declared = String::new();
+        if present("tools") || present("tool_choice") {
+            if !chat { return -1; }
+            let named = |t: &serde_json::Value| t["type"] == "function" && t["function"]["name"].as_str().is_some_and(|n| !n.is_empty());
+            let tools = body["tools"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let choice = &body["tool_choice"];
+            if !tools.iter().all(named)
+                || !(choice.is_null() || choice.as_str().is_some_and(|c| ["auto", "none", "required"].contains(&c))
+                    || (named(choice) && tools.iter().any(|t| t["function"]["name"] == choice["function"]["name"])))
+                || (present("tool_choice") && tools.is_empty())
+                || (present("tools") && !body["tools"].is_array())
+            { return -1; }
+            if choice != "none" && !tools.is_empty() {
+                declared = "# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>".into();
+                for tool in tools { declared += &format!("\n{tool}"); }
+                declared += "\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>";
+            }
+        }
+        config = Some(Api { tools: !declared.is_empty(), id: 0, chat, streaming, model: model.into(),
             prompt_tokens: 0, stops, stopped: false, emitted: 0, frame_start: 0, include_usage,
             thinking: body["chat_template_kwargs"]["enable_thinking"] == true });
         let prompt = if let Some(messages) = body.get("messages") {
@@ -163,11 +184,14 @@ pub unsafe extern "C" fn mos_text_http_prepare(
             if tokenizer.token_to_id("<|im_start|>").is_none() { return -1; }
             let Some(messages) = messages.as_array().filter(|v| !v.is_empty()) else { return -1; };
             let mut prompt = String::new();
-            for message in messages {
-                if ["tool_calls", "function_call"].iter().any(|k| message.get(*k).is_some_and(|v| !v.is_null())) {
-                    return -1;
-                }
-                let Some(role @ ("system" | "developer" | "user" | "assistant")) = message["role"].as_str() else { return -1; };
+            if !declared.is_empty() && !matches!(messages[0]["role"].as_str(), Some("system" | "developer")) {
+                prompt = format!("<|im_start|>system\n{declared}<|im_end|>\n");
+            }
+            let mut tool_turn = false;
+            for (turn, message) in messages.iter().enumerate() {
+                if message.get("function_call").is_some_and(|v| !v.is_null()) { return -1; }
+                let Some(role @ ("system" | "developer" | "user" | "assistant" | "tool")) = message["role"].as_str() else { return -1; };
+                if role != "tool" && tool_turn { prompt.push_str("<|im_end|>\n"); tool_turn = false; }
                 let content = match &message["content"] {
                     serde_json::Value::String(s) => s.clone(),
                     serde_json::Value::Null if role == "assistant" => String::new(),
@@ -181,8 +205,28 @@ pub unsafe extern "C" fn mos_text_http_prepare(
                     }
                     _ => return -1,
                 };
-                std::fmt::Write::write_fmt(&mut prompt, format_args!("<|im_start|>{}\n{content}<|im_end|>\n", if role == "developer" { "system" } else { role })).ok();
+                if role == "tool" {
+                    if !tool_turn { prompt.push_str("<|im_start|>user"); tool_turn = true; }
+                    prompt += &format!("\n<tool_response>\n{content}\n</tool_response>");
+                    continue;
+                }
+                let mut content = content;
+                if turn == 0 && !declared.is_empty() && matches!(role, "system" | "developer") { content = if content.is_empty() { declared.clone() } else { format!("{content}\n\n{declared}") }; }
+                prompt += &format!("<|im_start|>{}\n{content}", if role == "developer" { "system" } else { role });
+                let calls = match &message["tool_calls"] {
+                    serde_json::Value::Null => &[][..],
+                    serde_json::Value::Array(calls) if role == "assistant" => calls,
+                    _ => return -1,
+                };
+                for (n, call) in calls.iter().enumerate() {
+                    let (Some(name), arguments) = (call["function"]["name"].as_str(), &call["function"]["arguments"]) else { return -1; };
+                    let arguments = match arguments { serde_json::Value::String(s) => s.clone(), serde_json::Value::Object(_) => arguments.to_string(), _ => return -1 };
+                    if n > 0 || !content.is_empty() { prompt.push('\n'); }
+                    prompt += &format!("<tool_call>\n{{\"name\": {}, \"arguments\": {arguments}}}\n</tool_call>", serde_json::Value::from(name));
+                }
+                prompt.push_str("<|im_end|>\n");
             }
+            if tool_turn { prompt.push_str("<|im_end|>\n"); }
             prompt.push_str(if config.as_ref().is_some_and(|api| api.thinking) { "<|im_start|>assistant\n<think>\n" }
                 else { "<|im_start|>assistant\n<think>\n\n</think>\n\n" });
             prompt
@@ -268,6 +312,18 @@ pub unsafe extern "C" fn mos_text_http_prepare(
     }
 
     bytes as i32
+}
+
+/// Complete `<tool_call>{"name":..,"arguments":..}</tool_call>` blocks as OpenAI tool calls.
+fn tool_calls(text: &str, completion: u64) -> Vec<serde_json::Value> {
+    let blocks = text.split("<tool_call>").skip(1).filter_map(|b| b.split_once("</tool_call>"));
+    let parsed = blocks.filter_map(|(call, _)| serde_json::from_str::<serde_json::Value>(call.trim()).ok());
+    parsed.filter_map(|call| {
+        let name = call["name"].as_str()?;
+        let arguments = match &call["arguments"] { serde_json::Value::String(s) => s.clone(), serde_json::Value::Null => "{}".into(), v => v.to_string() };
+        Some((name.to_string(), arguments))
+    }).enumerate().map(|(index, (name, arguments))| serde_json::json!({"index":index,"id":format!("call_{completion}_{index}"),
+        "type":"function","function":{"name":name,"arguments":arguments}})).collect()
 }
 
 /// Reserve decoder credits for the owner's serving table, from the existing text heap.
@@ -381,32 +437,41 @@ pub unsafe extern "C" fn mos_text_http_event(
         let finish = if api.stopped || aborted { Some("stop") }
             else if terminal { Some("length") } else { None };
         // Hold a possible stop prefix until the next token, so split stops never leak.
-        let mut end = request.text.len();
+        let (tag, tag_end) = match api.thinking.then(|| request.text.find("</think>")).flatten() {
+            Some(at) => (at, at + 8),
+            None if api.thinking => (usize::MAX, usize::MAX),
+            None => (usize::MAX, 0),
+        };
+        // Tool calls start at the first opening tag of the answer and never reach `content`.
+        let call_at = if api.tools { request.text.get(tag_end..).and_then(|t| t.find("<tool_call>")).map(|at| tag_end + at) } else { None };
+        let shown = call_at.unwrap_or(request.text.len());
+        let mut end = shown;
         if !terminal {
             let pending = request.text.len().saturating_sub(api.emitted);
             let think = (api.thinking && !request.text.contains("</think>")).then_some("</think>");
-            let held = api.stops.iter().map(String::as_str).chain(think).flat_map(|s| s.char_indices().skip(1).take_while(|(n, _)| *n <= pending).map(move |(n, _)| &s[..n]))
-                .filter(|prefix| request.text.ends_with(prefix)).map(str::len).max().unwrap_or(0);
+            let held = api.stops.iter().map(String::as_str).chain(think).chain(api.tools.then_some("<tool_call>")).flat_map(|s| s.char_indices().skip(1).take_while(|(n, _)| *n <= pending).map(move |(n, _)| &s[..n]))
+                .filter(|prefix| request.text[..shown].ends_with(prefix)).map(str::len).max().unwrap_or(0);
             end -= held;
         }
         let Some(delta) = request.text.get(api.frame_start.min(end)..end) else { return -6; };
         // Thinking splits at the closing tag: before it is reasoning, after it is the answer.
-        let (tag, tag_end) = match api.thinking.then(|| request.text.find("</think>")).flatten() {
-            Some(at) => (at, at + 8),
-            None => (usize::MAX, usize::MAX),
-        };
         let part = |from: usize, lo: usize, hi: usize, to: usize| request.text.get(from.max(lo)..to.min(hi)).unwrap_or("");
         let start = api.frame_start.min(end);
         let (reasoning, answer) = (part(start, 0, tag, end), part(start, tag_end, usize::MAX, end));
-        let whole = (part(0, 0, tag, request.text.len()), part(0, tag_end, usize::MAX, request.text.len()));
+        let whole = (part(0, 0, tag, shown), part(0, tag_end, usize::MAX, shown));
         let choice = if api.chat {
             let mut choice = if api.streaming { serde_json::json!({"index":0,"delta":{"role":"assistant","content":delta},"finish_reason":finish}) }
-            else { serde_json::json!({"index":0,"message":{"role":"assistant","content":request.text},"finish_reason":finish,"logprobs":null}) };
+            else { serde_json::json!({"index":0,"message":{"role":"assistant","content":&request.text[..shown]},"finish_reason":finish,"logprobs":null}) };
             if api.thinking {
                 let (reasoning, answer) = if api.streaming { (reasoning, answer) } else { whole };
                 let message = &mut choice[if api.streaming { "delta" } else { "message" }];
                 message["reasoning_content"] = reasoning.into();
                 message["content"] = answer.into();
+            }
+            let calls = if terminal && api.tools { tool_calls(&request.text[shown..], api.id) } else { Vec::new() };
+            if !calls.is_empty() {
+                choice[if api.streaming { "delta" } else { "message" }]["tool_calls"] = calls.into();
+                if finish == Some("stop") { choice["finish_reason"] = "tool_calls".into(); }
             }
             choice
         } else { serde_json::json!({"index":0,"text":if api.streaming { delta } else { &request.text },"finish_reason":finish,"logprobs":null}) };

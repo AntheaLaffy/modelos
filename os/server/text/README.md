@@ -19,8 +19,10 @@ the final frame once. Earlier tokens use the upstream incremental stream;
 abort events consume no token. Render retries retain the same finish reason.
 Streaming stop searches scan only un-emitted text, including withheld prefixes,
 so already-published output is not searched again for each token.
-Chat messages with non-null `tool_calls` or `function_call` are refused before
-transcript encoding, which supports only role and text content (a string, `null` for assistant, or text parts).
+Chat messages with non-null `function_call` are refused before transcript
+encoding. Tool declarations, assistant `tool_calls` and `tool` messages use the Qwen ChatML
+`<tools>`, `<tool_call>` and `<tool_response>` forms; generated `<tool_call>` blocks are held back from `content`
+(including split opening-tag prefixes) and returned as `tool_calls` with the terminal frame.
 There is no data digest, second tokenizer cache or diagnostic export.
 
 A distinct tokenizer still parses synchronously. Sharing removes repeated
