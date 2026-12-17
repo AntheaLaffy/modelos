@@ -146,7 +146,7 @@ The retained Program and operand ABI, exclusive Instance lifetime and training
 scope are documented in [the engine interface](../engine/README.md).
 
 `POST /v1/completions` accepts a string `prompt`; `POST /v1/chat/completions`
-accepts nonempty `messages` with string content and system/developer/user/assistant roles; developer is encoded as system.
+accepts nonempty `messages` with system/developer/user/assistant roles; developer is encoded as system. `content` is a string, an array of `{"type":"text","text":...}` parts (concatenated in order), or `null` for assistant messages; other part types return 400.
 Both select the registry's model name (or `native-copy-<id>`), as listed by
 `GET /v1/models`. `GET /v1/models/<id>` returns the same model object for one
 registered model, including a retained (parked) model, or the standard 404
@@ -154,14 +154,16 @@ registered model, including a retained (parked) model, or the standard 404
 escapes or decoded names beyond the connection's name capacity return 400.
 Both model routes support HEAD and advertise `Allow: GET, HEAD` for unsupported
 methods. Chat uses the existing Qwen ChatML transcript with thinking
-disabled; tokenizers without its markers are refused. Tool calls and structured
+disabled by default; `chat_template_kwargs.enable_thinking: true` opens the
+assistant turn with `<think>` and returns the text before `</think>` as
+`reasoning_content` and the rest as `content`, in both JSON and SSE deltas. Tokenizers without its markers are refused. Tool calls and structured
 output are refused. The original engine is greedy: omitted/null temperature or
 `temperature: 0` and omitted/null `top_p` or `top_p: 1` are supported; other
 sampling values return a 400 error rather than being ignored. Token bias is
 unsupported: `logit_bias` accepts only omitted, null or empty-object values;
 nonempty maps and other types return 400.
 `max_completion_tokens` (or its older name `max_tokens`) is a positive u32
-(default 16 for omitted/null values); the newer field takes precedence when
+(default 4096 for omitted/null values); the newer field takes precedence when
 both are supplied. Empty/missing chat messages or completion prompts, blank model
 names, and nonpositive, fractional or out-of-range token limits return 400 before
 model availability is checked, including during boot or while models are parked.
@@ -169,7 +171,7 @@ One choice is served per request (`n: 1` or null). Optional
 `user` strings and signed 64-bit `seed` values are accepted; greedy decoding
 has no random sampling to seed. Chat accepts `logprobs: false`; requested
 probabilities remain unsupported. Completion prompt
-batches, token-ID prompts and non-string message content return 400.
+batches and token-ID prompts return 400.
 Chat messages may contain an empty string in `content`.
 
 The API defaults to one JSON response with prompt/completion/total usage.

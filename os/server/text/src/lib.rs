@@ -31,6 +31,7 @@ struct Api {
     emitted: usize,
     frame_start: usize,
     include_usage: bool,
+    thinking: bool,
 }
 /// One owned immutable input and the upstream tokenizer it produced.
 #[derive(Clone, Copy)]
@@ -108,7 +109,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
         };
     let api = body.get("prompt").is_some() || body.get("messages").is_some();
     let params = if api { &body } else { &body["sampling_params"] };
-    let default = serde_json::Value::from(16);
+    let default = serde_json::Value::from(4096);
     let budget = if api {
         params.get("max_completion_tokens").filter(|v| !v.is_null())
             .or_else(|| params.get("max_tokens").filter(|v| !v.is_null())).unwrap_or(&default)
@@ -155,23 +156,35 @@ pub unsafe extern "C" fn mos_text_http_prepare(
             _ => return -1,
         };
         config = Some(Api { id: 0, chat: body.get("messages").is_some(), streaming, model: model.into(),
-            prompt_tokens: 0, stops, stopped: false, emitted: 0, frame_start: 0, include_usage });
+            prompt_tokens: 0, stops, stopped: false, emitted: 0, frame_start: 0, include_usage,
+            thinking: body["chat_template_kwargs"]["enable_thinking"] == true });
         let prompt = if let Some(messages) = body.get("messages") {
             // All currently served Qwen Images use the same ChatML transcript.
-            if tokenizer.token_to_id("<|im_start|>").is_none()
-                || body["chat_template_kwargs"]["enable_thinking"] == true
-            { return -1; }
+            if tokenizer.token_to_id("<|im_start|>").is_none() { return -1; }
             let Some(messages) = messages.as_array().filter(|v| !v.is_empty()) else { return -1; };
             let mut prompt = String::new();
             for message in messages {
                 if ["tool_calls", "function_call"].iter().any(|k| message.get(*k).is_some_and(|v| !v.is_null())) {
                     return -1;
                 }
-                let (Some(role @ ("system" | "developer" | "user" | "assistant")), Some(content)) =
-                    (message["role"].as_str(), message["content"].as_str()) else { return -1; };
+                let Some(role @ ("system" | "developer" | "user" | "assistant")) = message["role"].as_str() else { return -1; };
+                let content = match &message["content"] {
+                    serde_json::Value::String(s) => s.clone(),
+                    serde_json::Value::Null if role == "assistant" => String::new(),
+                    serde_json::Value::Array(parts) => {
+                        let mut text = String::new();
+                        for part in parts {
+                            let (Some("text"), Some(t)) = (part["type"].as_str(), part["text"].as_str()) else { return -1; };
+                            text.push_str(t);
+                        }
+                        text
+                    }
+                    _ => return -1,
+                };
                 std::fmt::Write::write_fmt(&mut prompt, format_args!("<|im_start|>{}\n{content}<|im_end|>\n", if role == "developer" { "system" } else { role })).ok();
             }
-            prompt.push_str("<|im_start|>assistant\n<think>\n\n</think>\n\n");
+            prompt.push_str(if config.as_ref().is_some_and(|api| api.thinking) { "<|im_start|>assistant\n<think>\n" }
+                else { "<|im_start|>assistant\n<think>\n\n</think>\n\n" });
             prompt
         } else {
             let Some(prompt) = body["prompt"].as_str().filter(|s| !s.is_empty()) else { return -1; };
@@ -371,14 +384,31 @@ pub unsafe extern "C" fn mos_text_http_event(
         let mut end = request.text.len();
         if !terminal {
             let pending = request.text.len().saturating_sub(api.emitted);
-            let held = api.stops.iter().flat_map(|s| s.char_indices().skip(1).take_while(|(n, _)| *n <= pending).map(move |(n, _)| &s[..n]))
+            let think = (api.thinking && !request.text.contains("</think>")).then_some("</think>");
+            let held = api.stops.iter().map(String::as_str).chain(think).flat_map(|s| s.char_indices().skip(1).take_while(|(n, _)| *n <= pending).map(move |(n, _)| &s[..n]))
                 .filter(|prefix| request.text.ends_with(prefix)).map(str::len).max().unwrap_or(0);
             end -= held;
         }
         let Some(delta) = request.text.get(api.frame_start.min(end)..end) else { return -6; };
+        // Thinking splits at the closing tag: before it is reasoning, after it is the answer.
+        let (tag, tag_end) = match api.thinking.then(|| request.text.find("</think>")).flatten() {
+            Some(at) => (at, at + 8),
+            None => (usize::MAX, usize::MAX),
+        };
+        let part = |from: usize, lo: usize, hi: usize, to: usize| request.text.get(from.max(lo)..to.min(hi)).unwrap_or("");
+        let start = api.frame_start.min(end);
+        let (reasoning, answer) = (part(start, 0, tag, end), part(start, tag_end, usize::MAX, end));
+        let whole = (part(0, 0, tag, request.text.len()), part(0, tag_end, usize::MAX, request.text.len()));
         let choice = if api.chat {
-            if api.streaming { serde_json::json!({"index":0,"delta":{"role":"assistant","content":delta},"finish_reason":finish}) }
-            else { serde_json::json!({"index":0,"message":{"role":"assistant","content":request.text},"finish_reason":finish,"logprobs":null}) }
+            let mut choice = if api.streaming { serde_json::json!({"index":0,"delta":{"role":"assistant","content":delta},"finish_reason":finish}) }
+            else { serde_json::json!({"index":0,"message":{"role":"assistant","content":request.text},"finish_reason":finish,"logprobs":null}) };
+            if api.thinking {
+                let (reasoning, answer) = if api.streaming { (reasoning, answer) } else { whole };
+                let message = &mut choice[if api.streaming { "delta" } else { "message" }];
+                message["reasoning_content"] = reasoning.into();
+                message["content"] = answer.into();
+            }
+            choice
         } else { serde_json::json!({"index":0,"text":if api.streaming { delta } else { &request.text },"finish_reason":finish,"logprobs":null}) };
         let usage = || serde_json::json!({"prompt_tokens":api.prompt_tokens,"completion_tokens":request.ids.len(),
             "total_tokens":api.prompt_tokens + request.ids.len()});
