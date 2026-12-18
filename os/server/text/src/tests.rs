@@ -160,7 +160,7 @@ fn api_streams_json_stops_and_parameter_refusals_share_decoder_ownership() {
     for chat in [false, true] { for streaming in [false, true] {
         let mut body = serde_json::json!({"model":"fixture","stream":streaming,"max_tokens":null,"max_completion_tokens":2,"n":1,"user":"client","seed":7,"logit_bias":if streaming { serde_json::Value::Null } else { serde_json::json!({}) },"stop":["absent","界".repeat(4096)],"stream_options":{"include_usage":true}});
         if chat { body["messages"] = serde_json::json!([{"role":"developer","content":[{"type":"text","text":"sa"},{"type":"text","text":"me"}]},{"role":"assistant","content":null},{"role":"user","content":"","tool_calls":null,"function_call":null}]); body["logprobs"] = false.into(); }
-        else { body["prompt"] = "same".into(); }
+        else { body["prompt"] = if streaming { serde_json::json!(["same"]) } else { "same".into() }; }
         let (n, wire) = prepare(body.clone()); assert!(n > 0); let (id, mut out) = (wire[4], [0u8; 2048]);
         for sequence in 1..=2 {
             let n = unsafe { mos_text_http_event(id, 16, sequence, 1, out.as_mut_ptr(), 1) };

@@ -238,7 +238,9 @@ pub unsafe extern "C" fn mos_text_http_prepare(
                 else { "<|im_start|>assistant\n<think>\n\n</think>\n\n" });
             prompt
         } else {
-            let Some(prompt) = body["prompt"].as_str().filter(|s| !s.is_empty()) else { return -1; };
+            // A one-element list is the same prompt, as batching clients send it.
+            let one = body["prompt"].as_array().filter(|v| v.len() == 1).map(|v| &v[0]);
+            let Some(prompt) = one.unwrap_or(&body["prompt"]).as_str().filter(|s| !s.is_empty()) else { return -1; };
             prompt.into()
         };
         body["text"] = prompt.into();
