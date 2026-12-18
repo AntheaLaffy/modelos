@@ -195,7 +195,7 @@ writes; an encoding or transport failure closes the response without a success
 terminator. A matched stop cancels the existing engine Request and the final reply follows its terminal cancellation event. Response
 IDs are unique within this boot; creation times are zero because this component
 has no wall-clock input. Invalid input returns an error object; missing models
-return 404, exhausted admission capacity 429, and unavailable models 503.
+return 404, exhausted admission capacity 429 (a request waits while live rows can free a slot), and unavailable models 503.
 Context overflow returns 400 with `error.code: context_length_exceeded`;
 malformed or unsupported input uses `invalid_request`. Both carry
 `error.type: invalid_request_error` and a human-readable `error.message`.

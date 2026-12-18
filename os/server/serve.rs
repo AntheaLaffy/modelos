@@ -402,7 +402,12 @@ pub fn admit_body(
     if admitted == 0 && connection.admitted_rows == 0
         && matches!(connection.route, http::Route::OpenAi(_)) && connection.refusal.is_none()
     {
-        connection.refusal = refused.map(|error| if error == Error::Capacity { Refusal::Busy } else { Refusal::Unavailable });
+        // A full slot table drains while rows are live, so the request keeps waiting.
+        connection.refusal = refused.and_then(|error| match error {
+            Error::Capacity if instance.accounting().live != 0 => None,
+            Error::Capacity => Some(Refusal::Busy),
+            _ => Some(Refusal::Unavailable),
+        });
     }
     connection.live += admitted as u32;
     connection.admitted_rows += admitted as u32;

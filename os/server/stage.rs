@@ -456,8 +456,10 @@ fn serve(live: &mut Live, now: u64) -> bool {
         {
             connections[index].refusal = match outcome {
                 Err(crate::Error::Invalid) => Some(Refusal::Invalid),
+                Err(crate::Error::Capacity) if instance.accounting().live != 0 => None,
                 Err(crate::Error::Capacity) => Some(Refusal::Busy),
                 Err(_) => Some(Refusal::Unavailable),
+                Ok((0, _)) if instance.accounting().live != 0 => None,
                 Ok((0, _)) => Some(Refusal::Busy),
                 _ => None,
             };
