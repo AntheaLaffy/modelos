@@ -158,7 +158,7 @@ fn api_streams_json_stops_and_parameter_refusals_share_decoder_ownership() {
         (bytes, wire)
     };
     for chat in [false, true] { for streaming in [false, true] {
-        let mut body = serde_json::json!({"model":"fixture","stream":streaming,"max_tokens":null,"max_completion_tokens":2,"n":1,"user":"client","seed":7,"logit_bias":if streaming { serde_json::Value::Null } else { serde_json::json!({}) },"stop":["absent","界".repeat(4096)],"stream_options":{"include_usage":true}});
+        let mut body = serde_json::json!({"model":"fixture","stream":streaming,"max_tokens":null,"max_completion_tokens":2,"n":1,"response_format":{"type":"text"},"user":"client","seed":7,"logit_bias":if streaming { serde_json::Value::Null } else { serde_json::json!({}) },"stop":["absent","界".repeat(4096)],"stream_options":{"include_usage":true}});
         if chat { body["messages"] = serde_json::json!([{"role":"developer","content":[{"type":"text","text":"sa"},{"type":"text","text":"me"}]},{"role":"assistant","content":null},{"role":"user","content":"","tool_calls":null,"function_call":null}]); body["logprobs"] = false.into(); }
         else { body["prompt"] = if streaming { serde_json::json!(["same"]) } else { "same".into() }; }
         let (n, wire) = prepare(body.clone()); assert!(n > 0); let (id, mut out) = (wire[4], [0u8; 2048]);
@@ -177,7 +177,7 @@ fn api_streams_json_stops_and_parameter_refusals_share_decoder_ownership() {
         mos_text_http_drop(id);
         for (key, value) in [("temperature", serde_json::json!(-0.5)), ("top_p", serde_json::json!(0.0)), ("top_p", serde_json::json!(1.5)), ("stream", serde_json::json!(1)),
             ("logit_bias", serde_json::json!({"1":-100})), ("logit_bias", serde_json::json!({"1":100})), ("logit_bias", serde_json::json!([])), ("logit_bias", serde_json::json!("invalid")), ("tools", serde_json::json!([{"type":"function","function":{}}])), ("tools", serde_json::json!("invalid")), ("tool_choice", serde_json::json!("auto")), ("messages", serde_json::json!([{"role":"user","content":"same","tool_calls":[]}])),
-            ("messages", serde_json::json!([{"role":"assistant","content":"same","function_call":{"name":"lookup","arguments":"{}"}}])), ("messages", serde_json::json!([{"role":"user","content":[{"type":"image_url","image_url":{}}]}])), ("messages", serde_json::json!([{"role":"user","content":null}])), ("max_completion_tokens", serde_json::json!(0)), ("stop", serde_json::json!([""])), ("n", serde_json::json!(2)), ("seed", serde_json::json!(1.5)), ("user", serde_json::json!(42)), ("stop", serde_json::json!([]))] {
+            ("messages", serde_json::json!([{"role":"assistant","content":"same","function_call":{"name":"lookup","arguments":"{}"}}])), ("messages", serde_json::json!([{"role":"user","content":[{"type":"image_url","image_url":{}}]}])), ("messages", serde_json::json!([{"role":"user","content":null}])), ("max_completion_tokens", serde_json::json!(0)), ("stop", serde_json::json!([""])), ("n", serde_json::json!(2)), ("response_format", serde_json::json!({"type":"json_object"})), ("seed", serde_json::json!(1.5)), ("user", serde_json::json!(42)), ("stop", serde_json::json!([]))] {
             let mut invalid = body.clone(); invalid[key] = value; assert_eq!(prepare(invalid).0, -1, "{key}");
         }
     }}
