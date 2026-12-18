@@ -668,7 +668,7 @@ impl Resident {
     }
     fn log(&self, label: &[u8]) {
         // Safety: the serialized owner, as every log line of this table.
-        let free = |tier| unsafe { crate::platform::objects::with_memory(|m| m.stats(tier).free_bytes) };
+        let (vram_free, ram_free) = unsafe { crate::platform::objects::free_bytes() };
         crate::log::note(
             label,
             &[
@@ -677,8 +677,8 @@ impl Resident {
                 (b" state_tokens=", u64::from(self.state_tokens)),
                 (b" pressure=", u64::from(matches!(self.down, Some(Down::Pressure(_) | Down::Evicting)))),
                 (b" reserved_state_bytes=", self.growth.as_ref().map_or(0, |growth| growth.bytes())),
-                (b" vram_free=", free(crate::memory::Tier::Vram)),
-                (b" ram_free=", free(crate::memory::Tier::Ram)),
+                (b" vram_free=", vram_free),
+                (b" ram_free=", ram_free),
             ],
         );
     }

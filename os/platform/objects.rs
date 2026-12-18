@@ -51,6 +51,13 @@ pub unsafe fn with_memory<T>(run: impl FnOnce(&mut ObjectMemory<OBJECTS, RANGES>
     run(&mut *core::ptr::addr_of_mut!(MEMORY))
 }
 
+/// Free `(vram_bytes, ram_bytes)` of the canonical table, for logs and metrics.
+/// # Safety
+/// As [`with_memory`].
+pub unsafe fn free_bytes() -> (u64, u64) {
+    with_memory(|m| (m.stats(crate::memory::Tier::Vram).free_bytes as u64, m.stats(crate::memory::Tier::Ram).free_bytes as u64))
+}
+
 /// The current RAM Object's direct-map alias, valid until the Object moves or is freed.
 /// # Safety
 /// One owner core after direct-map setup, with exclusive CPU access to a live RAM Object.
