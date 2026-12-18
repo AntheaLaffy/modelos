@@ -51,14 +51,17 @@ impl Tables<'_> {
         } else {
             let misses = (0..experts).filter(|&e| (scan || self.counts[e] != 0)
                 && table.target(e as u32) != Target::Resident).count();
-            let skip = misses - (misses * table.pcie as usize >> 8);
+            // Spend the miss quota on available sources, never on CPU-only keys.
+            let available = (0..experts).filter(|&e| (scan || self.counts[e] != 0)
+                && table.target(e as u32) == Target::Probe).count();
+            let skip = available.saturating_sub(misses * table.pcie as usize >> 8);
             let (mut at, mut picked, mut cpu_experts) = (0, 0, 0);
             // Classify once, retaining ascending GPU and CPU lists in scratch.
             for e in 0..experts {
                 let target = table.target(e as u32);
                 if self.counts[e] == 0 && !(scan && target != Target::Resident) { continue; }
                 let gpu = target == Target::Resident || (at >= skip && target == Target::Probe && picked < table.room);
-                if target != Target::Resident { at += 1; }
+                if target == Target::Probe { at += 1; }
                 if gpu {
                     self.order[gpu_experts] = e as u32;
                     gpu_experts += 1;
@@ -129,9 +132,9 @@ mod tests {
         let s = t.build(&ids, 2, Table { strategy: modelos_core::model::join::Strategy::Probe, split: &[Target::Resident, Target::Cpu, Target::Probe, Target::Resident], pcie: 256, room: 4 }, true).unwrap();
         assert_eq!((s.gpu_rows, s.cpu_rows), (6, 2));
         assert_eq!((&t.order[..4], &t.offsets[..], &t.identity[..]), (&[3, 1, 0, 2][..], &[5, 3, 7, 0, 8][..], &[0, 3, 6, 1, 4, 2, 7, 5][..]));
-        for (pcie, room, gpu, rows, expected) in [(128, 4, 2, 4, &[2, 3, 0, 1][..]), (256, 1, 1, 2, &[0, 1, 2, 3][..]), (0, 4, 0, 0, &[0, 1, 2, 3][..])] {
+        for (pcie, room, gpu, rows, expected, split) in [(128, 4, 2, 4, &[2, 3, 0, 1][..], [Target::Probe; 4]), (256, 1, 1, 2, &[0, 1, 2, 3][..], [Target::Probe; 4]), (0, 4, 0, 0, &[0, 1, 2, 3][..], [Target::Probe; 4]), (128, 4, 2, 4, &[0, 1, 2, 3][..], [Target::Probe, Target::Probe, Target::Cpu, Target::Cpu])] {
             let s = t.build(&ids, 2, Table { strategy: modelos_core::model::join::Strategy::Probe,
-                split: &[Target::Probe; 4], pcie, room }, false).unwrap();
+                split: &split, pcie, room }, false).unwrap();
             assert_eq!(&t.order[..s.experts], expected);
             assert_eq!((t.order[..s.experts].partition_point(|&e| t.offsets[e as usize] < s.gpu_rows), s.gpu_rows), (gpu, rows));
             assert_eq!(s.gpu_rows + s.cpu_rows, ids.len() as u32);

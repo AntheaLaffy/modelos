@@ -66,10 +66,15 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
             picked[k] = true;
             fetches += 1;
         }
-        for k in missed - share..missed {
+        // CPU-only misses cannot spend the PCIe quota. Take the suffix of
+        // eligible sources, keeping their original order and adaptive priority.
+        let available = p.misses.iter().filter(|&&e| join.target(e) == Target::Probe).count();
+        let mut skip = available.saturating_sub(share);
+        for k in 0..missed {
             if join.target(p.misses[k]) != Target::Probe {
                 continue;
             }
+            if skip != 0 { skip -= 1; continue; }
             if fetches == room {
                 break;
             }
@@ -233,15 +238,14 @@ mod tests {
     }
     #[test]
     fn the_share_and_room_apply_to_routed_misses_instead_of_dictionary_keys() {
-        let targets = [Target::Probe; 8];
-        for (keys, pcie, room, expected) in [
-            ([0, 1, 2, 3], 128, 4, [2, 3].as_slice()),
-            ([7, 4, 6, 5], 128, 4, [6, 5].as_slice()),
-            ([3, 2, 1, 0], 256, 1, [3].as_slice()), ([7, 4, 6, 5], 256, 4, [7, 4, 6, 5].as_slice()),
-            ([0, 1, 2, 3], 0, 4, [].as_slice()),
+        for (keys, pcie, room, expected, targets) in [
+            ([0, 1, 2, 3], 128, 4, &[2, 3][..], [Target::Probe; 8]),
+            ([7, 4, 6, 5], 128, 4, &[6, 5][..], [Target::Probe; 8]),
+            ([3, 2, 1, 0], 256, 1, &[3][..], [Target::Probe; 8]), ([7, 4, 6, 5], 256, 4, &[7, 4, 6, 5][..], [Target::Probe; 8]),
+            ([0, 1, 2, 3], 0, 4, &[][..], [Target::Probe; 8]),
+            ([0, 1, 2, 3], 128, 4, &[0, 1][..], [Target::Probe, Target::Probe, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu]),
         ] {
-            let mut misses = keys;
-            let mut fetched = std::vec::Vec::new();
+            let (mut misses, mut fetched) = (keys, std::vec::Vec::new());
             let (cpu, gpu) = unsafe { probe_rows(
                 Table { strategy: Strategy::Probe, split: &targets, pcie, room },
                 ProbeRows {
