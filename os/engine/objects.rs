@@ -1143,7 +1143,7 @@ impl<'a> Instance<'a> {
         }
         let b = self.image.bounds;
         let n = u32::try_from(prompt.len()).map_err(|_| Error::Invalid)?;
-        if a.session == 0
+        if !a.sampling.is_valid() || a.session == 0
             || a.request == 0
             || n == 0
             || n > b.max_prompt
@@ -1206,6 +1206,12 @@ impl<'a> Instance<'a> {
                 native.reserve(r.work(), prompt, a.output)?;
             }
             result => result?,
+        }
+        if !a.sampling.is_greedy() {
+            if let Err(e) = native.set_sampling(r.work(), a.sampling) {
+                let _ = native.release(r.work());
+                return Err(e);
+            }
         }
         self.engine.planned_slot = None;
         self.requests[slot] = Some(r);

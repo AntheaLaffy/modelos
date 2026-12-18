@@ -251,6 +251,27 @@ pub fn admit(
     deadline: Option<u64>,
     interval: Option<u64>,
 ) -> crate::Result<Handle> {
+    admit_with_sampling(
+        instance, session, request, prompt, budget, queue, now, deadline, interval,
+        crate::engine::Sampling::GREEDY,
+    )
+}
+
+/// `admit` with the request's sampling parameters. A runtime that cannot
+/// sample refuses non-greedy requests with `Error::Invalid`.
+#[allow(clippy::too_many_arguments)]
+pub fn admit_with_sampling(
+    instance: &mut Instance<'_>,
+    session: u64,
+    request: u32,
+    prompt: &[u32],
+    budget: u32,
+    queue: &crate::engine::policy::Queue,
+    now: u64,
+    deadline: Option<u64>,
+    interval: Option<u64>,
+    sampling: crate::engine::Sampling,
+) -> crate::Result<Handle> {
     let shaped = crate::engine::policy::Request {
         request: u64::from(request),
         instance: session,
@@ -270,7 +291,7 @@ pub fn admit(
             request,
             output,
             first_deadline: deadline.unwrap_or(now.saturating_add(1_000_000_000)),
-            token_interval: interval.unwrap_or(50_000_000), sampling: Default::default(),
+            token_interval: interval.unwrap_or(50_000_000), sampling,
         },
         prompt,
     )

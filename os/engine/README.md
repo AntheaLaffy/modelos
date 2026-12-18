@@ -297,4 +297,8 @@ softmax and a top-p nucleus drawn from a fixed 256-entry candidate buffer
 (no vocabulary sort, no allocation), so a nucleus wider than 256 tokens is
 truncated to those 256 and renormalized. Draws are keyed by `(seed, step)` and
 reproducible on host and freestanding builds; `seed == 0` mixes in the
-timestamp counter. The contract is not yet wired to the server or device path.
+timestamp counter. `owner_loop::admit_with_sampling` carries the parameters; `admit` is greedy.
+`Instance::admit` rejects invalid parameters, and after `reserve` it calls
+`Runtime::set_sampling` for non-greedy requests. The default method accepts
+only greedy, so a runtime without logit readback refuses the request and its
+reservation is released. The device path still executes argmax only.

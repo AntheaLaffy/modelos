@@ -147,11 +147,11 @@ fn admission(request: u32, deadline: u64) -> Admission {
 #[test]
 fn admission_checks_token_ids_before_model_preparation() {
     let mut c = instance(Policy::Deadline, 2);
-    for prompt in [&[][..], &[100][..], &[u32::MAX][..], &[1; 17][..]] {
-        assert_eq!(c.admit(admission(1, 1), prompt), Err(Error::Invalid));
-    }
-    for output in [0, u32::MAX] {
-        assert_eq!(c.admit(Admission { output, ..admission(1, 1) }, &[1]), Err(Error::Invalid));
+    for prompt in [&[][..], &[100][..], &[u32::MAX][..], &[1; 17][..]] { assert_eq!(c.admit(admission(1, 1), prompt), Err(Error::Invalid)); }
+    let s = |temperature, top_p| crate::engine::Sampling { temperature, top_p, seed: 0 };
+    for a in [Admission { output: 0, ..admission(1, 1) }, Admission { output: u32::MAX, ..admission(1, 1) },
+        Admission { sampling: s(0.0, 0.0), ..admission(1, 1) }, Admission { sampling: s(0.7, 1.0), ..admission(1, 1) }] {
+        assert_eq!(c.admit(a, &[1]), Err(Error::Invalid));
     }
     assert_eq!(c.accounting().admitted, 0);
     // A wide declared vocabulary still cannot pass a negative i32 ABI token.

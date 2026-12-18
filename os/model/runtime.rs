@@ -61,6 +61,11 @@ pub trait Runtime<'a> {
     }
     /// Reserve private prompt/Version/KV ownership in the existing broker.
     fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()>;
+    /// Bind per-request sampling after `reserve`. Runtimes without logit
+    /// readback accept only greedy decoding and refuse the rest.
+    fn set_sampling(&mut self, _work: Work, sampling: crate::engine::Sampling) -> Result<()> {
+        if sampling.is_greedy() { Ok(()) } else { Err(Error::Invalid) }
+    }
     /// Read the reserve-owned prompt, never the scheduler's reusable buffer.
     fn prompt(&self, work: Work) -> Result<&[u32]>;
     /// Token sequence retained with committed model state, including consumed
