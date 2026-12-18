@@ -165,6 +165,8 @@ pub unsafe extern "C" fn mos_text_http_prepare(
             _ => return -1,
         };
         let chat = body.get("messages").is_some();
+        // `chat_template_kwargs` takes precedence over the top-level flag, so an explicit false wins.
+        let flag = |k: &str| body["chat_template_kwargs"][k].as_bool().or(body[k].as_bool()) == Some(true);
         let present = |k: &str| body.get(k).is_some_and(|v| !v.is_null());
         let mut declared = String::new();
         if present("tools") || present("tool_choice") {
@@ -186,7 +188,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
         }
         config = Some(Api { tools: !declared.is_empty(), id: 0, chat, streaming, model: model.into(),
             prompt_tokens: 0, stops, stopped: false, emitted: 0, frame_start: 0, include_usage,
-            thinking: body["chat_template_kwargs"]["enable_thinking"] == true });
+            thinking: flag("enable_thinking") });
         let prompt = if let Some(messages) = body.get("messages") {
             // All currently served Qwen Images use the same ChatML transcript.
             if tokenizer.token_to_id("<|im_start|>").is_none() { return -1; }
@@ -219,6 +221,9 @@ pub unsafe extern "C" fn mos_text_http_prepare(
                     continue;
                 }
                 let mut content = content;
+                if let (true, "assistant", Some(r)) = (flag("preserve_thinking"), role, message["reasoning_content"].as_str().filter(|r| !r.is_empty())) {
+                    content = format!("<think>\n{r}\n</think>\n\n{content}");
+                }
                 if turn == 0 && !declared.is_empty() && matches!(role, "system" | "developer") { content = if content.is_empty() { declared.clone() } else { format!("{content}\n\n{declared}") }; }
                 prompt += &format!("<|im_start|>{}\n{content}", if role == "developer" { "system" } else { role });
                 let calls = match &message["tool_calls"] {

@@ -23,6 +23,8 @@ Chat messages with non-null `function_call` are refused before transcript
 encoding. Tool declarations, assistant `tool_calls` and `tool` messages use the Qwen ChatML
 `<tools>`, `<tool_call>` and `<tool_response>` forms; generated `<tool_call>` blocks are held back from `content`
 (including split opening-tag prefixes) and returned as `tool_calls` with the terminal frame.
+Thinking is enabled by `enable_thinking: true` at the top level or in `chat_template_kwargs` (the latter wins when both are present).
+`preserve_thinking: true`, likewise, re-emits non-empty assistant `reasoning_content` of earlier turns inside `<think>` blocks.
 An explicit `tool_choice: "none"` also accepts omitted or empty tool declarations.
 There is no data digest, second tokenizer cache or diagnostic export.
 

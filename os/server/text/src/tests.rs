@@ -203,7 +203,7 @@ fn thinking_splits_reasoning_from_answer_without_leaking_tag_fragments() {
     json["decoder"] = serde_json::json!({"type":"Fuse"});
     bind(&serde_json::to_vec(&json).unwrap(), 1, 4);
     for streaming in [false, true] {
-        let body = serde_json::to_vec(&serde_json::json!({"model":"m","stream":streaming,"messages":[{"role":"user","content":"same"}],"chat_template_kwargs":{"enable_thinking":true}})).unwrap();
+        let body = serde_json::to_vec(&serde_json::json!({"model":"m","stream":streaming,"messages":[{"role":"user","content":"same"}],if streaming { "enable_thinking" } else { "chat_template_kwargs" }:if streaming { serde_json::json!(true) } else { serde_json::json!({"enable_thinking":true}) }})).unwrap();
         let mut wire = [0u32; 64];
         assert!(unsafe { mos_text_http_prepare(body.as_ptr(), body.len(), wire.as_mut_ptr().cast(), 256, 1) } > 0); assert_eq!(wire[6], 4096);
         let (mut reasoning, mut answer, mut out) = (String::new(), String::new(), [0u8; 1024]);
