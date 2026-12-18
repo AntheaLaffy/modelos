@@ -192,6 +192,14 @@ class ServeSmokeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     completion(reply)
 
+    def test_json_completion_accepts_tool_calls_with_empty_content(self):
+        call = [dict(id='call_1', type='function', function=dict(name='add', arguments='{}'))]
+        for content in (None, ''):
+            row = dict(object='chat.completion', choices=[dict(index=0, finish_reason='tool_calls',
+                       message=dict(content=content, tool_calls=call))])
+            with wire_reply(json.dumps(row).encode(), 'application/json') as reply:
+                self.assertEqual(completion(reply), dict(text='', finish_reason='tool_calls', tool_calls=call))
+
     def test_http_status_is_not_hidden(self):
         with readiness_server(lambda: 503) as url:
             with self.assertRaisesRegex(ValueError, '/readyz: HTTP 503'):

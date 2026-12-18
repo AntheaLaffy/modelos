@@ -92,11 +92,12 @@ def completion(reply):
     row = read_json(reply)
     selected = choice(row)
     require(row.get('object') == 'chat.completion', 'Invalid completion type')
-    text = selected.get('message', {}).get('content')
+    message = selected.get('message', {})
+    text, calls = message.get('content'), message.get('tool_calls')
     reason = selected.get('finish_reason')
-    require(isinstance(text, str), 'Missing completion text')
-    require(reason in ('stop', 'length'), 'Missing completion finish reason')
-    return dict(text=text, finish_reason=reason)
+    require(isinstance(text, str) or (reason == 'tool_calls' and text is None and calls), 'Missing completion text')
+    require(reason in ('stop', 'length', 'tool_calls'), 'Missing completion finish reason')
+    return dict(text=text or '', finish_reason=reason, **(dict(tool_calls=calls) if calls else {}))
 
 
 def stream(reply, disconnect=False, usage=False, marks=None):
@@ -128,7 +129,7 @@ def stream(reply, disconnect=False, usage=False, marks=None):
         if marks is not None and content:
             marks.append(time.monotonic())
         reason = selected.get('finish_reason')
-        require(reason in (None, 'stop', 'length'), 'Invalid SSE finish reason')
+        require(reason in (None, 'stop', 'length', 'tool_calls'), 'Invalid SSE finish reason')
         if disconnect and content:
             require(reason is None, 'Stream finished before client disconnect')
             return dict(text=text, disconnected=True)
@@ -281,9 +282,12 @@ def verify(args):
         with request(args.url, '/v1/chat/completions', args.timeout, dict(
                 model=selected, messages=[question], tools=[tool], max_tokens=args.max_tokens, temperature=0)) as reply:
             row = read_json(reply)
-        message = choice(row).get('message')
+        first = choice(row)
+        message = first.get('message')
         require(isinstance(message, dict) and (isinstance(message.get('content'), str)
                 or isinstance(message.get('tool_calls'), list)), 'Tool request returned neither text nor tool calls')
+        require(not message.get('tool_calls') or first.get('finish_reason') == 'tool_calls',
+                'Tool calls lack finish reason tool_calls')
         calls = message.get('tool_calls') or [dict(id='call_1', type='function',
                                               function=dict(name='add', arguments='{"a": 2, "b": 2}'))]
         reply = generate(messages=[question, dict(role='assistant', content=None, tool_calls=calls),
