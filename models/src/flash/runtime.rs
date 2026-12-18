@@ -55,6 +55,7 @@ struct Request<'a> {
     drafts: [u32; MAX_WINDOW],
     draft_count: usize,
     drafts_at: u32,
+    sampling: modelos_core::engine::Sampling,
 }
 /// The most rows a window runs (the Live port's own token count is 8).
 const MAX_WINDOW: usize = 8;
@@ -252,6 +253,13 @@ impl<'a> FlashSlot<'a> {
         self.device.as_mut().ok_or(Error::State)?.clear_prepared();
         Ok(())
     }
+    /// Rows whose next token is drawn on the host from staged logits: the
+    /// row that yields each non-greedy group's next token.
+    fn sampled_rows(&self, groups: &[super::vocabulary::BankGroup<'_>]) -> u32 {
+        groups.iter().filter(|g| g.answer.is_none()
+            && self.requests[g.work.handle.slot as usize].as_ref().is_some_and(|r| !r.sampling.is_greedy()))
+            .fold(0, |mask, g| mask | 1 << (g.first + if g.known { g.rows - 1 } else { 0 }))
+    }
     fn request_version(&self, request: &Request<'_>) -> Version {
         if request.reservation.writer() { Version::default() }
         else { request.reservation.version() }
@@ -368,7 +376,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             drafts: [0; MAX_WINDOW],
             draft_count: 0,
             drafts_at: 0,
+            sampling: modelos_core::engine::Sampling::GREEDY,
         });
+        Ok(())
+    }
+    fn set_sampling(&mut self, work: Work, sampling: modelos_core::engine::Sampling) -> Result<()> {
+        if !sampling.is_valid() { return Err(Error::Invalid); }
+        self.requests[work.handle.slot as usize].as_mut().ok_or(Error::State)?.sampling = sampling;
         Ok(())
     }
     /// The retained copy, never the scheduler's reusable buffer.
@@ -593,14 +607,17 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             groups: [BankGroup::new(bank, 0, 0); MAX_REQUESTS], count: batch.len(), rows: 0,
             tokens: [0; MAX_WINDOW], positions: [0; MAX_WINDOW],
             previous: [[-1; 2]; MAX_WINDOW],
-            drafts: passes.get(1).map_or(0, |p| p.target_rows - passes[0].target_rows),
+            drafts: if retained.sampling.is_greedy() {
+                passes.get(1).map_or(0, |p| p.target_rows - passes[0].target_rows)
+            } else { 0 },
             lookup: None,
         };
         for (index, &work) in batch.iter().enumerate() {
             let request = work.handle.slot as usize;
             let r = self.requests[request].as_ref().ok_or(Error::State)?;
             let known = (work.position as usize) < r.count;
-            let rows = if known { work.count } else if solo { passes[0].target_rows } else { 1 };
+            let greedy = r.sampling.is_greedy();
+            let rows = if known { work.count } else if solo && greedy { passes[0].target_rows } else { 1 };
             let preceding = self.native.as_ref().and_then(|r| r.groups.iter().find(|g| g.work.handle == work.handle));
             let lookup = if solo && !known {
                 self.lookup.filter(|l| l.request == request && l.at == work.position && rows > 1)
@@ -641,7 +658,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let first_needed = if window > 0 { (retained.count as u64).saturating_sub(window.saturating_add(64)) } else { 0 };
             unsafe { self.composition.draft_round(self.model, work, first_needed) }?
         } else { None };
-        let captured = if solo && retained.bank == 0 {
+        let captured = if solo && retained.bank == 0 && retained.sampling.is_greedy() {
             unsafe { &*self.native_execution.captured.get() }.get((plan.rows - 1) as usize).copied().flatten()
         } else { None };
         let frame = self.native_execution;

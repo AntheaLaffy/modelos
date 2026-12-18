@@ -77,12 +77,23 @@ impl FlashSlot<'_> {
             position: 0,
         }; MAX_REQUESTS];
         let mut count = 0;
+        let sampled = self.sampled_rows(r.groups);
         // Device outputs are validated above; stage owner-private data with each Commit.
         for (group, keep) in groups.clone() {
             out[count] = group.answer.unwrap_or_else(|| {
                 targets[(group.first + if group.known { keep - 1 } else { 0 }) as usize]
             });
             let request = self.requests[group.work.handle.slot as usize].as_mut().unwrap();
+            let row = group.first + if group.known { keep - 1 } else { 0 };
+            let drawn = if sampled >> row & 1 != 0 {
+                let window = r.window.ok_or(Error::State)?;
+                let vocab = self.model.image().description().vocab;
+                let step = u64::from(group.work.position + keep);
+                let token = modelos_core::engine::sample_logits_f32(unsafe { window.staged_logits(row, vocab) }, request.sampling, step)
+                    .ok_or(Error::Invalid)?;
+                out[count] = token;
+                Some(token)
+            } else { None };
             if group.reset { unsafe { request.reservation.initialize_after_fence() }; }
             commits[count] = request.reservation.commit_item(proof,
                 unsafe { core::slice::from_raw_parts(tokens[group.first as usize..].as_ptr().cast(), keep as usize) }, keep);
@@ -93,6 +104,9 @@ impl FlashSlot<'_> {
                 );
             } else if group.answer.is_none() {
                 request.prompt[end] = out[count];
+            }
+            if let (Some(token), false) = (drawn, group.known) {
+                request.prompt[end] = token;
             }
             request.drafts = drafts;
             request.draft_count = r

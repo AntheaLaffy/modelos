@@ -29,6 +29,7 @@ pub struct NativeWindowLayout<'a> {
     commit_device: Span,
     target_host: Span,
     acceptance: Span,
+    logits_host: Span,
 }
 impl<'a> NativeWindowLayout<'a> {
     pub fn new(model: &Model<'a>, capacity: u32) -> Result<Self> {
@@ -65,6 +66,8 @@ impl<'a> NativeWindowLayout<'a> {
             (1 + greedy.cells() + (capacity as usize * (capacity as usize + 2)).div_ceil(2)) as u64
         )?).map_err(|_| Error::Capacity)?;
         let acceptance = append(&mut host, storage)?;
+        // FP32 logits of rows sampled on the host, staged under the Step's fence.
+        let logits_host = append(&mut host, array::<f32>(u64::from(capacity) * u64::from(model.image().description().vocab))?)?;
         Ok(Self {
             layer_layouts,
             graphs,
@@ -81,6 +84,7 @@ impl<'a> NativeWindowLayout<'a> {
             commit_device,
             target_host,
             acceptance,
+            logits_host,
         })
     }
     /// Initialize charged frames with borrows of the measured layer layouts.
@@ -118,6 +122,8 @@ pub(crate) struct NativeWindowFrame<'a> {
     pub(super) target_host: MappedRange<'a>,
     acceptance: *const Acceptance<'a>,
     acceptance_host: MappedRange<'a>,
+    logits_cpu: *const f32,
+    pub(super) logits_host: MappedRange<'a>,
 }
 /// Only frozen input declarations live here; acceptance runs on the GPU.
 struct Acceptance<'a> {
@@ -174,6 +180,8 @@ impl<'a> NativeWindowFrame<'a> {
             target_host: host.sub(layout.target_host.offset, layout.target_host.bytes),
             acceptance: base.add(layout.acceptance.offset as usize).cast(),
             acceptance_host: host.sub(layout.acceptance.offset, layout.acceptance.bytes),
+            logits_cpu: base.add(layout.logits_host.offset as usize).cast(),
+            logits_host: host.sub(layout.logits_host.offset, layout.logits_host.bytes),
         }
     }
     /// # Safety
@@ -318,6 +326,11 @@ impl<'a> NativeWindowFrame<'a> {
             sequence.copy(commit.address(), destination.address(), commit.bytes() as u32, None, None)?;
         }
         Ok(())
+    }
+    /// # Safety
+    /// The Step staged this row's logits (`FlashSlot::sampled_rows`) and completed.
+    pub(crate) unsafe fn staged_logits(&self, row: u32, vocab: u32) -> &[f32] {
+        core::slice::from_raw_parts(self.logits_cpu.add(row as usize * vocab as usize), vocab as usize)
     }
     /// # Safety
     /// The exact head/readback Program and its system fences completed, with

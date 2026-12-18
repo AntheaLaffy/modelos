@@ -268,6 +268,8 @@ impl<'a> FlashSlot<'a> {
             }
             Ok(count)
         })?;
+        let sampled = if round.captured.is_none() && round.window.is_some() { self.sampled_rows(round.groups) } else { 0 };
+        key.dimensions[5] = u64::from(sampled);
         let count = round.groups.len();
         let banks = BankGroups::new(round.groups, round.inputs.rows());
         let model = self.model;
@@ -500,6 +502,11 @@ impl<'a> FlashSlot<'a> {
                         elements: 1, index: window.target_host.address() + u64::from(row) * 4, stride: 1,
                     }.parameters();
                     sequence.kernel(indexed.resources(), indexed.template(), parameters.bytes(), [1,1,1], [256,1,1], 0, None, indexed.vendor)?;
+                }
+                // Rows drawn on the host: their whole FP32 logits row, under this Step's fence.
+                let bytes = u64::from(model.image().description().vocab) * 4;
+                for row in (0..MAX_WINDOW as u64).filter(|row| sampled >> row & 1 != 0) {
+                    sequence.copy(logits + row * bytes, window.logits_host.address() + row * bytes, bytes as u32, None, None)?;
                 }
             }
             unsafe { preparation.template.finish_recording(sequence, &compiled[..copies.len()], &mut vendor_image, key) }?
