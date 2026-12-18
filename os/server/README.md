@@ -36,6 +36,9 @@ request order or transforming host and guest clocks.
   declared Content-Length. It selects that exact slice even when a TCP read
   also carries bytes of the next request. Partial bodies stay unadmitted.
 - `body::decode` validates the complete body once before any row is admitted.
+  Each Request row carries its temperature, top_p (f32 bits) and 64-bit seed
+  words after the budget (body version 10); `serve` admits them with
+  `owner_loop::admit_with_sampling`.
   Each connection owns its original binary bytes, including pipelined requests;
   the text component replaces JSON with that same word format in the input span.
   Successful admission advances the span past the header and admitted rows,
@@ -162,9 +165,9 @@ assistant turn with `<think>` and returns the text before `</think>` as
 history uses `<tool_call>`/`<tool_response>` turns; without tools, or with `tool_choice: "none"`, the
 transcript is unchanged. `required` and a named function are accepted but not enforced. `<tool_call>{...}</tool_call>`
 output becomes `tool_calls` (object arguments are stringified) with `finish_reason: "tool_calls"`, in JSON and as a final SSE delta, and never appears in `content`.
-Legacy `functions`/`function_call` and structured output are refused. The original engine is greedy: omitted/null temperature or
-`temperature: 0` and omitted/null `top_p` or `top_p: 1` are supported; other
-sampling values return a 400 error rather than being ignored. Token bias is
+Legacy `functions`/`function_call` and structured output are refused. `temperature` (finite, at least 0; default 0, greedy) and `top_p` (in (0, 1]; default 1)
+select sampling; values outside those ranges, NaN or non-numbers return 400. A
+runtime that cannot sample from logits refuses non-greedy admission. Token bias is
 unsupported: `logit_bias` accepts only omitted, null or empty-object values;
 nonempty maps and other types return 400.
 `max_completion_tokens` (or its older name `max_tokens`) is a positive u32
@@ -173,8 +176,8 @@ both are supplied. Empty/missing chat messages or completion prompts, blank mode
 names, and nonpositive, fractional or out-of-range token limits return 400 before
 model availability is checked, including during boot or while models are parked.
 One choice is served per request (`n: 1` or null). Optional
-`user` strings and signed 64-bit `seed` values are accepted; greedy decoding
-has no random sampling to seed. Chat accepts `logprobs: false`; requested
+`user` strings and 64-bit `seed` values are accepted; seed 0 (or omitted) draws a
+fresh time-seeded stream and any other seed makes non-greedy draws reproducible. Chat accepts `logprobs: false`; requested
 probabilities remain unsupported. Completion prompt
 batches and token-ID prompts return 400.
 Chat messages may contain an empty string in `content`.

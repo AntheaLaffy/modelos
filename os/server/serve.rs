@@ -264,6 +264,7 @@ pub fn admit_body(
         let mut storage: [Request<'_>; 128] = [Request {
             id: 0,
             budget: 0,
+            sampling: crate::engine::Sampling::GREEDY,
             prompt: &[],
         }; body::MAX_REQUESTS];
         let range = body_range(connection).ok_or(Error::State)?;
@@ -322,7 +323,7 @@ pub fn admit_body(
         let mut admitted = 0;
         let mut refused = None;
         for row in pending {
-            match crate::engine::admit(
+            match crate::engine::owner_loop::admit_with_sampling(
                 instance,
                 connection.session,
                 row.id,
@@ -332,6 +333,7 @@ pub fn admit_body(
                 now,
                 deadline,
                 interval,
+                row.sampling,
             ) {
                 Ok(handle) => {
                     crate::log::defer_note(

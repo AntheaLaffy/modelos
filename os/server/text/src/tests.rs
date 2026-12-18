@@ -30,11 +30,11 @@ fn identical_owned_bytes_share_a_tokenizer_without_truncating_live_slots() {
     let _guard=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
     let mut caller=input("same");
     bind(&caller,1,4);
-    for (ids, expected) in [("[1,2]",36), ("[[1],[2]]",48), ("[]",-7),
+    for (ids, expected) in [("[1,2]",52), ("[[1],[2]]",80), ("[]",-7),
         ("[[]]",-7), ("[4294967296]",-1), ("[-1]",-1), ("[1.0]",-1), ("[true]",-1)] {
         let body=std::format!("{{\"input_ids\":{ids},\"stream\":true,\"sampling_params\":{{\"max_new_tokens\":1}}}}"); let mut wire=[0u32;64];
         assert_eq!(unsafe { mos_text_http_prepare(body.as_ptr(),body.len(),wire.as_mut_ptr().cast(),wire.len()*4,1) },expected);
-        if expected > 0 { let mut at=4; for _ in 0..wire[3] { mos_text_http_drop(wire[at]); at+=3+wire[at+1] as usize; } }
+        if expected > 0 { let mut at=4; for _ in 0..wire[3] { mos_text_http_drop(wire[at]); at+=7+wire[at+1] as usize; } }
     }
     let (first, held) = (tokenizer(1), unsafe { (&*std::ptr::addr_of!(TOKENIZERS))[0].unwrap() });
     assert_ne!(held.source.as_ptr(),caller.as_ptr());
@@ -175,7 +175,7 @@ fn api_streams_json_stops_and_parameter_refusals_share_decoder_ownership() {
             let saved = out[..n].to_vec(); assert_eq!(unsafe { mos_text_http_event(id, 16, sequence, 1, out.as_mut_ptr(), out.len()) }, n as i32); assert_eq!(&out[..n], saved);
         }
         mos_text_http_drop(id);
-        for (key, value) in [("temperature", serde_json::json!(0.5)), ("top_p", serde_json::json!(0.9)), ("stream", serde_json::json!(1)),
+        for (key, value) in [("temperature", serde_json::json!(-0.5)), ("top_p", serde_json::json!(0.0)), ("top_p", serde_json::json!(1.5)), ("stream", serde_json::json!(1)),
             ("logit_bias", serde_json::json!({"1":-100})), ("logit_bias", serde_json::json!({"1":100})), ("logit_bias", serde_json::json!([])), ("logit_bias", serde_json::json!("invalid")), ("tools", serde_json::json!([{"type":"function","function":{}}])), ("tools", serde_json::json!("invalid")), ("tool_choice", serde_json::json!("auto")), ("messages", serde_json::json!([{"role":"user","content":"same","tool_calls":[]}])),
             ("messages", serde_json::json!([{"role":"assistant","content":"same","function_call":{"name":"lookup","arguments":"{}"}}])), ("messages", serde_json::json!([{"role":"user","content":[{"type":"image_url","image_url":{}}]}])), ("messages", serde_json::json!([{"role":"user","content":null}])), ("max_completion_tokens", serde_json::json!(0)), ("stop", serde_json::json!([""])), ("n", serde_json::json!(2)), ("seed", serde_json::json!(1.5)), ("user", serde_json::json!(42)), ("stop", serde_json::json!([]))] {
             let mut invalid = body.clone(); invalid[key] = value; assert_eq!(prepare(invalid).0, -1, "{key}");

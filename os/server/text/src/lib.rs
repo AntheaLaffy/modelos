@@ -118,11 +118,19 @@ pub unsafe extern "C" fn mos_text_http_prepare(
     let Some(budget) = budget.as_u64()
         .and_then(|n| u32::try_from(n).ok()).filter(|n| *n != 0)
     else { return -1; };
-    // The original runner is greedy. Refuse unsupported sampling rather than ignore it.
-    if params.get("temperature").is_some_and(|v| !v.is_null() && v.as_f64() != Some(0.0))
-        || params.get("top_p").is_some_and(|v| !v.is_null() && v.as_f64() != Some(1.0))
-        || (!api && body["stream"] != true)
-    { return -1; }
+    // Omitted or null `temperature`/`top_p`/`seed` mean greedy, 1.0 and 0 (time-seeded).
+    let number = |key: &str, default: f64| match params.get(key) {
+        None | Some(serde_json::Value::Null) => Some(default),
+        Some(v) => v.as_f64().filter(|n| n.is_finite()),
+    };
+    let (Some(temperature), Some(top_p)) = (number("temperature", 0.0), number("top_p", 1.0)) else { return -1; };
+    let seed = match params.get("seed") {
+        None | Some(serde_json::Value::Null) => Some(0),
+        Some(v) => v.as_i64().map(|n| n as u64).or_else(|| v.as_u64()),
+    };
+    let Some(seed) = seed else { return -1; };
+    if temperature < 0.0 || top_p <= 0.0 || top_p > 1.0 || (!api && body["stream"] != true) { return -1; }
+    let sampling = [(temperature as f32).to_bits(), (top_p as f32).to_bits(), seed as u32, (seed >> 32) as u32];
     let mut config = None;
     if api {
         let Some(model) = body["model"].as_str().filter(|s| !s.is_empty()) else { return -1; };
@@ -138,7 +146,6 @@ pub unsafe extern "C" fn mos_text_http_prepare(
             || body.get("echo").is_some_and(|v| !v.is_null() && v != false)
             || body.get("logprobs").is_some_and(|v| !v.is_null() && !(body.get("messages").is_some() && v == false))
             || body.get("user").is_some_and(|v| !v.is_null() && !v.is_string())
-            || body.get("seed").is_some_and(|v| !v.is_null() && v.as_i64().is_none())
         { return -1; }
         let stops = match body.get("stop") {
             None | Some(serde_json::Value::Null) => Vec::new(),
@@ -274,7 +281,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
     if encoded.clone().any(|e| e.is_empty()) || encodings.len() + ids.len() > 128 {
         return -7;
     }
-    let words = 4 + encoded.clone().map(|e| 3 + e.len()).sum::<usize>();
+    let words = 4 + encoded.clone().map(|e| 7 + e.len()).sum::<usize>();
     let bytes = words * 4;
     if bytes > capacity || bytes > i32::MAX as usize {
         return -5;
@@ -289,7 +296,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
         std::ptr::copy_nonoverlapping(raw.as_ptr(), output.add(at), raw.len());
         at += raw.len();
     };
-    for word in [0x31534f4d, 9, (words as u32 - 4) * 4, (encodings.len() + ids.len()) as u32] {
+    for word in [0x31534f4d, 10, (words as u32 - 4) * 4, (encodings.len() + ids.len()) as u32] {
         write(word);
     }
     // Encode and adopt in this serialized call; no second table or prepared config survives it.
@@ -303,7 +310,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
         }
         *request = Some(Request { stream: tokenizer.decode_stream(true), ids: Vec::new(),
             text: String::new(), index, budget: budget as usize, api, tokenizer });
-        for word in [slot as u32 + 1, encoding.len() as u32, budget as u32] {
+        for word in [slot as u32 + 1, encoding.len() as u32, budget as u32].into_iter().chain(sampling) {
             write(word);
         }
         for &word in encoding {

@@ -323,11 +323,11 @@ fn drive_instance<'a>(
             let mut words = vec![
                 body::MAGIC,
                 body::VERSION,
-                (12 + prompt.len() * 4) as u32,
+                (28 + prompt.len() * 4) as u32,
                 1,
                 w.request,
                 w.count,
-                2,
+                2, 0, 0x3f80_0000, 0, 0,
             ];
             words.extend_from_slice(&prompt);
             for word in words {
@@ -699,11 +699,11 @@ fn drive_waiting_cohort<'a>(
         let mut words = vec![
             body::MAGIC,
             body::VERSION,
-            (3 + w.count) * 4,
+            (7 + w.count) * 4,
             1,
             w.request,
             w.count,
-            budget,
+            budget, 0, 0x3f80_0000, 0, 0,
         ];
         words.extend((0..w.count).map(|i| (i + 7) % instance.image().bounds().vocab));
         let mut input = vec![0u8; 1 + 4 * words.len()];
@@ -721,7 +721,7 @@ fn drive_waiting_cohort<'a>(
         c.input = input;
     }
     let original: Vec<_> = connections.iter().map(|c| c.input.clone()).collect();
-    let mut scratch = vec![0u32; work.iter().map(|w| w.count as usize + 7).max().unwrap()];
+    let mut scratch = vec![0u32; work.iter().map(|w| w.count as usize + 11).max().unwrap()];
     let mut events = vec![None; work.len()];
     let mut cursor = 0;
     let mut sequences = vec![0u32; work.len()];
