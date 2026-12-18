@@ -67,11 +67,11 @@ pub fn sample_logits_f32(logits: &[f32], sampling: Sampling, step: u64) -> Optio
     if sampling.is_greedy() {
         return Some(argmax);
     }
-    let inv_t = 1.0 / sampling.temperature;
+    // Divide directly: a valid subnormal temperature can have an infinite reciprocal.
     let mut total = 0.0f32;
     let mut top = [(f32::NEG_INFINITY, 0u32); CANDIDATES];
     for (i, &l) in logits.iter().enumerate() {
-        let e = exp_neg((l - max) * inv_t);
+        let e = exp_neg((l - max) / sampling.temperature);
         total += if e.is_nan() { 0.0 } else { e };
         if l > top[CANDIDATES - 1].0 {
             let mut at = CANDIDATES - 1;
@@ -84,12 +84,12 @@ pub fn sample_logits_f32(logits: &[f32], sampling: Sampling, step: u64) -> Optio
     }
     let (mut kept, mut mass) = (0, 0.0f32);
     while kept < CANDIDATES && top[kept].0 > f32::NEG_INFINITY && mass < sampling.top_p * total {
-        mass += exp_neg((top[kept].0 - max) * inv_t);
+        mass += exp_neg((top[kept].0 - max) / sampling.temperature);
         kept += 1;
     }
     let mut pick = uniform(sampling.seed, step) * mass;
     for &(l, token) in &top[..kept] {
-        pick -= exp_neg((l - max) * inv_t);
+        pick -= exp_neg((l - max) / sampling.temperature);
         if pick < 0.0 {
             return Some(token);
         }
@@ -111,5 +111,5 @@ fn greedy_is_argmax_and_nucleus_is_seeded() {
     assert_eq!(draws, (0..64).map(|n| sample_logits_f32(&wide, s(1.0, 7), n)).collect::<std::vec::Vec<_>>());
     assert!(draws.iter().any(|d| *d != draws[0]) && draws.iter().all(|d| d.unwrap() < 256));
     let sharp = [0.0, 10.0, 0.0];
-    assert!((0..32).all(|n| sample_logits_f32(&sharp, s(0.5, 3), n) == Some(1)));
+    assert!([0.5, f32::from_bits(1)].into_iter().all(|t| (0..32).all(|n| sample_logits_f32(&sharp, Sampling { temperature: t, ..s(1.0, 3) }, n) == Some(1))));
 }
