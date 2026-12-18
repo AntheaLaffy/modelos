@@ -184,7 +184,7 @@ fn control_plane_reply_survives_a_full_send_buffer_and_short_writes_without_a_mo
     }
     let body = b"{\"cpu_cycles\":null,\"cpu_cycle_mask\":null,\"threads\":null,\"interrupts\":null}";
     let mut expected = [0u8; 256];
-    let n = crate::server::http::response_head(crate::server::http::OK, Some(body.len()), "application/json", false, None, &mut expected)
+    let n = crate::server::http::response_head(crate::server::http::OK, Some(body.len()), "application/json", false, None, false, &mut expected)
         .unwrap();
     expected[n..n + body.len()].copy_from_slice(body);
     assert_eq!(p.received(client)[filler..], expected[..n + body.len()]);
@@ -966,12 +966,12 @@ fn probes_metrics_and_api_errors_use_the_original_transport() {
         let (head, body) = wire.split_once("\r\n\r\n").unwrap();
         assert!(head.contains(status) && head.contains(&std::format!("Content-Length: {bytes}")) && body.is_empty(), "{wire}");
     }
-    for header in ["Expect: 100-continue", "eXpEcT: custom", "Transfer-Encoding: chunked", "Content-Length: x", "Content-Length: -1", "Content-Length: 2"] {
+    for header in ["Expect: 100-continue, x", "eXpEcT: custom", "Transfer-Encoding: chunked", "Content-Length: x", "Content-Length: -1", "Content-Length: 2"] {
         let wire = answered(&std::format!("POST /v1/completions HTTP/1.1\r\n{header}\r\nContent-Length: 100\r\n\r\n"));
         assert!(wire.starts_with("HTTP/1.1 400 ") && wire.contains("Connection: close\r\n") && wire.contains("\"type\":\"invalid_request_error\""), "{wire}");
     }
     let wire = answered("PUT /v1/completions HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}");
-    assert!(wire.starts_with("HTTP/1.1 405 ") && wire.contains("Allow: POST\r\n") && wire.contains("method_not_allowed"));
+    assert!(wire.starts_with("HTTP/1.1 405 ") && wire.contains("Allow: POST\r\n") && wire.contains("method_not_allowed")); assert!(answered("OPTIONS /v1/models HTTP/1.1\r\n\r\n").contains("204 No Content\r\n") && wire.contains("Allow: POST"));
     for path in ["/v1/completions", "/v1/chat/completions", "/v1/models", "/v1/models/example", "/healthz", "/readyz", "/metrics", "/modelos_stats"] {
         let wire = answered(&std::format!("POST {path} HTTP/1.1\r\nContent-Length: {}\r\n\r\n", http::BODY_BYTES + 1));
         assert!(wire.starts_with("HTTP/1.1 413 ") && wire.contains("\"code\":\"request_too_large\"") && wire.contains("\"type\":\"invalid_request_error\""), "{wire}");
@@ -979,7 +979,7 @@ fn probes_metrics_and_api_errors_use_the_original_transport() {
     let mut p = Peer::new(4);
     let (client, _) = p.connect();
     let mut c = [Connection { used: true, phase: Phase::Body, ..Connection::EMPTY }];
-    let mut out = [0; 2048];
+    let mut out = [0; 4096];
     for (route, refusal, status, body) in [(http::Route::OpenAi(true), Some(Refusal::TooLarge), "413 Content Too Large", "request_too_large"),
         (http::Route::Health, None, "200 OK", "{}"),
         (http::Route::Ready, None, "503 Service Unavailable", "model_unavailable"),
@@ -1002,7 +1002,7 @@ fn probes_metrics_and_api_errors_use_the_original_transport() {
             std::println!("PROMETHEUS_SCRAPE_BEGIN\n{}PROMETHEUS_SCRAPE_END", wire.split_once("\r\n\r\n").unwrap().1);
             assert!(wire.contains("Content-Type: text/plain; version=0.0.4; charset=utf-8\r\n"));
             for (name, kind) in [("cpu_cycles_total", "counter"), ("interrupts_total", "counter"),
-                ("requests_admitted_total", "counter"), ("requests_rejected_total", "counter"), ("active_requests", "gauge"), ("instances", "gauge")] {
+                ("requests_admitted_total", "counter"), ("requests_rejected_total", "counter"), ("prompt_tokens_total", "counter"), ("completion_tokens_total", "counter"), ("ttft_seconds_sum", "counter"), ("active_requests", "gauge"), ("instances", "gauge")] {
                 assert!(wire.contains(&std::format!("# HELP modelos_{name} ")) && wire.contains(&std::format!("# TYPE modelos_{name} {kind}\n")));
             }
         }

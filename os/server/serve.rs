@@ -15,6 +15,10 @@ use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicU64, Ordering};
 static ADMITTED: AtomicU64 = AtomicU64::new(0);
 static REJECTED: AtomicU64 = AtomicU64::new(0);
+static PROMPT_TOKENS: AtomicU64 = AtomicU64::new(0);
+static COMPLETION_TOKENS: AtomicU64 = AtomicU64::new(0);
+static TTFT_NS: AtomicU64 = AtomicU64::new(0);
+static TTFT_COUNT: AtomicU64 = AtomicU64::new(0);
 
 /// Resolve the externally supplied model once, before tokenization or admission.
 pub fn openai_target(c: &mut Connection) -> core::result::Result<u64, Refusal> {
@@ -108,7 +112,7 @@ pub fn read(connections: &mut [Connection], now: u64) -> Result<usize> {
                     deadline_ms,
                     token_interval_ms,
                     trace_id,
-                    head_only, close,
+                    head_only, close, expect,
                 } => {
                     connection.head_only = head_only;
                     connection.close = close;
@@ -143,6 +147,9 @@ pub fn read(connections: &mut [Connection], now: u64) -> Result<usize> {
                         Phase::Adopt
                     } else {
                         let _ = input_resize(own, (used + body).max(connection.have));
+                        if expect && connection.have < used + body {
+                            send(index, connection, http::CONTINUE);
+                        }
                         Phase::Body
                     };
                     moved += 1;
@@ -344,6 +351,7 @@ pub fn admit_body(
                         ],
                     );
                     admitted += 1;
+                    PROMPT_TOKENS.fetch_add(row.prompt.len() as u64, Ordering::Relaxed);
                 }
                 Err(error) => {
                     refused = Some(error);
@@ -531,8 +539,8 @@ pub fn drain(
             continue;
         }
         if !connection.head_sent && connection.streaming {
-            let mut head = [0; 192];
-            let n = http::response_head(http::OK, None, "text/event-stream", connection.close, None, &mut head).ok_or(Error::Capacity)?;
+            let mut head = [0; 256];
+            let n = http::response_head(http::OK, None, "text/event-stream", connection.close, None, connection.route.cors(), &mut head).ok_or(Error::Capacity)?;
             written += send(index, connection, &head[..n]);
             connection.head_sent = true;
         }
@@ -544,6 +552,13 @@ pub fn drain(
                     .any(|row| row.handle == event.handle)
             {
                 continue;
+            }
+            if !event.cancelled {
+                COMPLETION_TOKENS.fetch_add(1, Ordering::Relaxed);
+                if event.sequence == 1 {
+                    TTFT_NS.fetch_add(now.saturating_sub(connection.received_ns), Ordering::Relaxed);
+                    TTFT_COUNT.fetch_add(1, Ordering::Relaxed);
+                }
             }
             let last = event.terminal && connection.ended + 1 >= connection.count.max(1);
             if !connection.gone {
@@ -572,8 +587,8 @@ pub fn drain(
                                     if connection.streaming {
                                         frame = http::chunk(bytes, output).ok_or(Error::Capacity)?;
                                     } else {
-                                        let mut head = [0; 128];
-                                        let n = http::response_head(http::OK, Some(bytes), "application/json", connection.close, None, &mut head).ok_or(Error::Capacity)?;
+                                        let mut head = [0; 256];
+                                        let n = http::response_head(http::OK, Some(bytes), "application/json", connection.close, None, connection.route.cors(), &mut head).ok_or(Error::Capacity)?;
                                         written += send(index, connection, &head[..n]);
                                         frame = http::CHUNK_HEAD..http::CHUNK_HEAD + bytes;
                                         connection.head_sent = true;
@@ -898,10 +913,14 @@ fn write_control(json: &mut Buffer<'_>, connection: &Connection, active: usize) 
                 ("active_requests", "gauge", "Engine requests holding a reservation.", Some(live)),
                 ("requests_admitted_total", "counter", "Engine rows successfully admitted through HTTP.", Some(ADMITTED.load(Ordering::Relaxed))),
                 ("requests_rejected_total", "counter", "HTTP responses with a 4xx or 5xx status.", Some(REJECTED.load(Ordering::Relaxed))),
+                ("prompt_tokens_total", "counter", "Prompt tokens of admitted engine rows.", Some(PROMPT_TOKENS.load(Ordering::Relaxed))),
+                ("completion_tokens_total", "counter", "Completion tokens delivered to HTTP connections.", Some(COMPLETION_TOKENS.load(Ordering::Relaxed))),
+                ("ttft_seconds_count", "counter", "Rows whose first token reached an HTTP connection.", Some(TTFT_COUNT.load(Ordering::Relaxed))),
             ] {
                 write!(json, "# HELP modelos_{name} {help}\n# TYPE modelos_{name} {kind}\nmodelos_{name} ")?;
                 if let Some(value) = value { writeln!(json, "{value}")?; } else { json.write_str("NaN\n")?; }
             }
+            writeln!(json, "# HELP modelos_ttft_seconds_sum Seconds from request head to first token.\n# TYPE modelos_ttft_seconds_sum counter\nmodelos_ttft_seconds_sum {}.{:09}", TTFT_NS.load(Ordering::Relaxed) / 1_000_000_000, TTFT_NS.load(Ordering::Relaxed) % 1_000_000_000)?;
             json.write_str("# HELP modelos_instances Registered instances by owner state.\n# TYPE modelos_instances gauge\n")?;
             for (state, count) in ["unloaded", "ready", "quiescing", "drained", "failed", "retained", "restoring", "parking", "activating"].into_iter().zip(states) {
                 writeln!(json, "modelos_instances{{state=\"{state}\"}} {count}")?;
@@ -985,16 +1004,17 @@ pub fn reply(connections: &mut [Connection], out: &mut [u8]) -> Result<usize> {
                     };
                     (status, write!(json, "{{\"error\":{{\"message\":\"{message}\",\"type\":\"{kind}\",\"param\":null,\"code\":\"{code}\"}}}}"))
                 }
+                None if c.route == http::Route::Preflight => (http::NO_CONTENT, Ok(())),
                 None if matches!(c.route, http::Route::MethodNotAllowed(_)) => (http::METHOD_NOT_ALLOWED,
                     json.write_str("{\"error\":{\"message\":\"Method not allowed\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"method_not_allowed\"}}")),
                 None if c.route != http::Route::Unknown => (http::OK, write_control(&mut json, c, active)),
                 None => (http::NOT_FOUND, json.write_str("{\"error\":{\"message\":\"Unknown route\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"not_found\"}}")),
             };
-            let mut head = [0; 256];
+            let mut head = [0; 320];
             let mime = if status == http::OK && c.route == http::Route::Metrics { "text/plain; version=0.0.4; charset=utf-8" } else { "application/json" };
             let allow = if let http::Route::MethodNotAllowed(allow) = c.route { Some(allow) } else { None };
             c.close |= c.read_eof;
-            let count = http::response_head(status, Some(json.used), mime, c.close, allow, &mut head).ok_or(Error::Capacity)?;
+            let count = http::response_head(status, Some(json.used), mime, c.close, allow, c.route.cors(), &mut head).ok_or(Error::Capacity)?;
             if written.is_err() || c.unsent.try_reserve(count + json.used).is_err() {
                 lose_reply(c);
                 return Err(Error::Capacity);

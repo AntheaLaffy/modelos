@@ -217,11 +217,13 @@ Header names are case insensitive; JSON bodies also accept
 routing; trailing slashes and unknown paths return the JSON 404 error envelope.
 Connection: close sends the current response, discards pipelined successors
 and closes normally. HTTP/1.0 persists only with explicit keep-alive.
-Nonempty request bodies require Content-Length. Transfer-Encoding and Expect headers
-return 400 and close the connection immediately, without waiting for a body;
-proxies must buffer chunked uploads and remove Expect before forwarding.
-Browser CORS requires a reverse proxy: the owner has no OPTIONS preflight
-route or Access-Control response headers.
+Nonempty request bodies require Content-Length. Transfer-Encoding and Expect values
+other than `100-continue` return 400 and close the connection immediately, without
+waiting for a body; proxies must buffer chunked uploads. `Expect: 100-continue` is
+answered with `100 Continue` before the body is read.
+`OPTIONS /v1/*` answers `204` with `Access-Control-Allow-Origin: *`, allowed methods
+and the `Authorization, Content-Type` headers; every `/v1/*` response carries
+`Access-Control-Allow-Origin: *`.
 `GET /metrics` uses Prometheus text 0.0.4 and exposes owner CPU cycles and
 interrupts, currently accepted connections, live engine requests, successfully
 admitted engine rows and HTTP responses with 4xx/5xx status. Each family has
@@ -233,6 +235,10 @@ and instance gauges are sampled directly at scrape time. Admission retries do
 not count as rejections. The admitted counter counts engine rows, while the
 rejected counter counts HTTP responses, including failed probes and unknown
 routes; these are different units. Neither gauge is a lifetime token counter.
+`modelos_prompt_tokens_total` counts prompt tokens of admitted rows,
+`modelos_completion_tokens_total` counts tokens delivered to connections, and
+`modelos_ttft_seconds_sum` / `modelos_ttft_seconds_count` accumulate the time from
+request head to first token. Free-memory gauges are not exported.
 Missing hardware observations are NaN. The cycle counter extends its hardware
 mask at each scrape, so it must be sampled before a full hardware wrap.
 `/modelos_stats` keeps its existing JSON fields, sampling and diagnostic drain.

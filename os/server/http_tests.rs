@@ -43,7 +43,7 @@ fn a_control_route_needs_no_body_and_a_doubled_length_is_a_conflict() {
 
 #[test]
 fn transfer_encoding_is_a_framing_conflict_for_the_owner() {
-    for header in ["Transfer-Encoding: chunked", "Expect: 100-continue", "eXpEcT: custom"] {
+    for header in ["Transfer-Encoding: chunked", "Expect: 100-continue, x", "eXpEcT: custom"] {
         let (bytes, have) = head(&std::format!("POST /generate HTTP/1.1\r\n{header}\r\n\r\n"));
         assert_eq!(http::head(&bytes, have, http::HEAD_BYTES), http::Progress::Invalid);
     }
@@ -261,12 +261,12 @@ fn ordinals_are_whole_decimal_u64s() {
 #[test]
 fn a_json_head_needs_room_for_its_whole_text_and_the_end_event_is_fixed() {
     let mut out = [0u8; 256];
-    let n = http::response_head(http::NOT_FOUND, Some(1234), "application/json", false, None, &mut out).unwrap();
+    let n = http::response_head(http::NOT_FOUND, Some(1234), "application/json", false, None, false, &mut out).unwrap();
     let text = std::str::from_utf8(&out[..n]).unwrap();
     assert!(text.starts_with("HTTP/1.1 404 Not Found\r\n"));
     assert!(text.contains("Content-Length: 1234\r\n") && text.ends_with("\r\n\r\n"));
-    assert!(http::response_head(http::OK, Some(1234), "application/json", false, None, &mut out[..n]).is_some());
-    assert!(http::response_head(http::NOT_FOUND, Some(1234), "application/json", false, None, &mut out[..n - 1]).is_none());
+    assert!(http::response_head(http::OK, Some(1234), "application/json", false, None, false, &mut out[..n]).is_some());
+    assert!(http::response_head(http::NOT_FOUND, Some(1234), "application/json", false, None, false, &mut out[..n - 1]).is_none());
 
     assert_eq!(http::SSE_END, b"e\r\ndata: [DONE]\n\n\r\n0\r\n\r\n");
 }

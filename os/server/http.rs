@@ -65,6 +65,8 @@ pub enum Route {
     OpenAi(bool),
     Models,
     Model,
+    /// `OPTIONS /v1/*`: the browser CORS preflight.
+    Preflight,
     Health,
     Ready,
     Metrics,
@@ -137,6 +139,8 @@ pub enum Progress<'a> {
         trace_id: Option<u64>,
         head_only: bool,
         close: bool,
+        /// The client sent `Expect: 100-continue` and waits for it before the body.
+        expect: bool,
     },
     /// The head is malformed, or too long to complete.
     Invalid,
@@ -174,8 +178,16 @@ fn instance_id(text: &str) -> Option<u64> {
     ordinal(text.as_bytes()).filter(|id| *id != 0)
 }
 
+impl Route {
+    /// Browser clients read the `/v1/*` API cross-origin.
+    pub fn cors(self) -> bool {
+        matches!(self, Route::OpenAi(_) | Route::Models | Route::Model | Route::Preflight)
+    }
+}
+
 fn route_of(method: &str, path: &str) -> Option<Route> {
     use Route::*;
+    if method == "OPTIONS" && path.starts_with("/v1/") { return Some(Preflight); }
     let (route, allow) = if let Some(control) = path.strip_prefix("/modelos/control/") {
         let (verb, operand) = control.split_once('/').map_or((control, None), |(v, p)| (v, Some(p)));
         match (verb, operand) {
@@ -288,11 +300,15 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress<'_> {
                 _ => &[],
             };
             let (mut body, mut deadline, mut interval, mut trace) = (None, None, None, None);
-            let (mut closing, mut keep_alive) = (false, false);
+            let (mut closing, mut keep_alive, mut expect) = (false, false, false);
             for header in request.headers {
                 let name = header.name;
-                if name.eq_ignore_ascii_case("transfer-encoding") || name.eq_ignore_ascii_case("expect") {
+                if name.eq_ignore_ascii_case("transfer-encoding") {
                     return Progress::Invalid;
+                }
+                if name.eq_ignore_ascii_case("expect") {
+                    if !header.value.trim_ascii().eq_ignore_ascii_case(b"100-continue") { return Progress::Invalid; }
+                    expect = true;
                 }
                 if name.eq_ignore_ascii_case("connection") {
                     for token in header.value.split(|&b| b == b',') {
@@ -335,6 +351,7 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress<'_> {
                 trace_id: trace.flatten(),
                 head_only: method == "HEAD",
                 close: closing || (request.version != Some(1) && !keep_alive),
+                expect,
             }
         }
         Ok(httparse::Status::Partial) if have < capacity => Progress::Pending,
@@ -345,6 +362,8 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress<'_> {
 /// The status lines a reply can carry.
 pub const OK: &[u8] = b"HTTP/1.1 200 OK\r\n";
 pub const METHOD_NOT_ALLOWED: &[u8] = b"HTTP/1.1 405 Method Not Allowed\r\n";
+pub const CONTINUE: &[u8] = b"HTTP/1.1 100 Continue\r\n\r\n";
+pub const NO_CONTENT: &[u8] = b"HTTP/1.1 204 No Content\r\n";
 pub const NOT_FOUND: &[u8] = b"HTTP/1.1 404 Not Found\r\n";
 /// A `/generate` whose KV growth no reclaimable memory could back
 /// (`serve::reply`).
@@ -356,13 +375,17 @@ pub const UNAVAILABLE: &[u8] = b"HTTP/1.1 503 Service Unavailable\r\n";
 pub const BAD_REQUEST: &[u8] = b"HTTP/1.1 400 Bad Request\r\n";
 
 /// A complete response head; no length selects the chunked SSE body.
-pub fn response_head(status: &[u8], value: Option<usize>, mime: &str, close: bool, allow: Option<&str>, out: &mut [u8]) -> Option<usize> {
+pub fn response_head(status: &[u8], value: Option<usize>, mime: &str, close: bool, allow: Option<&str>, cors: bool, out: &mut [u8]) -> Option<usize> {
     out.get_mut(..status.len())?.copy_from_slice(status);
     let mut buffer = Buffer { bytes: out, used: status.len() };
     write!(buffer, "Content-Type: {mime}\r\n").ok()?;
     if let Some(value) = value { write!(buffer, "Content-Length: {value}\r\n").ok()?; }
     else { buffer.write_str("Transfer-Encoding: chunked\r\n").ok()?; }
     if status == TOO_MANY || status == UNAVAILABLE { buffer.write_str("Retry-After: 1\r\n").ok()?; }
+    if cors { buffer.write_str("Access-Control-Allow-Origin: *\r\n").ok()?; }
+    if status == NO_CONTENT {
+        buffer.write_str("Access-Control-Allow-Methods: GET, POST, OPTIONS, HEAD\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\n").ok()?;
+    }
     if let Some(allow) = allow { write!(buffer, "Allow: {allow}\r\n").ok()?; }
     write!(buffer, "Connection: {}\r\n\r\n", if close { "close" } else { "keep-alive" }).ok()?;
     Some(buffer.used)
