@@ -75,12 +75,12 @@ impl Allocation {
                 Ok(unmapping) => self.retiring = Some(unmapping),
                 Err((_, mapped)) => {
                     self.mapped = Some(mapped);
-                    return Err(crate::Error::Engine);
+                    return Err(super::upload::engine(line!()));
                 }
             }
         }
         if let Some(retiring) = self.retiring.as_mut() {
-            if !retiring.poll(space).map_err(|_| crate::Error::Engine)? {
+            if !retiring.poll(space).map_err(|_| super::upload::engine(line!()))? {
                 return Ok(false);
             }
             self.retiring = None;
@@ -88,7 +88,7 @@ impl Allocation {
         if let Some(reservation) = self.reservation.take() {
             if let Err((_e, r)) = space.release(reservation) {
                 self.reservation = Some(r);
-                return Err(crate::Error::Engine);
+                return Err(super::upload::engine(line!()));
             }
         }
         if let Some(id) = self.id {

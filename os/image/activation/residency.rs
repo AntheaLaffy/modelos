@@ -82,7 +82,7 @@ impl Banks {
             .chain(core::iter::once(&mut self.programs))
         {
             if let Some(object) = *slot {
-                crate::platform::objects::with_memory(|memory| memory.free(object)).map_err(|_| Error::Engine)?;
+                crate::platform::objects::with_memory(|memory| memory.free(object)).map_err(|_| super::upload::engine(line!()))?;
                 *slot = None;
             }
         }
@@ -257,7 +257,7 @@ impl Residency {
     }
     fn fail(&mut self) -> Error {
         self.failed = Some(Error::Engine);
-        Error::Engine
+        super::upload::engine(line!())
     }
     /// Retire each original Mapping/VA through its actual MMU Step, then
     /// release this owner frame. The Body and VRAM owners remain charged until

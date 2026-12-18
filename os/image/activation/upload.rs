@@ -25,6 +25,12 @@ pub(crate) fn state(line: u32) -> Error {
     STATE_SITE.store(line, Ordering::Relaxed);
     Error::State
 }
+/// Source line of the latest `Error::Engine` raised on the body/residency path.
+pub(crate) static ENGINE_SITE: AtomicU32 = AtomicU32::new(0);
+pub(crate) fn engine(line: u32) -> Error {
+    ENGINE_SITE.store(line, Ordering::Relaxed);
+    Error::Engine
+}
 // Weights and rotary each keep one VA range over original target extents,
 // plus their source mappings and command RAM.
 // These are format roles, never Request, prompt, model or module capacities.

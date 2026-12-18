@@ -190,12 +190,12 @@ impl Body {
                     *waiting = Some(layout);
                     while *prepared != 0 {
                         MemoryRegion::retire_slot(&mut (*reads.add(*prepared - 1)).buffer)
-                            .map_err(|_| Error::Engine)?;
+                            .map_err(|_| super::upload::engine(line!()))?;
                         *prepared -= 1;
                     }
                     return Ok(false);
                 }
-                Err(_) => return Err(Error::Engine),
+                Err(_) => return Err(super::upload::engine(line!())),
             }
         }
         *waiting = None;
@@ -323,7 +323,7 @@ impl Body {
         self.metadata = Some(MemoryRegion::allocate(crate::memory::Kind::Program, layout.layout.size() as u64, layout.layout.align() as u64)
             .map_err(|error| match error {
                 crate::memory::Error::NoSpace | crate::memory::Error::Capacity => Error::Capacity,
-                _ => Error::Engine,
+                _ => super::upload::engine(line!()),
             })?);
         let base = self.metadata.as_ref().unwrap().pointer();
         self.reads = base.cast();

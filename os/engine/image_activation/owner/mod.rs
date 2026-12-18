@@ -967,6 +967,7 @@ impl Owner {
                         ),
                         (b" ram_objects=", ram_objects),
                         (b" objects=", objects),
+                        (b" engine_line=", image::activation::upload::ENGINE_SITE.load(core::sync::atomic::Ordering::Relaxed) as u64),
                     ],
                 );
             }
