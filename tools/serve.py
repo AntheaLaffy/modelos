@@ -28,7 +28,7 @@ async def forward(reader, writer):
         writer.write_eof()
 
 
-async def wait_ready(vm, url, timeout, log):
+async def wait_ready(vm, url, timeout, log, expected_models=1):
     deadline = time.monotonic() + timeout
     while vm.poll() is None:
         ready = await asyncio.to_thread(fetch, url, 0.5)
@@ -37,8 +37,13 @@ async def wait_ready(vm, url, timeout, log):
         if ready['status'] == 200:
             # /readyz turns 200 once any model is ready; wait for the others too.
             metrics = await asyncio.to_thread(fetch, url.replace('/readyz', '/metrics'), 0.5)
-            if not re.search(r'state="activating"\} [1-9]', metrics.get('body', '')):
-                return
+            count = {state: sum(int(n) for n in re.findall(rf'state="{state}"\}} (\d+)', metrics.get('body', '')))
+                     for state in ('ready', 'activating', 'unloaded', 'restoring', 'failed')}
+            if not (count['activating'] or count['unloaded'] or count['restoring']):
+                if count['ready'] >= expected_models:
+                    return
+                if count['failed'] and count['ready'] + count['failed'] >= expected_models:
+                    raise RuntimeError(f"{count['failed']} of {expected_models} models failed to activate; see {log}")
         if time.monotonic() >= deadline:
             raise RuntimeError(f'Model readiness timeout; see {log}')
         await asyncio.sleep(0.5)
@@ -114,7 +119,7 @@ async def serve(args, settings, directory):
             loop = asyncio.get_running_loop()
             try:
                 await wait_ready(vm, 'http://10.0.2.15:8000/readyz', args.startup_timeout,
-                                 directory / 'guest/eval-boot.log')
+                                 directory / 'guest/eval-boot.log', settings['expected_models'])
                 for number in (signal.SIGINT, signal.SIGTERM):
                     loop.add_signal_handler(number, lambda number=number: (received.append(number), stopping.set()))
                 await server.start_serving()
@@ -183,6 +188,9 @@ def main():
         for disk in [settings['disk'], *(row['path'] for row in settings['model_disks'])]:
             if not Path(disk).is_file():
                 raise ValueError(f'Disk does not exist: {disk}')
+        models = 0 if args.model_disk is not None else len(record.get('models', [])) + len(record.get('graphs', []))
+        names = [Path(row['path']).name for row in settings['model_disks']]
+        settings['expected_models'] = models or max(1 if names else 0, sum(name != 'flash-parts.raw' for name in names))
         settings['required_memory_mib'] = args.memory_mib or record.get('requested_memory_mib') or record.get('required_memory_mib')
         if settings['required_memory_mib'] is not None and (type(settings['required_memory_mib']) is not int or settings['required_memory_mib'] <= 0):
             raise ValueError('Receipt memory must be a positive integer in MiB')

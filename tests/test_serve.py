@@ -78,13 +78,18 @@ class ServeReadinessTests(unittest.TestCase):
             try:
                 log = Path(temporary) / 'eval-boot.log'
                 statuses = iter((503, 200, 503))
-                with readiness_server(lambda: next(statuses, 503)) as url:
+                with readiness_server(lambda: next(statuses, 503), b'modelos_instances{state="ready"} 1\n') as url:
                     asyncio.run(asyncio.wait_for(wait_ready(process, url, 60, log), 3))
                     with self.assertRaisesRegex(RuntimeError, 'Model readiness timeout; see '):
                         asyncio.run(wait_ready(process, url, 0.001, log))
-                with readiness_server(lambda: 200, b'modelos_instances{state="activating"} 1\n') as url:
-                    with self.assertRaisesRegex(RuntimeError, 'Model readiness timeout'):
-                        asyncio.run(wait_ready(process, url, 1, log))
+                for body, expected, error in (
+                        (b'modelos_instances{state="activating"} 1\n', 1, 'Model readiness timeout'),
+                        (b'modelos_instances{state="ready"} 1\n', 3, 'Model readiness timeout'),
+                        (b'modelos_instances{state="ready"} 1\nmodelos_instances{state="failed"} 2\n', 3, '2 of 3 models failed')):
+                    with readiness_server(lambda: 200, body) as url, self.assertRaisesRegex(RuntimeError, error):
+                        asyncio.run(wait_ready(process, url, 1, log, expected))
+                with readiness_server(lambda: 200, b'modelos_instances{state="ready"} 3\n') as url:
+                    asyncio.run(wait_ready(process, url, 1, log, 3))
                 self.assertIsNone(process.poll())
             finally:
                 process.stdin.close()
@@ -318,15 +323,21 @@ class ServeModelDisksTests(unittest.TestCase):
     def test_receipt_attaches_boot_and_model_disks_in_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            for name in ('boot.raw', 'parts.raw', 'pack.raw'):
+            for name in ('boot.raw', 'flash-parts.raw', 'pack.raw'):
                 (tmp / name).write_bytes(b'')
-            receipt = tmp / 'image.json'
-            receipt.write_text(json.dumps(dict(disk='boot.raw', model_disks=[dict(path='parts.raw'), dict(path='pack.raw')])))
             serve = str(Path(__file__).resolve().parents[1] / 'tools/serve.py')
-            run = subprocess.run([sys.executable, serve, '--image', str(receipt), '--dry-run'], capture_output=True, text=True, timeout=30)
-            self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertEqual([row['path'] for row in json.loads(run.stdout)['model_disks']],
-                             [str(tmp / 'parts.raw'), str(tmp / 'pack.raw')])
+            for extra, expected in ((dict(model_disks=[dict(path='flash-parts.raw'), dict(path='pack.raw')]), 1),
+                                    (dict(model_disks=[dict(path='pack.raw')]), 1),
+                                    (dict(model_disks=[dict(path='pack.raw')] * 3, models=[0, 1], graphs=[2]), 3)):
+                receipt = tmp / 'image.json'
+                receipt.write_text(json.dumps(dict(disk='boot.raw', **extra)))
+                run = subprocess.run([sys.executable, serve, '--image', str(receipt), '--dry-run'], capture_output=True, text=True, timeout=30)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                result = json.loads(run.stdout)
+                self.assertEqual(result['expected_models'], expected)
+                self.assertEqual([row['path'] for row in result['model_disks']], [str(tmp / row['path']) for row in extra['model_disks']])
+            run = subprocess.run([sys.executable, serve, '--image', str(receipt), '--model-disk', str(tmp / 'pack.raw'), '--dry-run'], capture_output=True, text=True, timeout=30)
+            self.assertEqual(json.loads(run.stdout)['expected_models'], 1, run.stderr)
 
     def test_receipt_without_boot_disk_is_explained(self):
         with tempfile.TemporaryDirectory() as tmp:
