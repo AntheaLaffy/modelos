@@ -128,7 +128,7 @@ async def serve(args, settings, directory):
                         watchdog = subprocess.Popen(settings['watchdog_argv'], stdout=log, stderr=log, start_new_session=True)
                 print(json.dumps(dict(url=settings['url'], evidence=str(directory), status='ready',
                     endpoints={path: settings['url'] + path for path in
-                               ('/v1/models', '/v1/chat/completions', '/healthz', '/readyz', '/metrics')})), flush=True)
+                               ('/v1/models', '/v1/chat/completions', '/v1/completions', '/healthz', '/readyz', '/metrics')})), flush=True)
                 while vm.poll() is None and not stopping.is_set():
                     if watchdog and watchdog.poll() is not None:
                         raise RuntimeError(f'Watchdog exited; see {directory / "watchdog.jsonl"}')
