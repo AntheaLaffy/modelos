@@ -1,0 +1,976 @@
+{
+  "dry_run": false,
+  "gpu_started": true,
+  "reused": [
+    {
+      "part": "RQ4",
+      "scene": "strata-sharegpt-1client",
+      "receipt": "bench-strata-sharegpt-1client-1794508298223340298",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-strata-sharegpt-1client-1794508298223340298/done.json"
+      ],
+      "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+      "pass_": true
+    },
+    {
+      "part": "RQ4",
+      "scene": "strata-sharegpt-4clients",
+      "receipt": "bench-strata-sharegpt-4clients-1794508388794707979",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-strata-sharegpt-4clients-1794508388794707979/done.json"
+      ],
+      "commit": "eacc74fad833a70ee886594dbc886161021d70be",
+      "pass_": true
+    },
+    {
+      "part": "RQ4",
+      "scene": "qwen38-27b-nvfp4-vllm-mtp",
+      "receipt": "bench-qwen38-27b-nvfp4-vllm-mtp-standard-r1",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-vllm-mtp-standard-r1/done.json"
+      ],
+      "commit": "12b2fb63d3c92d53bf08be7a197812ebaaa68337",
+      "pass_": true
+    },
+    {
+      "part": "RQ4",
+      "scene": "agentx-flash-strata-sample20",
+      "receipt": "bench-agentx-flash-strata-sample20-1796382010523084235",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-agentx-flash-strata-sample20-1796382010523084235",
+        "/workspaces/modelos/evidence/ci-device/47321110471-1-modelos-g485/suite/bench-agentx-flash-strata-sample20-1796382010523084235.log"
+      ],
+      "commit": "1024d9fe4a83922a54df28f892fc28ff6dad812c",
+      "pass_": true,
+      "runner": "modelos-g485",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47321110471",
+      "run_id": "47321110471",
+      "censored": false,
+      "missing_outputs": [],
+      "stages": null,
+      "stage_fields": null,
+      "stages_attempted": null
+    },
+    {
+      "part": "RQ4",
+      "scene": "w2-flash-llamacpp",
+      "receipt": "bench-w2-flash-llamacpp-1796418010961161237",
+      "raw_data": [
+        "/workspaces/modelos/jobs/bench-w2-flash-llamacpp-1796418010961161237",
+        "/workspaces/modelos/evidence/ci-device/47424198677-1-modelos-g485/suite/bench-w2-flash-llamacpp-1796418010961161237.log"
+      ],
+      "commit": "462ad22a39adb4314dc24bf31cec6ddbe2782c22",
+      "pass_": true,
+      "runner": "modelos-g485",
+      "run_url": "https://github.com/yunwei37/modelos/actions/runs/47424198677",
+      "run_id": "47424198677",
+      "censored": false,
+      "missing_outputs": [],
+      "stages": null,
+      "stage_fields": null,
+      "stages_attempted": null
+    },
+    {
+      "part": "RQ4",
+      "baseline": "KTransformers",
+      "receipt": "eval/bench/evidence/ktransformers-v0.7.2-architecture.json",
+      "commit": null,
+      "recording_commit": "3109ad1005490ca3848e9802507d19bc93094d03",
+      "kind": "recorded_source_support_limitation",
+      "performance_measurement": false,
+      "pass_": false,
+      "boundary": "Source-level support decision for the pinned distribution; no GPU attempt, architecture alias, model conversion or substitute checkpoint.",
+      "raw_data": [
+        "eval/bench/evidence/ktransformers-v0.7.2-architecture.json",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/server/backend/interfaces/balance_serve.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/server/backend/interfaces/balance_serve.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/models/configuration_qwen3_next.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/local_chat.py",
+        "/workspaces/modelos/assets/ktransformers/source/ktransformers.py",
+        "/workspaces/modelos/assets/ktransformers/source/kt-kernel/README.md",
+        "/workspaces/venvs/perf-ktransformers/lib/python3.12/site-packages/sglang/srt/models/qwen3_next.py"
+      ]
+    }
+  ],
+  "parts": {
+    "RQ4": {
+      "budget_s": 1800,
+      "jobs": [
+        {
+          "points": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "missing_outputs": [
+            "agentx-flash-modelos-sessions20.ttft_p50_ms",
+            "agentx-flash-modelos-sessions20.ttft_p99_ms",
+            "agentx-flash-modelos-sessions20: full planned request accounting",
+            "agentx-flash-modelos-sessions20/ax-23-2291.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2292.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2293.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2294.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2295.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2296.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2297.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2298.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2299.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2300.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2301.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2302.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2303.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2304.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2305.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2306.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2307.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2308.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2309.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2310.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-23-2311.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-33-3044.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-33-3045.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-33-3046.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-33-3047.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-33-3048.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-24-1177.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-24-1178.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-24-1179.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-24-1180.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-24-1181.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-24-1182.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-24-1183.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-24-1184.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-24-1185.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-24-1186.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-24-1187.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-24-1188.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-24-1189.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-22-450.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-22-451.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-22-452.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-22-453.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-22-454.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-25-2210.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-25-2211.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-25-2212.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-25-2213.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-25-2214.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-25-2215.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-25-2216.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-25-2217.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-0-124.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-0-125.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-0-126.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-0-127.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-0-128.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-41-3171.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-41-3172.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-41-3173.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-41-3174.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-41-3175.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-4-594.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-4-595.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-4-596.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-4-597.done_offset_ns",
+            "agentx-flash-modelos-sessions20/ax-4-598.done_offset_ns",
+            "agentx-flash-modelos-sessions20.jobs.jobs_per_hour_per_user"
+          ],
+          "selection": "agentx-flash-modelos-sessions20",
+          "build_options": [
+            "--trace"
+          ],
+          "cargo_features": [
+            "trace"
+          ],
+          "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797588039580227107",
+          "censored": true,
+          "exitcode": 1,
+          "error": "Point time limit reached",
+          "elapsed_s": 1743.896,
+          "raw_data": [
+            "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797588039580227107",
+            "/workspaces/modelos/evidence/ci-device/50271588614-1-modelos-g485/suite/bench-agentx-flash-modelos-sample20-1797588039580227107.log"
+          ]
+        }
+      ],
+      "planned_jobs": [
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 1740,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "agentx-flash-modelos-sessions20",
+          "deferred_jobs": [
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 1740,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "agentx-flash-modelos-sample20"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 840,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "rq4-flash-sharegpt-c4"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 840,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "rq4-flash-sharegpt-c1"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-out2x-rate-0.5"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-out2x-rate-1"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-out2x-rate-2"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-out2x-rate-4"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-1x-rate-0.125"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-1x-rate-0.25"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-1x-rate-0.5"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-1x-rate-1"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-1x-rate-2"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-1x-rate-4"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-in2x-rate-0.125"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-in2x-rate-0.25"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-in2x-rate-0.5"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-in2x-rate-1"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-in2x-rate-2"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-in2x-rate-4"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-out2x-rate-0.125"
+            },
+            {
+              "names": [
+                "agentx-flash-modelos-sample20"
+              ],
+              "limit_s": 420,
+              "window_s": null,
+              "vendor": false,
+              "timing": {
+                "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+                "setup_s": 84.82,
+                "before_job_start_s": 55.163,
+                "job_start_to_ready_s": 29.658,
+                "traffic_and_teardown_s": 628.593,
+                "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+              },
+              "selection": "w2-flash-out2x-rate-0.25"
+            }
+          ]
+        }
+      ],
+      "deferred_jobs": [
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 1740,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "agentx-flash-modelos-sample20"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 840,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "rq4-flash-sharegpt-c4"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 840,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "rq4-flash-sharegpt-c1"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-out2x-rate-0.5"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-out2x-rate-1"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-out2x-rate-2"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-out2x-rate-4"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-1x-rate-0.125"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-1x-rate-0.25"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-1x-rate-0.5"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-1x-rate-1"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-1x-rate-2"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-1x-rate-4"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-in2x-rate-0.125"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-in2x-rate-0.25"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-in2x-rate-0.5"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-in2x-rate-1"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-in2x-rate-2"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-in2x-rate-4"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-out2x-rate-0.125"
+        },
+        {
+          "names": [
+            "agentx-flash-modelos-sample20"
+          ],
+          "limit_s": 420,
+          "window_s": null,
+          "vendor": false,
+          "timing": {
+            "job": "/workspaces/modelos/jobs/bench-agentx-flash-modelos-sample20-1797570014773375174",
+            "setup_s": 84.82,
+            "before_job_start_s": 55.163,
+            "job_start_to_ready_s": 29.658,
+            "traffic_and_teardown_s": 628.593,
+            "boundary": "submission (build/queue included) to window-0-config.json; remainder through final done includes traffic, subsequent cold guests and teardown"
+          },
+          "selection": "w2-flash-out2x-rate-0.25"
+        }
+      ]
+    }
+  },
+  "missing_outputs": [],
+  "history_read_errors": [],
+  "margin_s": 0,
+  "complete": false,
+  "batch": "RQ4",
+  "commit": "af41ac90590602bcf928f82cea2506c5a07e6ac5",
+  "run_id": "50271588614",
+  "runner": "modelos-g485",
+  "time": "2026-12-18T10:00:39.077334+00:00",
+  "run_url": "https://github.com/yunwei37/modelos/actions/runs/50271588614",
+  "receipt": "/workspaces/modelos/evidence/ci-device/50271588614-1-modelos-g485/suite",
+  "unavailable": [
+    "RQ4 KTransformers: installed 0.7.2 lacks the full Flash qwen4exp GGUF server"
+  ],
+  "baseline_status": [
+    {
+      "part": "RQ4",
+      "baseline": "KTransformers",
+      "receipt": "eval/bench/evidence/ktransformers-v0.7.2-architecture.json",
+      "commit": null,
+      "recording_commit": "3109ad1005490ca3848e9802507d19bc93094d03",
+      "kind": "recorded_source_support_limitation",
+      "performance_measurement": false,
+      "pass_": false,
+      "boundary": "Source-level support decision for the pinned distribution; no GPU attempt, architecture alias, model conversion or substitute checkpoint.",
+      "raw_data": [
+        "eval/bench/evidence/ktransformers-v0.7.2-architecture.json",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/server/backend/interfaces/balance_serve.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/server/backend/interfaces/balance_serve.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/models/configuration_qwen3_next.py",
+        "/workspaces/modelos/assets/ktransformers/source/archive/ktransformers/local_chat.py",
+        "/workspaces/modelos/assets/ktransformers/source/ktransformers.py",
+        "/workspaces/modelos/assets/ktransformers/source/kt-kernel/README.md",
+        "/workspaces/venvs/perf-ktransformers/lib/python3.12/site-packages/sglang/srt/models/qwen3_next.py"
+      ]
+    }
+  ],
+  "cpu": [],
+  "M4": {
+    "reused_directory": "/workspaces/modelos/jobs/m4-uvm-20261125/r2",
+    "boundary": "Existing UVM receipt; no GPU rerun"
+  },
+  "end": 1797589783.4765594
+}
