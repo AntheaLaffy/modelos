@@ -175,7 +175,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
             if !tools.iter().all(named)
                 || !(choice.is_null() || choice.as_str().is_some_and(|c| ["auto", "none", "required"].contains(&c))
                     || (named(choice) && tools.iter().any(|t| t["function"]["name"] == choice["function"]["name"])))
-                || (present("tool_choice") && tools.is_empty())
+                || (present("tool_choice") && tools.is_empty() && choice != "none")
                 || (present("tools") && !body["tools"].is_array())
             { return -1; }
             if choice != "none" && !tools.is_empty() {
