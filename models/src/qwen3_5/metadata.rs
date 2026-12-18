@@ -372,23 +372,14 @@ pub struct Bound<'a> {
     pub draft_ids: MappedRange<'a>,
 }
 impl Written {
-    /// Publish live token planes and the fixed table island. Full row shapes
-    /// share one contiguous COPY through the valid mask, before the first reader.
+    /// Publish the token planes and table island with one COPY/acquire.
+    /// Unused reserved gaps share the same retained mapping and have no readers.
     pub fn uploads<'l>(&self, l: &'l Layout, source: u64, destination: u64) -> impl Iterator<Item = modelos_core::gpu::program::CopyOperands> + 'l {
-        let r = self.physical_rows;
-        let first = l.spans[Field::Gdn as usize].offset;
+        let offset = l.spans[Field::Ids as usize].offset;
         let last = l.spans[Field::Valid as usize];
-        let island = (last.offset + self.launch_blocks as u64 - first) as u32;
-        let joined = l.spans[Field::Ids as usize].offset + u64::from(r) * 8 == l.spans[Field::Store as usize].offset
-            && l.spans[Field::Store as usize].offset + u64::from(r) * 8 == l.spans[Field::Positions as usize].offset
-            && l.spans[Field::Positions as usize].offset + u64::from(r) * 24 == first;
-        [
-            (Field::Ids, if joined { r * 40 + island } else { r * 8 }), (Field::Store, if joined { 0 } else { r * 8 }),
-            (Field::Positions, if joined { 0 } else { r * 24 }),
-            (Field::Gdn, if joined { 0 } else { island }),
-        ].into_iter().filter(|(_, bytes)| *bytes != 0).map(move |(field, bytes)| {
-            let offset = l.spans[field as usize].offset;
-            modelos_core::gpu::program::CopyOperands { source: source + offset, destination: destination + offset, bytes }
+        core::iter::once(modelos_core::gpu::program::CopyOperands {
+            source: source + offset, destination: destination + offset,
+            bytes: (last.offset + u64::from(self.launch_blocks) - offset) as u32,
         })
     }
     /// # Safety

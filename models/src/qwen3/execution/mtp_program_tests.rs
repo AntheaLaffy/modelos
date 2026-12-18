@@ -600,7 +600,7 @@ fn row_distributions(cases: &[(usize, [u32; 2])], phase: Phase, prompt: u32) -> 
             TokenBudget { round: StepRound::Slots, useful_tokens: 2, passes: &mut limits.clone(), batch_slots: 16 }).unwrap();
         assert_eq!(intent.request_passes().map(|p| p[0].target_rows).collect::<Vec<_>>(), counts);
         native.prepare_hybrid_program(rounds, phase, batch, intent, &mut slot).unwrap();
-        assert_eq!(slot.program.as_ref().unwrap().1.iter().filter(|c| c.source >= input_map.virtual_address() && c.source - input_map.virtual_address() < input_map.bytes()).count(), batch.len());
+        assert_eq!((slot.program.as_ref().unwrap().1.iter().filter(|c| c.source == areas.rows.address()).count(), slot.program.as_ref().unwrap().1.iter().filter(|c| c.source >= input_map.virtual_address() && c.source - input_map.virtual_address() < input_map.bytes()).count()), (1, batch.len()));
         let mut step = native.seal_hybrid_program(modelos_core::step::Step::open(next_id(9001).unwrap(), batch), slot).unwrap();
         let descriptors = unsafe { core::slice::from_raw_parts(
             (base + (areas.descriptor_source.unwrap().address() - preparation_map.virtual_address()) as usize) as *const u8,

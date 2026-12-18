@@ -36,10 +36,12 @@ once; subsequent prefill targets reuse that table without an index COPY.
 Decode still repairs the rows overwritten by padded sink entries, while drafts
 read their Request's original index view. The template key includes COPY count
 so initial publication and retained-table rounds select their own recordings.
-At the full row envelope, adjacent token IDs, store indices, rotary position
-planes and the fixed table island share one COPY and acquire: metadata uploads
-fall from four to one, with the same byte extent. Draft IDs follow the island
-and remain in the retained draft snapshot. The three position axes are staged from
+Token IDs, store indices, rotary position planes and the fixed table island
+share one contiguous COPY and acquire for every row shape. Partial batches
+include the unused reserved gaps between these planes, removing three COPY
+acquires per target round. The prefix ends at the current launch validity mask;
+CPU request records, draft IDs and the separate KV index table stay outside it.
+Draft IDs remain in the retained draft snapshot. The three position axes are staged from
 one CPU plane, including padded sink rows.
 Multiple Requests assemble their compact CSR indices directly from the same views. Recording
 consumes that table's explicit port order, including the verification recipe's
