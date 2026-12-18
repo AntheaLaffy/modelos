@@ -908,6 +908,7 @@ fn write_control(json: &mut Buffer<'_>, connection: &Connection, active: usize) 
                 states[info.state as usize] += 1;
                 live += info.live;
             }
+            let (vram_free, ram_free) = unsafe { crate::platform::objects::free_bytes() };
             for (name, kind, help, value) in [
                 ("cpu_cycles_total", "counter", "Owner CPU cycles extended between scrapes.", cycles),
                 ("interrupts_total", "counter", "External interrupts observed by the owner.", crate::platform::processor::execution_counts().1),
@@ -918,6 +919,8 @@ fn write_control(json: &mut Buffer<'_>, connection: &Connection, active: usize) 
                 ("prompt_tokens_total", "counter", "Prompt tokens of admitted engine rows.", Some(PROMPT_TOKENS.load(Ordering::Relaxed))),
                 ("completion_tokens_total", "counter", "Completion tokens delivered to HTTP connections.", Some(COMPLETION_TOKENS.load(Ordering::Relaxed))),
                 ("ttft_seconds_count", "counter", "Rows whose first token reached an HTTP connection.", Some(TTFT_COUNT.load(Ordering::Relaxed))),
+                ("vram_free_bytes", "gauge", "Free bytes in the VRAM tier of the object table.", Some(vram_free)),
+                ("ram_free_bytes", "gauge", "Free bytes in the RAM tier of the object table.", Some(ram_free)),
             ] {
                 write!(json, "# HELP modelos_{name} {help}\n# TYPE modelos_{name} {kind}\nmodelos_{name} ")?;
                 if let Some(value) = value { writeln!(json, "{value}")?; } else { json.write_str("NaN\n")?; }

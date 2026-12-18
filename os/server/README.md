@@ -241,7 +241,9 @@ routes; these are different units. Neither gauge is a lifetime token counter.
 `modelos_prompt_tokens_total` counts prompt tokens of admitted rows,
 `modelos_completion_tokens_total` counts tokens delivered to connections, and
 `modelos_ttft_seconds_sum` / `modelos_ttft_seconds_count` accumulate the time from
-request head to first token. Free-memory gauges are not exported.
+request head to first token. `modelos_vram_free_bytes` and
+`modelos_ram_free_bytes` are gauges of the free bytes in the VRAM and RAM tiers
+of the object table, sampled at scrape time.
 Missing hardware observations are NaN. The cycle counter extends its hardware
 mask at each scrape, so it must be sampled before a full hardware wrap.
 `/modelos_stats` keeps its existing JSON fields, sampling and diagnostic drain.

@@ -996,7 +996,7 @@ fn probes_metrics_and_api_errors_use_the_original_transport() {
             std::println!("PROMETHEUS_SCRAPE_BEGIN\n{}PROMETHEUS_SCRAPE_END", wire.split_once("\r\n\r\n").unwrap().1);
             assert!(wire.contains("Content-Type: text/plain; version=0.0.4; charset=utf-8\r\n"));
             for (name, kind) in [("cpu_cycles_total", "counter"), ("interrupts_total", "counter"),
-                ("requests_admitted_total", "counter"), ("requests_rejected_total", "counter"), ("prompt_tokens_total", "counter"), ("completion_tokens_total", "counter"), ("ttft_seconds_sum", "counter"), ("active_requests", "gauge"), ("instances", "gauge")] {
+                ("requests_admitted_total", "counter"), ("requests_rejected_total", "counter"), ("prompt_tokens_total", "counter"), ("completion_tokens_total", "counter"), ("ttft_seconds_sum", "counter"), ("active_requests", "gauge"), ("instances", "gauge"), ("vram_free_bytes", "gauge"), ("ram_free_bytes", "gauge")] {
                 assert!(wire.contains(&std::format!("# HELP modelos_{name} ")) && wire.contains(&std::format!("# TYPE modelos_{name} {kind}\n")));
             }
         }
