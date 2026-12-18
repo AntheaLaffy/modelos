@@ -169,13 +169,13 @@ with tempfile.TemporaryDirectory() as d:
             unsafe { window.prepare_acceptance((rows > 1).then_some(false), [None; MAX_WINDOW], None) };
             let index = window_template(rows as u32);
             let mut key = modelos_core::model::graph::TemplateKey {
-                shape: crate::flash::arch::EXECUTION_CLASS,
-                mask: u32::MAX, dimensions: [0; 20],
+                shape: crate::flash::arch::EXECUTION_CLASS, mask: u32::MAX, dimensions: [0; 20],
             };
-            key.dimensions[0] = rows as u64;
-            key.dimensions[1] = u64::from(index);
-            let (selected, template, (start, count)) = unsafe { &*frame.captured.get() }[rows - 1].unwrap();
-            assert_eq!(selected, index);
+            key.dimensions[..2].copy_from_slice(&[rows as u64, u64::from(index)]);
+            let (_, template, (start, count)) = unsafe { &*frame.captured.get() }[rows - 1].unwrap();
+            for sampling in [modelos_core::engine::Sampling::GREEDY, modelos_core::engine::Sampling { temperature: 0.8, top_p: 0.9, seed: 7 }] {
+                assert_eq!(frame.captured_window(rows as u32, 0, sampling).map(|entry| entry.0), sampling.is_greedy().then_some(index));
+            }
             assert_eq!(template.patch_before(), if rows == 1 { template.qmds() } else { template.qmds() - 4 });
             let workers = unsafe { frame.program_workers(0, [], start + count) }.unwrap();
             assert_eq!(workers.len(), start + template.waits() as usize);

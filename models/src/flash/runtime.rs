@@ -486,8 +486,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let rows = if (work.position as usize) < request.count {
             work.count
         } else { plan.request_passes().next().unwrap()[0].target_rows };
-        join.pcie_supported = u32::from(prompt || (join.window != 0 && request.bank == 0
-            && unsafe { &*self.native_execution.captured.get() }.get(rows.saturating_sub(1) as usize).is_some_and(Option::is_some)));
+        join.pcie_supported = u32::from(prompt || (join.window != 0
+            && self.native_execution.captured_window(rows, request.bank, request.sampling).is_some()));
         // Prompt composition owns two GROUP-sized intervals independently of
         // the captured window's staging capacity.
         join.room = if prompt { 2 * super::walk::prompt::GROUP as u32 }
@@ -658,8 +658,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let first_needed = if window > 0 { (retained.count as u64).saturating_sub(window.saturating_add(64)) } else { 0 };
             unsafe { self.composition.draft_round(self.model, work, first_needed) }?
         } else { None };
-        let captured = if solo && retained.bank == 0 && retained.sampling.is_greedy() {
-            unsafe { &*self.native_execution.captured.get() }.get((plan.rows - 1) as usize).copied().flatten()
+        let captured = if solo {
+            self.native_execution.captured_window(plan.rows, retained.bank, retained.sampling)
         } else { None };
         let frame = self.native_execution;
         let mut window = (!prompt).then_some(frame.window);

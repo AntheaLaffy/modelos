@@ -553,7 +553,9 @@ Captured head/Commit insertion and the final completion fence stay unchanged.
 PCIe placement reads the retained Channel's completed upload rate. `PcieAuto`
 keeps its Strata CPU-pool refinement; a single-request captured window consumes
 its share when that exact row template exists. Native windows without a second
-expert group retain their CPU assignment. Prompt COPY declarations read the
+expert group retain their CPU assignment. Non-greedy sampling uses these
+composed windows and advertises no PCIe fetching, even when a captured window
+of the same width is available. Prompt COPY declarations read the
 published Join targets, rather than recomputing a static share in worker state.
 
 Expert source requests, RAM-tier assignment, seed progress, disk completion and

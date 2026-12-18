@@ -236,6 +236,14 @@ pub struct NativeExecutionFrame<'a> {
     pub(super) captured: UnsafeCell<[Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>; MAX_WINDOW]>,
 }
 impl<'a> NativeExecutionFrame<'a> {
+    /// Captured windows provide the second expert group only for greedy bank zero.
+    pub(super) fn captured_window(&self, rows: u32, bank: usize, sampling: modelos_core::engine::Sampling)
+        -> Option<(u32, modelos_core::image::GraphTemplate<'a>, (usize, usize))>
+    {
+        if bank != 0 || !sampling.is_greedy() { return None; }
+        unsafe { &*self.captured.get() }.get(rows.checked_sub(1)? as usize).copied().flatten()
+    }
+
     /// # Safety
     /// The preceding Step and all its worker flag readers have drained. The
     /// charged frame remains pinned through recording, binding and retirement.
