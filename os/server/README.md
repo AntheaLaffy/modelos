@@ -179,7 +179,7 @@ One choice is served per request (`n: 1` or null). Optional
 `user` strings and 64-bit `seed` values are accepted; seed 0 (or omitted) draws a
 fresh time-seeded stream and any other seed makes non-greedy draws reproducible. Chat accepts `logprobs: false`; requested
 probabilities remain unsupported. Completion prompt
-batches and token-ID prompts return 400.
+lists with one nonempty string are accepted; larger batches and token-ID prompts return 400.
 Chat messages may contain an empty string in `content`.
 
 The API defaults to one JSON response with prompt/completion/total usage.

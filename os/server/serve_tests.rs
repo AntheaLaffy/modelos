@@ -581,10 +581,7 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
         .expect("the Image alone must be enough")
     };
     let before = unsafe { registry::get(id).unwrap().policy_table() };
-    assert_eq!(
-        before.pcie_num, -1,
-        "the Image's own table before the object"
-    );
+    assert_eq!(before.pcie_num, -1, "the Image's own table before the object");
     let object = crate::engine::policy::loaded::tests::sample();
     let head = self::std::format!(
         "POST /modelos/control/policy-object/{id} HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
@@ -615,13 +612,14 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
     let after = unsafe { registry::get(id).unwrap().policy_table() };
     assert!(after.lru != 0);
     assert_eq!(after.pcie_num, 3);
-    let json = b"{\"model\":\"posted-policy\",\"prompt\":\"hello\",\"stream\":false}";
-    let mut input = std::vec![0]; input.extend_from_slice(json);
-    let mut api = Connection { used: true, phase: Phase::Body, route: http::Route::OpenAi(false),
-        length: 1, body: json.len(), have: input.len(), input, ..Connection::EMPTY };
-    assert_eq!(openai_target(&mut api), Err(Refusal::Unavailable));
-    unsafe { registry::get(id).unwrap().complete_activation(); }
-    assert_eq!(openai_target(&mut api), Ok(id)); assert!(!api.streaming);
+    for ready in [false, true] {
+        if ready { unsafe { registry::get(id).unwrap().complete_activation(); } }
+        for (prompt, valid) in [(r#""hello""#, true), (r#"["hello"]"#, true), ("[]", false), (r#"["a","b"]"#, false), ("[1]", false), (r#"[""]"#, false), ("null", false)] {
+            let json = std::format!(r#"x{{"model":"posted-policy","prompt":{prompt},"stream":false}}"#).into_bytes();
+            let mut api = Connection { used: true, phase: Phase::Body, route: http::Route::OpenAi(false), length: 1, body: json.len() - 1, have: json.len(), input: json, ..Connection::EMPTY };
+            assert_eq!(openai_target(&mut api), if !valid { Err(Refusal::Invalid) } else if ready { Ok(id) } else { Err(Refusal::Unavailable) }); assert!(!api.streaming);
+        }
+    }
     assert!(control_body("GET /v1/models HTTP/1.1").contains("\"id\":\"posted-policy\""));
     connections[0].route = http::Route::Ready; connections[0].phase = Phase::Body;
     reply(&mut connections, &mut out).unwrap();

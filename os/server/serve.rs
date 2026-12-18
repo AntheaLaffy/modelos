@@ -31,9 +31,11 @@ pub fn openai_target(c: &mut Connection) -> core::result::Result<u64, Refusal> {
         Some(value) => value.as_bool().ok_or(Refusal::Invalid)?,
     };
     let chat = matches!(c.route, http::Route::OpenAi(true));
+    let prompt = &body["prompt"];
+    let prompt = prompt.as_array().filter(|v| v.len() == 1).map_or(prompt, |v| &v[0]);
     if chat != body.get("messages").is_some()
         || (chat && body["messages"].as_array().is_none_or(|v| v.is_empty()))
-        || (!chat && body["prompt"].as_str().is_none_or(|s| s.is_empty()))
+        || (!chat && prompt.as_str().is_none_or(|s| s.is_empty()))
         || body.get("max_completion_tokens").filter(|v| !v.is_null())
             .or_else(|| body.get("max_tokens").filter(|v| !v.is_null()))
             .is_some_and(|v| v.as_u64().is_none_or(|n| n == 0 || n > u32::MAX as u64))
