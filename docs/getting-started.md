@@ -207,8 +207,9 @@ python3 tools/smoke_serve.py http://127.0.0.1:8000 --production --soak-seconds 3
 still activating (up to `--startup-timeout`, 180 s by default). The watchdog
 starts after readiness; `--restart-command` is run without a shell after
 `--failures` consecutive failed rounds. `smoke_serve.py` exits nonzero on any
-failure. `--host` defaults to 127.0.0.1: put a reverse proxy in front for TLS,
-CORS and request buffering (see [operating tools](../tools/README.md#serve-a-prepared-image)).
+failure. `--host` defaults to 127.0.0.1: put a reverse proxy in front for TLS
+and chunked-request buffering; the guest answers CORS preflight itself (see
+[operating tools](../tools/README.md#serve-a-prepared-image)).
 
 ### systemd unit
 

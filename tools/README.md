@@ -238,9 +238,11 @@ evidence directory and full URLs for `/v1/models`, `/v1/chat/completions`,
 127.0.0.1; `--port` selects the listening port. A byte relay forwards both JSON
 and SSE, including legacy `/generate` and `/modelos_stats`, to guest port 8000.
 Upstream HTTP status, headers and response bytes pass through unchanged.
-The relay adds no CORS or request framing support: configure browser CORS at
-the reverse proxy, buffer chunked request bodies, and remove Expect headers.
-The guest immediately rejects Transfer-Encoding and Expect with HTTP 400. An
+The relay forwards bytes unchanged, so the guest's own HTTP behavior is what
+clients see: `OPTIONS /v1/*` is answered with 204 and `Access-Control-Allow-Origin: *`,
+every `/v1/*` response carries that header, and `Expect: 100-continue` is answered
+with `100 Continue`. The guest immediately rejects Transfer-Encoding and any other
+Expect value with HTTP 400, so buffer chunked request bodies at the reverse proxy. An
 unreachable guest produces a JSON 503 with `Retry-After: 1` for the client
 before any upstream bytes are forwarded.
 
