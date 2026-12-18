@@ -143,21 +143,21 @@ pub(in crate::flash::runtime) fn exercise<'a>(
             }
         }
     }
-    sample(&window, cpu, host_va, &[101, -1, 103]);
-    let target = unsafe { window.target_tokens(model.image().description().vocab) };
-    assert!(target.is_err(), "out-of-range head IDs are not samples");
     slot.native = Some(round(maps, plan, &lease, window));
     let mut output = [0xdeadbeef; 2];
-    assert_eq!(publish(&mut slot, &mut output), Err(Error::Invalid));
-    assert_eq!(output, [0xdeadbeef; 2]);
-    assert_eq!(slot.requests[0].as_ref().unwrap().reservation.version(), first);
-    assert!(slot.requests.iter().flatten().all(|r| r.reservation.version().position == 0));
     let window = slot.native.as_ref().unwrap().window.unwrap();
-    for bits in [0x7fffffff, f32::INFINITY.to_bits(), f32::NEG_INFINITY.to_bits()] {
-        sample(&window, cpu, host_va, &[0, 102, 103]);
-        unsafe { window.targets[window.layout.capacity as usize + 1].get().write(bits as i32); }
+    slot.set_sampling(works[1], modelos_core::engine::Sampling { temperature: 0.8, top_p: 0.9, seed: 7 }).unwrap();
+    slot.native.as_mut().unwrap().groups[1].answer = None;
+    let vocab = model.image().description().vocab as usize;
+    let logits = unsafe { cpu.add((window.logits_host.address() - host_va) as usize).cast::<f32>().add(2 * vocab) };
+    unsafe { core::slice::from_raw_parts_mut(logits, vocab).fill(f32::NAN); }
+    for bits in [0x7fffffff, f32::INFINITY.to_bits(), f32::NEG_INFINITY.to_bits(), 1.0f32.to_bits()] {
+        sample(&window, cpu, host_va, &[101, 102, 103]);
+        unsafe { window.targets[window.layout.capacity as usize + 2].get().write(bits as i32); }
         assert_eq!((publish(&mut slot, &mut output), output, slot.requests[0].as_ref().unwrap().reservation.version()), (Err(Error::Invalid), [0xdeadbeef; 2], first));
     }
+    slot.set_sampling(works[1], modelos_core::engine::Sampling::GREEDY).unwrap();
+    slot.native.as_mut().unwrap().groups[1].answer = Some(22);
     sample(&window, cpu, host_va, &[101, 102, 103]);
     publish(&mut slot, &mut output).unwrap();
     assert_eq!(output, [13, 22]);

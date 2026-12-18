@@ -78,22 +78,26 @@ impl FlashSlot<'_> {
         }; MAX_REQUESTS];
         let mut count = 0;
         let sampled = self.sampled_rows(r.groups);
-        // Device outputs are validated above; stage owner-private data with each Commit.
-        for (group, keep) in groups.clone() {
-            out[count] = group.answer.unwrap_or_else(|| {
-                targets[(group.first + if group.known { keep - 1 } else { 0 }) as usize]
-            });
-            let request = self.requests[group.work.handle.slot as usize].as_mut().unwrap();
+        // Validate every draw before publishing output or changing any Request.
+        let mut draws = [None; MAX_REQUESTS];
+        for (index, (group, keep)) in groups.clone().enumerate() {
             let row = group.first + if group.known { keep - 1 } else { 0 };
-            let drawn = if sampled >> row & 1 != 0 {
+            if sampled >> row & 1 != 0 {
                 let window = r.window.ok_or(Error::State)?;
                 let vocab = self.model.image().description().vocab;
                 let step = u64::from(group.work.position + keep);
-                let token = modelos_core::engine::sample_logits_f32(unsafe { window.staged_logits(row, vocab) }, request.sampling, step)
-                    .ok_or(Error::Invalid)?;
-                out[count] = token;
-                Some(token)
-            } else { None };
+                let request = self.requests[group.work.handle.slot as usize].as_ref().unwrap();
+                draws[index] = Some(modelos_core::engine::sample_logits_f32(unsafe { window.staged_logits(row, vocab) }, request.sampling, step)
+                    .ok_or(Error::Invalid)?);
+            }
+        }
+        // Device outputs and host draws are valid; publish with each Commit.
+        for (group, keep) in groups.clone() {
+            let drawn = draws[count];
+            out[count] = drawn.or(group.answer).unwrap_or_else(|| {
+                targets[(group.first + if group.known { keep - 1 } else { 0 }) as usize]
+            });
+            let request = self.requests[group.work.handle.slot as usize].as_mut().unwrap();
             if group.reset { unsafe { request.reservation.initialize_after_fence() }; }
             commits[count] = request.reservation.commit_item(proof,
                 unsafe { core::slice::from_raw_parts(tokens[group.first as usize..].as_ptr().cast(), keep as usize) }, keep);
