@@ -273,7 +273,13 @@ def verify(args):
         with request(args.url, '/v1/chat/completions', args.timeout, method='OPTIONS', headers=headers,
                      ok=(200, 204)) as reply:
             reply.read(1024)
-            require(reply.headers.get('Access-Control-Allow-Origin'), 'Preflight lacks Access-Control-Allow-Origin')
+            require(reply.headers.get('Access-Control-Allow-Origin') in ('*', headers['Origin']),
+                    'Preflight does not allow the requested origin')
+            allowed = {value.strip().lower() for value in
+                       reply.headers.get('Access-Control-Allow-Headers', '').split(',')}
+            require('authorization' in allowed, 'Preflight must explicitly allow Authorization')
+            require('content-type' in allowed or '*' in allowed,
+                    'Preflight does not allow Content-Type')
 
     def tool_round_trip():
         tool = dict(type='function', function=dict(name='add', description='Add two integers', parameters=dict(

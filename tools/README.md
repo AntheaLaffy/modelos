@@ -304,7 +304,11 @@ adds structured pass/skip/fail records (`production` in the JSON) for an `OPTION
 CORS preflight, an omitted `max_tokens`, `[{"type":"text",...}]` content parts,
 `stream_options.include_usage`, `chat_template_kwargs.enable_thinking`, a
 `tools` plus `role: "tool"` round trip and non-greedy `temperature`/`top_p`.
-An HTTP 4xx refusal is recorded as `skip`; any other failure fails the run.
+The preflight requires an allow-origin matching the sent origin (or `*`),
+explicit permission for `Authorization`, and permission for `Content-Type`
+(explicitly or through `*`). It covers requests without cookies; credentialed
+browser requests are outside this check. An HTTP 4xx refusal is recorded as
+`skip`; any other failure fails the run.
 `--soak-seconds N` streams concurrently (`--concurrency`, default 4 for a soak)
 over every id in `/v1/models`, aborting every fifth stream mid-flight. The `soak`
 object holds per-model completed/failed/disconnected counts, TTFT and TPOT

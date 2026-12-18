@@ -249,7 +249,7 @@ class ServeSmokeTests(unittest.TestCase):
 
 
 @contextmanager
-def openai_server(leak=False, broken=None):
+def serving_endpoint(leak=False, broken=None, cors=None):
     """A small OpenAI-style endpoint; `leak` pins an active request, `broken` answers 500 for that model."""
     class Handler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
@@ -264,7 +264,8 @@ def openai_server(leak=False, broken=None):
             self.wfile.write(body)
 
         def do_OPTIONS(self):
-            self.send(204, Access_Control_Allow_Origin='*')
+            self.send(204, **(cors if cors is not None else dict(
+                Access_Control_Allow_Origin='*', Access_Control_Allow_Headers='Authorization, *')))
 
         def do_GET(self):
             if self.path == '/v1/models':
@@ -311,7 +312,7 @@ class ServeProductionTests(unittest.TestCase):
         return run.returncode, json.loads(run.stdout)
 
     def test_production_capabilities_are_recorded_and_baseline_is_unchanged(self):
-        with openai_server() as url:
+        with serving_endpoint() as url:
             code, plain = self.run_smoke(url)
             self.assertEqual((code, 'production' in plain, 'soak' in plain), (0, False, False))
             code, result = self.run_smoke(url, '--production')
@@ -319,18 +320,40 @@ class ServeProductionTests(unittest.TestCase):
         self.assertEqual({row['status'] for row in result['production']}, {'pass'})
         self.assertEqual(len(result['production']), 7)
 
+    def test_preflight_validates_origin_and_requested_headers(self):
+        cases = [
+            ('*', 'Authorization, *', True),
+            ('https://client.example', 'CONTENT-TYPE, aUtHoRiZaTiOn', True),
+            ('*', 'authorization,content-type', True),
+            ('*', None, False),
+            ('*', '*', False),
+            ('*', 'content-type', False),
+            ('*', 'authorization', False),
+            ('https://other.example', 'authorization, content-type', False),
+            (None, 'authorization, content-type', False),
+        ]
+        for origin, headers, allowed in cases:
+            cors = {key: value for key, value in dict(
+                Access_Control_Allow_Origin=origin, Access_Control_Allow_Headers=headers).items()
+                if value is not None}
+            with self.subTest(origin=origin, headers=headers), serving_endpoint(cors=cors) as url:
+                code, result = self.run_smoke(url, '--production')
+                preflight = next(row for row in result['production'] if row['capability'] == 'cors_preflight')
+                self.assertEqual((code, preflight['status']), (0, 'pass') if allowed else (1, 'fail'), result)
+                self.assertTrue(all(row['pass_'] for row in result['checks']))
+
     def test_soak_reports_percentiles_for_every_model_and_fails_on_leak_or_5xx(self):
-        with openai_server() as url:
+        with serving_endpoint() as url:
             code, result = self.run_smoke(url, '--soak-seconds', '1')
         soak = result['soak']
         self.assertEqual((code, soak['concurrency'], soak['active_requests_after_drain']), (0, 4, 0))
         self.assertTrue(all(row['completed'] and not row['failed'] for row in soak['models'].values()), soak)
         self.assertTrue(soak['tokens'] and soak['ttft_ms']['p99'] is not None and soak['tpot_ms']['p50'] is not None)
-        with openai_server(leak=True) as url:
+        with serving_endpoint(leak=True) as url:
             code, result = self.run_smoke(url, '--soak-seconds', '1', '--timeout', '1')
         self.assertEqual(code, 1)
         self.assertIn('active requests after drain', result['error'])
-        with openai_server(broken='b') as url:
+        with serving_endpoint(broken='b') as url:
             code, result = self.run_smoke(url, '--soak-seconds', '1')
         self.assertEqual(code, 1)
         self.assertGreater(result['soak']['server_errors'], 0)
