@@ -295,7 +295,9 @@ defaults to `Sampling::GREEDY`, the only mode the device argmax executes today.
 the exact argmax (lowest index wins ties); `temperature > 0` takes a stable
 softmax and a top-p nucleus drawn from a fixed 256-entry candidate buffer
 (no vocabulary sort, no allocation), so a nucleus wider than 256 tokens is
-truncated to those 256 and renormalized. Draws are keyed by `(seed, step)` and
+truncated to those 256 and renormalized. NaN and masked (`-infinity`) logits
+have zero mass; positive infinities share the mass equally. Empty or entirely
+NaN/masked logits return no token. Draws are keyed by `(seed, step)` and
 reproducible on host and freestanding builds; `seed == 0` mixes in the
 timestamp counter. `owner_loop::admit_with_sampling` carries the parameters; `admit` is greedy.
 `Instance::admit` rejects invalid parameters, and after `reserve` it calls

@@ -52,7 +52,7 @@ fn uniform(seed: u64, step: u64) -> f32 {
 
 /// Pick the next token from `logits`. Greedy is the exact argmax (lowest index
 /// wins ties, NaN never wins); otherwise temperature softmax with top-p
-/// nucleus sampling. `None` for empty or all-NaN logits or invalid parameters.
+/// nucleus sampling. `None` for empty, all-NaN/masked logits or invalid parameters.
 pub fn sample_logits_f32(logits: &[f32], sampling: Sampling, step: u64) -> Option<u32> {
     if !sampling.is_valid() {
         return None;
@@ -64,15 +64,23 @@ pub fn sample_logits_f32(logits: &[f32], sampling: Sampling, step: u64) -> Optio
         }
     }
     let (max, argmax) = best?;
+    if max == f32::NEG_INFINITY {
+        return None;
+    }
     if sampling.is_greedy() {
         return Some(argmax);
     }
     // Divide directly: a valid subnormal temperature can have an infinite reciprocal.
+    // Infinite maxima share the mass; masked and NaN logits have no mass.
+    let weight = |l: f32| {
+        if l == max { 1.0 }
+        else if !l.is_finite() || max == f32::INFINITY { 0.0 }
+        else { exp_neg((l - max) / sampling.temperature) }
+    };
     let mut total = 0.0f32;
     let mut top = [(f32::NEG_INFINITY, 0u32); CANDIDATES];
     for (i, &l) in logits.iter().enumerate() {
-        let e = exp_neg((l - max) / sampling.temperature);
-        total += if e.is_nan() { 0.0 } else { e };
+        total += weight(l);
         if l > top[CANDIDATES - 1].0 {
             let mut at = CANDIDATES - 1;
             while at > 0 && top[at - 1].0 < l {
@@ -84,12 +92,12 @@ pub fn sample_logits_f32(logits: &[f32], sampling: Sampling, step: u64) -> Optio
     }
     let (mut kept, mut mass) = (0, 0.0f32);
     while kept < CANDIDATES && top[kept].0 > f32::NEG_INFINITY && mass < sampling.top_p * total {
-        mass += exp_neg((top[kept].0 - max) / sampling.temperature);
+        mass += weight(top[kept].0);
         kept += 1;
     }
     let mut pick = uniform(sampling.seed, step) * mass;
     for &(l, token) in &top[..kept] {
-        pick -= exp_neg((l - max) / sampling.temperature);
+        pick -= weight(l);
         if pick < 0.0 {
             return Some(token);
         }
@@ -102,10 +110,10 @@ pub fn sample_logits_f32(logits: &[f32], sampling: Sampling, step: u64) -> Optio
 fn greedy_is_argmax_and_nucleus_is_seeded() {
     let logits = [1.0, 5.0, 5.0, f32::NAN, 0.0];
     assert_eq!(sample_logits_f32(&logits, Sampling::GREEDY, 0), Some(1));
-    assert_eq!(sample_logits_f32(&[], Sampling::GREEDY, 0), None);
+    for logits in [&[][..], &[f32::NAN, f32::NEG_INFINITY][..]] { for temperature in [0.0, 1.0] { assert_eq!(sample_logits_f32(logits, Sampling { temperature, ..Sampling::GREEDY }, 0), None); } }
     let s = |top_p, seed| Sampling { temperature: 1.0, top_p, seed };
     assert_eq!(sample_logits_f32(&logits, s(0.0, 1), 0), None);
-    assert!((exp_neg(-1.0) - (-1.0f32).exp()).abs() < 1e-6);
+    for other in [0.0, f32::INFINITY] { assert!((0..64).all(|n| sample_logits_f32(&[0.0, f32::INFINITY, other, f32::NAN], s(1.0, 7), n).is_some_and(|i| i == 1 || (i == 2 && other.is_infinite())))); }
     let wide = [0.0f32; 1000];
     let draws: std::vec::Vec<_> = (0..64).map(|n| sample_logits_f32(&wide, s(1.0, 7), n)).collect();
     assert_eq!(draws, (0..64).map(|n| sample_logits_f32(&wide, s(1.0, 7), n)).collect::<std::vec::Vec<_>>());
