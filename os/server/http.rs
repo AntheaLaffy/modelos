@@ -384,7 +384,7 @@ pub fn response_head(status: &[u8], value: Option<usize>, mime: &str, close: boo
     if status == TOO_MANY || status == UNAVAILABLE { buffer.write_str("Retry-After: 1\r\n").ok()?; }
     if cors { buffer.write_str("Access-Control-Allow-Origin: *\r\n").ok()?; }
     if status == NO_CONTENT {
-        buffer.write_str("Access-Control-Allow-Methods: GET, POST, OPTIONS, HEAD\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\n").ok()?;
+        buffer.write_str("Access-Control-Allow-Methods: GET, POST, OPTIONS, HEAD\r\nAccess-Control-Allow-Headers: Authorization, *\r\n").ok()?;
     }
     if let Some(allow) = allow { write!(buffer, "Allow: {allow}\r\n").ok()?; }
     write!(buffer, "Connection: {}\r\n\r\n", if close { "close" } else { "keep-alive" }).ok()?;
