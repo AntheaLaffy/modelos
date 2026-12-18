@@ -52,7 +52,7 @@ impl<'a> Model<'a, Schema<'a>> {
         let extra = crate::qwen3::execution::mtp::Flight::layout().bytes
             + ports * (size_of::<modelos_core::gpu::program::CopyOperands>() + size_of::<modelos_core::gpu::program::CopySlot>())
             + ((crate::qwen3::execution::mtp::ARGUMENTS + 1) * batch as usize + 7) * size_of::<u64>();
-        let layout = crate::activation::preparation::preparation_layout(
+        let mut layout = crate::activation::preparation::preparation_layout(
             modelos_core::gpu::program::StagingLayout {
                 push_words: shape.staging_layout(bank).push_words + batch as usize * modelos_core::gpu::program::CopySlot::WORDS,
                 ..shape.staging_layout(bank)
@@ -61,6 +61,10 @@ impl<'a> Model<'a, Schema<'a>> {
             crate::qwen3::execution::mtp::Flight::readback_cells(metadata::Layout::for_model(self.schema(), state.kv_tokens)?.draft_bytes())?,
             extra as u64, 24,
         )?;
+        for slot in core::iter::once(&mut layout.slots.0).chain(layout.slots.1.iter_mut()) {
+            slot.readback = core::alloc::Layout::from_size_align(slot.readback.size()
+                + batch as usize * self.schema().facts().vocab as usize * 4, slot.readback.align()).map_err(|_| modelos_core::Error::Capacity)?;
+        }
         Ok(layout)
     }
     /// Write the layer table into the owner's argument frame. Returns the

@@ -47,7 +47,14 @@ Program; per-slot charged storage holds the complete flight and outputs.
 Dense and hybrid execution pass the leased slot's storage directly to the common
 Program binder; the Step reads GPU timing once and carries kernel time into retirement.
 Target retirement reads tokens from `CompletedStep` and checks vocabulary bounds;
-the retained target records only whether sampling ran. MTP keeps its output banks.
+the retained target records whether the head ran. MTP keeps its output banks.
+
+`Runtime::set_sampling` validates temperature, nucleus probability and seed per
+request, defaulting to greedy and clearing on release. Non-greedy rows omit
+drafts and cached greedy answers. Their FP32 logits are copied to charged,
+slot-private host storage before scratch reuse, then sampled after the Step
+fence using the committed position as the draw index. The returned token feeds
+output publication and the next input; greedy rows retain GPU argmax.
 
 Both Qwen families use `qwen::binding::Model` and `qwen::arch`.
 Hybrid recurrent snapshots use `qwen::checkpoint::Checkpoint`.

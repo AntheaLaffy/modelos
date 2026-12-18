@@ -58,6 +58,7 @@ pub struct Binding<'a> {
     device: Option<GpuDevice<'a, 'a>>,
     retained: Option<RetainedRound<'a>>,
     in_place_failed: bool,
+    staged_logits: *const f32,
     model: Source<'a>,
     registry: Registry<'a>,
     windows: Option<DriverWindows>,
@@ -82,7 +83,7 @@ impl<'a> Binding<'a> {
         vendor: crate::linux::Vendor<'a>,
     ) -> Self {
         Self {
-            queue_id: 0, device: None, vendor: Some(vendor), retained: None, in_place_failed: false,
+            queue_id: 0, device: None, vendor: Some(vendor), retained: None, in_place_failed: false, staged_logits: core::ptr::null(),
             model, inputs, stable_preparation: preparation, mappings: &[],
             registry, windows: None, local: None, hybrid_layouts: alloc::vec::Vec::new(),
         }
@@ -121,6 +122,7 @@ impl<'a> Binding<'a> {
             device: Some(device),
             retained: None,
             in_place_failed: false,
+            staged_logits: core::ptr::null(),
             model,
             registry,
             windows: Some(windows),

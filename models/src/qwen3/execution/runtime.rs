@@ -18,6 +18,7 @@ use modelos_core::{
 impl<'a> Runtime<'a> for Binding<'a> {
     fn drafts(&mut self, w: Work) -> modelos_core::engine::policy::abi::Drafts {
         let inputs = &self.inputs;
+        if !inputs.sampling(w).is_greedy() { return modelos_core::engine::policy::abi::Drafts::EMPTY; }
         let state = self.speculation(w);
         let proposals = state.proposals(w.position, w.token);
         let mut drafts = modelos_core::engine::policy::abi::Drafts {
@@ -47,6 +48,9 @@ impl<'a> Runtime<'a> for Binding<'a> {
     fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {
         self.inputs.reserve(w, p, b)
     }
+    fn set_sampling(&mut self, w: Work, sampling: modelos_core::engine::Sampling) -> Result<()> {
+        self.inputs.set_sampling(w, sampling)
+    }
     fn prompt(&self, w: Work) -> Result<&[u32]> {
         Ok(self.inputs.prompt(w))
     }
@@ -56,7 +60,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
     }
     fn committed_output(&self, w: Work) -> Result<Option<u32>> {
         let inputs = &self.inputs;
-        Ok(if inputs.reservation(w).writer() || w.count != 1 {
+        Ok(if !inputs.sampling(w).is_greedy() || inputs.reservation(w).writer() || w.count != 1 {
             None
         } else {
             inputs.speculation(w).cached(w.position, w.token)
@@ -119,13 +123,14 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 request.ready_tokens.min(prompt - w.position).min(ceiling)
             } else { 1 };
             let capacity = self.inputs.reservation(w).capacity();
-            let proposals = if phase == Phase::Decode && supports_mtp {
+            let proposals = if phase == Phase::Decode && supports_mtp && self.inputs.sampling(w).is_greedy() {
                 request.proposals.min(capacity.saturating_sub(w.position + 2))
             } else { 0 };
             // Admit target progress before trying the Request's wider verification.
             for tokens in core::iter::once(request.ready_tokens).chain((2..=1 + proposals).rev()) {
                 let end = w.position + tokens;
                 for pass in shape.passes().take(passes) {
+                    if hybrid && pass.id != 0 && !self.inputs.sampling(w).is_greedy() { continue; }
                     if hybrid && pass.id == 2 && (end == capacity || !(phase == Phase::Decode && tokens > 1)
                         && !(end >= prompt && capacity - end >= 3)) { continue; }
                     let physical = tokens.min(pass.rows);
@@ -171,15 +176,18 @@ impl<'a> Runtime<'a> for Binding<'a> {
             let aliases = slot.aliases();
             let last = core::slice::from_raw_parts_mut(aliases.readback.as_ptr().cast::<u32>().cast_mut(), batch.len());
             let mut config = rounds.config;
-            let (mut leading, mut extend, mut sampled) = (0, 0, false);
+            let (mut leading, mut extend, mut sampled, mut sampled_rows) = (0, 0, false, 0u128);
             for (i, w) in batch.iter().enumerate() {
                 config.rows += w.count;
                 last[i] = config.rows - 1;
                 let prompt = self.inputs.prompt(*w).len() as u32;
                 sampled |= w.position + w.count >= prompt;
+                if w.position + w.count >= prompt && !self.inputs.sampling(*w).is_greedy() { sampled_rows |= 1 << i; }
                 if w.position >= prompt { leading += 1; }
                 else { extend = extend.max(w.count); }
             }
+            let host_logits = aliases.storage.rows.address() + aliases.storage.rows.bytes()
+                - u64::from(self.model.facts().batch) * u64::from(config.vocab_size) * 4;
             config.outputs = batch.len() as u32;
             config.phase = u32::from(phase == Phase::Decode);
             config.decode_rows = if extend != 0 { leading } else { 0 };
@@ -210,7 +218,7 @@ impl<'a> Runtime<'a> for Binding<'a> {
                 slot, core::iter::once(upload).chain(self.inputs.index_copies(batch,
                     forward.config.indices, batch.iter().enumerate().map(|(i, w)|
                         w.position + u32::from(i < if phase == Phase::Decode { batch.len() } else { forward.config.decode_rows as usize })))),
-                self.windows.unwrap(), self.local.unwrap(), sampled,
+                self.windows.unwrap(), self.local.unwrap(), sampled, (sampled_rows, host_logits),
             ).map_err(stage(6))?;
             slot.program = Some((program, copies, sampled));
         }
@@ -250,8 +258,12 @@ impl<'a> Runtime<'a> for Binding<'a> {
         let config = unsafe { &*slot.aliases().extra.as_ptr().cast::<u8>()
             .add(crate::activation::preparation::StepStorage::new::<crate::qwen3::native::model::ForwardConfig>().frame)
             .cast::<crate::qwen3::native::model::ForwardConfig>() };
+        let offset = slot.storage().rows.bytes() - u64::from(self.model.facts().batch) * u64::from(config.vocab_size) * 4;
+        let host_logits = slot.storage().rows.address() + offset;
+        self.staged_logits = unsafe { slot.aliases().rows.as_ptr().cast::<u8>().add(offset as usize).cast() };
         let fields = config.addresses();
         self.bind_program_step(slot, step, output, &|port| if port < fields.len() { fields[port] }
+            else if port == fields.len() + rounds.layers.len() * 10 { host_logits }
             else { let port = port - fields.len(); rounds.layers[port / 10].addresses()[port % 10] }, RetainedRound::Target { sampled })
     }
     fn retire(&mut self, proof: os_model::program::CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
@@ -267,6 +279,13 @@ impl<'a> Runtime<'a> for Binding<'a> {
                     if *sampled {
                         let cells = proof.readback().ok_or(Error::Engine)?;
                         read_cells(cells, &mut out[..proof.batch().len()], self.model.facts().vocab)?;
+                        for (i, &w) in proof.batch().iter().enumerate() {
+                            let sampling = self.inputs.sampling(w);
+                            if sampling.is_greedy() || w.position + w.count < self.inputs.prompt(w).len() as u32 { continue; }
+                            let vocab = self.model.facts().vocab as usize;
+                            let logits = unsafe { core::slice::from_raw_parts(self.staged_logits.add(i * vocab), vocab) };
+                            out[i] = modelos_core::engine::sample_logits_f32(logits, sampling, u64::from(w.position + w.count)).ok_or(Error::Invalid)?;
+                        }
                     } else { out.fill(0); }
                     unsafe { self.inputs.commit_work(&proof, proof.batch(), &[]) };
                     Ok(())

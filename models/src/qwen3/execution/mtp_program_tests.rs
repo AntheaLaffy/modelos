@@ -67,10 +67,10 @@ fn bound_index_width_retains_prefill_tables_and_repairs_decode_sinks() {
         let mut inputs = unsafe { super::super::Inputs::after_mapping(whole(&map), &mut cpu, layout,
             &mut pool, &mut *owner.memory) };
         let source = Work { handle: modelos_core::Handle { slot: 0 }, request: 0, position: 0, count: 2, token: 7 };
-        inputs.reserve(source, &[7, 8], 4).unwrap();
-        support::publish_kv(inputs.reservation(source), 0, &[7, 8], 2);
+        inputs.reserve(source, &[7, 8], 4).unwrap(); assert_eq!(inputs.sampling(source), modelos_core::engine::Sampling::GREEDY);
+        let sampling = modelos_core::engine::Sampling { temperature: 0.8, top_p: 0.9, seed: 17 }; inputs.set_sampling(source, sampling).unwrap(); assert_eq!(inputs.set_sampling(source, modelos_core::engine::Sampling { top_p: 0.0, ..sampling }), Err(modelos_core::Error::Invalid)); assert_eq!(inputs.sampling(source), sampling); support::publish_kv(inputs.reservation(source), 0, &[7, 8], 2);
         let prefix = inputs.reservation(source).prefix(2, &[7, 8]);
-        inputs.release(source).unwrap();
+        inputs.release(source).unwrap(); assert_eq!(inputs.sampling(source), modelos_core::engine::Sampling::GREEDY); assert_eq!(inputs.set_sampling(source, sampling), Err(modelos_core::Error::State));
         for (size, position) in [(1, 1), (1, 2), (2, 1), (8, 2), (1, 1)] {
             let batch: Vec<_> = (1..=size).map(|slot| Work { handle: modelos_core::Handle { slot }, request: slot, ..source }).collect();
             for &w in &batch {

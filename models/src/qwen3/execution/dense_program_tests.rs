@@ -66,7 +66,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
     let mut staging = model.architecture().shape_classes().next().unwrap().staging_layout(registry.entries.iter().map(|entry| entry.resources().constant0_bytes).max().unwrap());
     staging.push_words += 3 * CopySlot::WORDS;
     let layout = crate::activation::preparation::preparation_layout(
-        staging,4096,3,
+        staging,4096+u64::from(facts.vocab)*3*4,3,
         (step_bytes+7*(core::mem::size_of::<CopyOperands>()+core::mem::size_of::<CopySlot>())) as u64,9).unwrap();
     unsafe { modelos_core::platform::objects::with_memory(|memory| memory.act_for(1)) };
     let map = owner.map_in(Tier::Ram,0xf100000000,charged::capacity(layout));
@@ -97,19 +97,19 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         for (i,w) in work.iter().enumerate() { f.rows+=w.count; last[i]=f.rows-1; }
         (f.outputs,f.max_extend,f.tokens,f.phase)=(work.len() as u32,*counts.iter().max().unwrap(),areas.readback.address(),u32::from(counts==[1,1,1]));
         if last[..work.len()].windows(2).all(|rows| rows[1]==rows[0]+1) { f.selected=f.hidden+u64::from(last[0])*u64::from(f.hidden_size)*2; }
-        if f.phase==1 { f.decode_rows=requested_slot as u32; } f.counters += requested_slot as u64 * 512;
+        if f.phase==1 { f.decode_rows=requested_slot as u32; } f.counters += requested_slot as u64 * 512; let host_logits=areas.rows.address()+4096; let sampled_rows=if sampled && requested_slot==1 { 5 & ((1<<work.len())-1) } else { 0 };
         for address in [&mut forward.config.ids,&mut forward.config.positions,&mut forward.config.slots,&mut forward.config.lengths,
             &mut forward.config.indptr,&mut forward.config.indices,&mut forward.config.qo,&mut forward.config.counter_zero] { *address=metadata.virtual_address()+requested_slot as u64*512; }
         let upload=CopyOperands { source:areas.rows.address(),destination:forward.config.ids,bytes:512 }; let uploads=1+usize::from(counts==[2,1,2]);
         let reset:gpu::program::Launch = model.family.launch_frame(model.family.entry(b"argmax").unwrap(), &[forward.config.outputs.into(),forward.config.vocab_size.into(),1,512], &[0;4]).unwrap();
-        let (program,copies)=unsafe { record_dense(&preparation,&model,&forward,&last[..work.len()],registry,&slot,core::iter::once(upload).chain((uploads==2).then_some(upload)),windows,local,sampled) }.unwrap();
+        let (program,copies)=unsafe { record_dense(&preparation,&model,&forward,&last[..work.len()],registry,&slot,core::iter::once(upload).chain((uploads==2).then_some(upload)),windows,local,sampled,(sampled_rows,host_logits)) }.unwrap();
         assert_eq!(copies.len(),uploads+if counts[1..].iter().all(|&n| n<=1) || !sampled { 0 } else { last[..work.len()].chunk_by(|a,b| *b==*a+1).count() });
         let bound=unsafe {
             let (storage, _) = slot.recording_storage(windows,local);
-            modelos_core::model::program::bind(program,slot,storage,(copies, &|port| if port < forward.config.addresses().len() { forward.config.addresses()[port] } else { let port = port - forward.config.addresses().len(); layers[port / 10].addresses()[port % 10] }),&[])
+            modelos_core::model::program::bind(program,slot,storage,(copies, &|port| if port < forward.config.addresses().len() { forward.config.addresses()[port] } else if port == forward.config.addresses().len()+layers.len()*10 { host_logits } else { let port = port - forward.config.addresses().len(); layers[port / 10].addresses()[port % 10] }),&[])
         }.unwrap();
         let f = &forward.config;
-        let shape = (f.rows, f.outputs, f.phase, if f.phase==1 { f.rows } else { f.decode_rows }, f.max_extend.div_ceil(64), sampled, uploads, copies.len());
+        let shape = (f.rows, f.outputs, f.phase, if f.phase==1 { f.rows } else { f.decode_rows }, f.max_extend.div_ceil(64), sampled, uploads, copies.len(), sampled_rows);
         if let Some((_, cached)) = programs.iter().find(|(rows, _)| *rows == shape) {
             assert_eq!(*cached,(program.descriptors.as_ptr_range(), program.push_words.as_ptr_range()),"shape {shape:?} was re-recorded");
         } else {
@@ -119,7 +119,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         assert_eq!(u64::from_le_bytes(descriptors[0x380+432..0x380+440].try_into().unwrap()),f.ids);
         let words=unsafe { core::slice::from_raw_parts((base+(areas.push.address()-map.virtual_address()) as usize) as *const u32,areas.push.bytes() as usize/4) };
         let mut destination=f.selected; for (copy, rows) in copies.iter().skip(uploads).zip(last[..work.len()].chunk_by(|a,b| *b==*a+1)) { assert_eq!((copy.source,copy.destination,copy.bytes),(f.hidden+u64::from(rows[0])*u64::from(f.hidden_size)*2,destination,(rows.len() as u32)*f.hidden_size*2)); destination+=u64::from(copy.bytes); }
-        for copy in copies.iter().copied().chain((sampled && reset.semaphore_bytes!=0).then_some(CopyOperands { source:f.counter_zero,destination:f.counters,bytes:reset.semaphore_bytes as u32 })) {
+        for copy in copies.iter().copied().chain((0..f.outputs).filter(|row| sampled_rows>>row&1!=0).map(|row| CopyOperands { source:f.logits_f32+u64::from(row)*u64::from(f.vocab_size)*4,destination:host_logits+u64::from(row)*u64::from(f.vocab_size)*4,bytes:f.vocab_size*4 })).chain((sampled && reset.semaphore_bytes!=0).then_some(CopyOperands { source:f.counter_zero,destination:f.counters,bytes:reset.semaphore_bytes as u32 })) {
             let expected=[(copy.source>>32) as u32,copy.source as u32,(copy.destination>>32) as u32,copy.destination as u32,copy.bytes];
             assert!(words.windows(6).any(|words| words[..4]==expected[..4] && words[5]==copy.bytes),"slot {requested_slot}, row COPY {copy:?}");
         }

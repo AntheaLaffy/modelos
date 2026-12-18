@@ -179,6 +179,16 @@ impl<'a> Flight<'a> {
     }
     pub(super) fn retire(&mut self, proof: &CompletedStep<'_>, inputs: &mut super::Inputs<'a>, out: &mut [u32]) -> Result<()> {
         self.collect()?;
+        let vocab = self.rounds.model.schema().facts().vocab as usize;
+        let offset = Flight::readback_cells(self.rounds.metadata.layout.draft_bytes())? as usize * 8;
+        for (i, &w) in self.round.work[..self.round.count].iter().enumerate() {
+            let sampling = inputs.sampling(w);
+            if sampling.is_greedy() || w.position + self.round.keep[i] < self.round.prompt[i] { continue; }
+            let logits = unsafe { core::slice::from_raw_parts(self.output.as_ptr().cast::<u8>().add(offset).cast::<f32>().add(i * vocab), vocab) };
+            self.round.answers[i] = modelos_core::engine::sample_logits_f32(logits, sampling,
+                u64::from(w.position + self.round.keep[i])).ok_or(Error::Invalid)?;
+            self.round.states[i] = Speculation::EMPTY;
+        }
         let count = self.round.count;
         unsafe {
             inputs.commit_work(
@@ -210,7 +220,7 @@ impl Flight<'_> {
         let clears: usize = geometry.cell_bytes().into_iter()
             .map(|bytes| 1 + bytes.div_ceil(4096).next_power_of_two().ilog2() as usize).sum();
         // Include target-hidden saves and each live Request's head gather.
-        6 + 3 * batch + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
+        6 + 4 * batch + geometry.layer_counts()[0] as usize * (clears + 2 * batch.saturating_sub(1))
             + if geometry.has_mtp() { ROWS + 2 * batch + geometry.layer_counts()[0] as usize * (ROWS + 2 * batch) } else { 0 }
     }
     pub(crate) fn readback_cells(draft_bytes: usize) -> Result<u32> {
@@ -281,7 +291,7 @@ impl<'a> Binding<'a> {
                 round.prompt[i] = prompt.len() as u32;
                 round.capacity[i] = reservation.capacity();
                 let rows = passes[0].target_rows;
-                for pass in &passes[1..] {
+                for pass in passes[1..].iter().filter(|_| self.inputs.sampling(w).is_greedy()) {
                     round.passes |= 1 << (2 * i + usize::from(pass.pass - 1));
                 }
                 let input = Work { count: rows, ..w };
@@ -367,6 +377,9 @@ impl<'a> Binding<'a> {
                 round.work[..batch.len()].iter().map(|w| w.position + w.count))
                 .chain((sinks != 0).then(|| CopyOperands { source: rounds.metadata.zeros.address(),
                     destination: index_destination + u64::from(real_indices) * 4, bytes: sinks * 4 }));
+            let sampled_rows = batch.iter().enumerate().fold(0u64, |mask, (i, &w)| mask
+                | (u64::from(!self.inputs.sampling(w).is_greedy() && w.position + w.count >= round.prompt[i]) << i));
+            let logits_offset = u64::from(Flight::readback_cells(rounds.metadata.layout.draft_bytes())?) * 8;
             let capacity = Flight::copy_ports(&rounds.layout, batch.len());
             let copy_cpu = extra_cpu.add(layout.bytes).cast::<CopyOperands>();
             let mut count = 0;
@@ -378,6 +391,21 @@ impl<'a> Binding<'a> {
             let target_ports = target.copy_ports(round.sampled, round.passes != 0,
                 core::slice::from_raw_parts_mut(copy_cpu.add(count).cast::<MaybeUninit<CopyOperands>>(), capacity - count))?;
             count += target_ports.operands.len();
+            let logits_start = count;
+            let vocab = rounds.model.schema().facts().vocab;
+            let mut row = 0;
+            for (i, w) in batch.iter().enumerate() {
+                if sampled_rows >> i & 1 != 0 {
+                    let offset = u64::from(if round.verify { row + w.count - 1 } else { i as u32 }) * u64::from(vocab) * 4;
+                    copy_cpu.add(count).write(CopyOperands {
+                        source: target.scratch.get(Buffer::LogitsFloat).address() + offset,
+                        destination: readback.address() + logits_offset + i as u64 * u64::from(vocab) * 4, bytes: vocab * 4,
+                    });
+                    count += 1;
+                }
+                row += w.count;
+            }
+            let logits_ports = logits_start..count;
             // Only declared pointer fields are resolved through the current owner's ranges.
             let indices = |w: Work| self.inputs.range.sub(
                 (self.inputs.layout.ids + self.inputs.bank(w) * 4) as u64,
@@ -425,7 +453,7 @@ impl<'a> Binding<'a> {
             let mut snapshots = 0;
             let mut drafts = core::array::from_fn::<_, ROWS, _>(|_| [None, None]);
             for (i, passes) in intent.request_passes().enumerate() {
-                for pass in &passes[1..] {
+                for pass in passes[1..].iter().filter(|_| self.inputs.sampling(batch[i]).is_greedy()) {
                     let (prime, shape_rows) = (pass.pass == 1, pass.target_rows);
                     let shape_rows = rounds.model.schema().recipe.physical_rows(b"embedding", shape_rows)?;
                     let draft_layout = scratch_layout(shape_rows, (shape_rows > 1).then_some((1, 1)))?;
@@ -481,6 +509,7 @@ impl<'a> Binding<'a> {
                 }
             }
             let mut key = round.template_key(&core::array::from_fn(|i| drafts[i][0].as_ref().map_or(0, |d| d.0.scratch.layout.rows())), target.inputs.summary.blocks, count);
+            key.dimensions[ROWS + 3] |= sampled_rows << 32;
             key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
             key.dimensions[ROWS + 2] |= u64::from(rounds.layout.kv_tokens()) << 32;
             let port_operands = core::slice::from_raw_parts(copy_cpu, count);
@@ -599,7 +628,12 @@ impl<'a> Binding<'a> {
                         match op {
                             "target" => {
                                 for port in 0..uploads.len() { copy(port)?; }
-                                append(&mut sequence, &target, round.sampled, uploads.len(), target_ports.take().unwrap(), ports, None, 3).map_err(Into::into)
+                                append(&mut sequence, &target, round.sampled, uploads.len(), target_ports.take().unwrap(), ports, None, 3)?;
+                                for port in logits_ports.clone() {
+                                    let operands = *copy_cpu.add(port);
+                                    ports[port].write(sequence.copy(operands.source, operands.destination, operands.bytes, None, Some(port))?);
+                                }
+                                Ok(())
                             }
                             "accept" => {
                                 GREEDY.record(self.registry, &mut sequence,
@@ -705,6 +739,8 @@ impl<'a> Binding<'a> {
             self.inputs.retain_indices(batch, (*prepared).indices);
             core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
             let receipt = &flight.output[(if round.verify { NEXT_BANK * ROWS } else { 0 })..][..batch.len()];
+            self.staged_logits = flight.output.as_ptr().cast::<u8>().add(
+                Flight::readback_cells(flight.rounds.metadata.layout.draft_bytes())? as usize * 8).cast();
             let retained = if flight.rounds.layout.has_mtp() { RetainedRound::Mtp(flight) }
                 else { RetainedRound::Target { sampled: round.sampled } };
             self.bind_program_step(slot, step, receipt, &|port| (*prepared).arguments[port], retained)

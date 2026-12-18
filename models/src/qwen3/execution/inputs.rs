@@ -20,6 +20,7 @@ use modelos_core::{
 };
 struct InputSlot {
     prompt: u32,
+    sampling: modelos_core::engine::Sampling,
     reservation: Option<KvReservation>,
     speculation: Cell<Speculation>,
     outcome: Cell<modelos_core::engine::policy::DraftOutcome>,
@@ -27,6 +28,7 @@ struct InputSlot {
 impl InputSlot {
     const EMPTY: Self = Self {
         prompt: 0,
+        sampling: modelos_core::engine::Sampling::GREEDY,
         reservation: None,
         speculation: Cell::new(Speculation::EMPTY),
         outcome: Cell::new(modelos_core::engine::policy::abi::Drafts::EMPTY.outcome),
@@ -200,6 +202,15 @@ impl<'a> Inputs<'a> {
     pub(super) fn prompt(&self, w: Work) -> &[u32] {
         let start = self.bank(w);
         &self.words()[start..start + self.slot(w).prompt as usize]
+    }
+    pub(super) fn sampling(&self, w: Work) -> modelos_core::engine::Sampling { self.slot(w).sampling }
+    pub(super) fn set_sampling(&mut self, w: Work, sampling: modelos_core::engine::Sampling) -> Result<()> {
+        if !sampling.is_valid() { return Err(Error::Invalid); }
+        let slot = self.slot_mut(w.handle.slot as usize);
+        if slot.reservation.is_none() { return Err(Error::State); }
+        slot.sampling = sampling;
+        slot.speculation.set(Speculation::EMPTY);
+        Ok(())
     }
     pub(super) fn speculation(&self, w: Work) -> Speculation {
         self.slot(w).speculation.get()
