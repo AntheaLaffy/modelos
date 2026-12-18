@@ -39,7 +39,8 @@ async def wait_ready(vm, url, timeout, log, expected_models=1):
             metrics = await asyncio.to_thread(fetch, url.replace('/readyz', '/metrics'), 0.5)
             count = {state: sum(int(n) for n in re.findall(rf'state="{state}"\}} (\d+)', metrics.get('body', '')))
                      for state in ('ready', 'activating', 'unloaded', 'restoring', 'failed')}
-            if not (count['activating'] or count['unloaded'] or count['restoring']):
+            if metrics['status'] == 200 and not metrics['truncated'] and not (
+                    count['activating'] or count['unloaded'] or count['restoring']):
                 if count['ready'] >= expected_models:
                     return
                 if count['failed'] and count['ready'] + count['failed'] >= expected_models:

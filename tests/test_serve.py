@@ -17,10 +17,10 @@ from tools.smoke_serve import completion, events, read_body, request, stream
 
 
 @contextmanager
-def readiness_server(reply, body=b''):
+def readiness_server(reply, body=b'', metrics_status=None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            self.send_response(reply())
+            self.send_response(metrics_status if self.path == '/metrics' and metrics_status is not None else reply())
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -62,6 +62,24 @@ class ServeReadinessTests(unittest.TestCase):
                     self.assertNotIn('old boot output', message)
                     self.assertLess(len(message), 4500)
 
+    def test_failed_or_truncated_metrics_cannot_establish_readiness(self):
+        ready = b'modelos_instances{state="ready"} 1\n'
+        with tempfile.TemporaryDirectory() as temporary, subprocess.Popen([
+                sys.executable, '-c', 'import sys; sys.stdin.read()'], stdin=subprocess.PIPE) as process:
+            try:
+                log = Path(temporary) / 'eval-boot.log'
+                for status, body in ((503, ready), (404, ready), (200, ready + b' ' * (4 << 20))):
+                    with self.subTest(status=status, size=len(body)), readiness_server(
+                            lambda: 200, body, metrics_status=status) as url:
+                        with self.assertRaisesRegex(RuntimeError, 'Model readiness timeout'):
+                            asyncio.run(wait_ready(process, url, 0.001, log))
+                with readiness_server(lambda: 200, ready) as url:
+                    asyncio.run(wait_ready(process, url, 1, log))
+                self.assertIsNone(process.poll())
+            finally:
+                process.stdin.close()
+                process.wait(timeout=5)
+
     def test_already_exited_without_log_still_reports_code(self):
         with tempfile.TemporaryDirectory() as temporary, subprocess.Popen([
             sys.executable, '-c', 'raise SystemExit(3)']) as process:
@@ -78,7 +96,7 @@ class ServeReadinessTests(unittest.TestCase):
             try:
                 log = Path(temporary) / 'eval-boot.log'
                 statuses = iter((503, 200, 503))
-                with readiness_server(lambda: next(statuses, 503), b'modelos_instances{state="ready"} 1\n') as url:
+                with readiness_server(lambda: next(statuses, 503), b'modelos_instances{state="ready"} 1\n', metrics_status=200) as url:
                     asyncio.run(asyncio.wait_for(wait_ready(process, url, 60, log), 3))
                     with self.assertRaisesRegex(RuntimeError, 'Model readiness timeout; see '):
                         asyncio.run(wait_ready(process, url, 0.001, log))
