@@ -1749,6 +1749,14 @@ mod cold_tests {
                     });
                     crate::platform::objects::with_memory(|m| { m.replace_ram_shares(vec![(id, m.owned(id, Tier::Ram).1)]); });
                     let mut retained = super::super::Retained::evicted_fixture(vec![big, small]);
+                    registry::get(id).unwrap().state = crate::InstanceState::Retained;
+                    for (tier, evict) in [(Tier::Vram, false), (Tier::Ram, true)] {
+                        assert!(retained.request_room(tier, small_id));
+                        assert!(matches!(retained.slots[0].down, Some(super::super::lifecycle::Down::Evicting)) == evict);
+                        assert!(retained.slots[0].body.is_some());
+                        retained.slots[0].down = None;
+                    }
+                    registry::get(id).unwrap().state = crate::InstanceState::Ready;
                     registry::get(id).unwrap().engine.prefix.saved_fixture(id, 100, 1 << 20).unwrap();
                     registry::get(small_id).unwrap().engine.prefix.saved_fixture(small_id, 102, 1 << 20).unwrap();
                     assert!(retained.request_room(Tier::Ram, small_id));
@@ -1964,17 +1972,7 @@ mod cold_tests {
             &mut owner
         ));
         assert_eq!((registry::vram_share(big_id).unwrap(), registry::vram_share(small_id).unwrap()), (0, 4 << 30), "incomplete Resources have no automatic cap; explicit shares stay set");
-        assert_eq!(
-            owner
-                .native_image
-                .as_ref()
-                .unwrap()
-                .as_ref()
-                .ok()
-                .unwrap()
-                .instance(),
-            Some(small_id)
-        );
+        assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(), Some(small_id));
         // Retain the small frame outside the pipeline, with a later room ask,
         // then release exactly the neighbour's charged object as retirement
         // does after a real park fence. No fixture invents that GPU fence.

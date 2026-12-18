@@ -244,6 +244,17 @@ impl Resident {
             }
             return self.evict_ram(space).map(|progress| (progress, budget));
         }
+        // A parked neighbour may still hold code and device state. A VRAM
+        // ask retires those stages without discarding its RAM wake source,
+        // even if a queued wake has already marked it Restoring.
+        if self.down == Some(Down::Pressure(crate::memory::Tier::Vram))
+            && matches!(instance.state(), crate::InstanceState::Retained | crate::InstanceState::Restoring)
+        {
+            if instance.engine.prefix.enabled() { return Ok((true, budget)); }
+            let retired = self.retire_stages(space, false)?;
+            if retired { self.down = None; }
+            return Ok((true, budget || retired));
+        }
         // Demand is data from retained wires. Reserve the physical budget
         // before stopping admission; accepted Requests continue to drain.
         if !self.growing
@@ -1221,7 +1232,9 @@ impl Retained {
                 } else if instance.state() == crate::InstanceState::Retained
                     && !instance.step_in_flight() && owner.upload.is_none() && owner.stages_parked()
                 {
-                    owner.down = Some(Down::Evicting);
+                    owner.down = Some(if tier == crate::memory::Tier::Ram || records_short {
+                        Down::Evicting
+                    } else { Down::Pressure(tier) });
                     return true;
                 } else if instance.park_idle().unwrap_or(false) {
                     owner.down = Some(Down::Pressure(tier));
