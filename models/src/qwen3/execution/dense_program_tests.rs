@@ -97,7 +97,7 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         for (i,w) in work.iter().enumerate() { f.rows+=w.count; last[i]=f.rows-1; }
         (f.outputs,f.max_extend,f.tokens,f.phase)=(work.len() as u32,*counts.iter().max().unwrap(),areas.readback.address(),u32::from(counts==[1,1,1]));
         if last[..work.len()].windows(2).all(|rows| rows[1]==rows[0]+1) { f.selected=f.hidden+u64::from(last[0])*u64::from(f.hidden_size)*2; }
-        if f.phase==1 { f.decode_rows=requested_slot as u32; } f.counters += requested_slot as u64 * 512; let host_logits=areas.rows.address()+4096; let sampled_rows=if sampled && requested_slot==1 { 5 & ((1<<work.len())-1) } else { 0 };
+        if f.phase==1 { f.decode_rows=requested_slot as u32; } f.counters += requested_slot as u64 * 512; let host_logits=areas.rows.address()+4096; let sampled_rows=if !sampled { 0 } else { (if counts==[1,1,1] { 7 } else if counts==[4,8,4] { 6 } else if counts==[1,3,1] { 3 } else if requested_slot==1 { 5 } else { 0 }) & ((1<<work.len())-1) };
         for address in [&mut forward.config.ids,&mut forward.config.positions,&mut forward.config.slots,&mut forward.config.lengths,
             &mut forward.config.indptr,&mut forward.config.indices,&mut forward.config.qo,&mut forward.config.counter_zero] { *address=metadata.virtual_address()+requested_slot as u64*512; }
         let upload=CopyOperands { source:areas.rows.address(),destination:forward.config.ids,bytes:512 }; let uploads=1+usize::from(counts==[2,1,2]);
@@ -119,8 +119,8 @@ fn unequal_prefill_rows_rebind_retained_shapes_in_both_slots() {
         assert_eq!(u64::from_le_bytes(descriptors[0x380+432..0x380+440].try_into().unwrap()),f.ids);
         let words=unsafe { core::slice::from_raw_parts((base+(areas.push.address()-map.virtual_address()) as usize) as *const u32,areas.push.bytes() as usize/4) };
         let mut destination=f.selected; for (copy, rows) in copies.iter().skip(uploads).zip(last[..work.len()].chunk_by(|a,b| *b==*a+1)) { assert_eq!((copy.source,copy.destination,copy.bytes),(f.hidden+u64::from(rows[0])*u64::from(f.hidden_size)*2,destination,(rows.len() as u32)*f.hidden_size*2)); destination+=u64::from(copy.bytes); }
-        for copy in copies.iter().copied().chain((0..f.outputs).filter(|row| sampled_rows>>row&1!=0).map(|row| CopyOperands { source:f.logits_f32+u64::from(row)*u64::from(f.vocab_size)*4,destination:host_logits+u64::from(row)*u64::from(f.vocab_size)*4,bytes:f.vocab_size*4 })).chain((sampled && reset.semaphore_bytes!=0).then_some(CopyOperands { source:f.counter_zero,destination:f.counters,bytes:reset.semaphore_bytes as u32 })) {
-            let expected=[(copy.source>>32) as u32,copy.source as u32,(copy.destination>>32) as u32,copy.destination as u32,copy.bytes];
+        let rows:Vec<_>=(0..f.outputs).filter(|row| sampled_rows>>row&1!=0).collect(); let runs=rows.chunk_by(|a,b| *b==*a+1); assert_eq!(program.recording.copies as usize,1+copies.len()+runs.clone().count()+usize::from(sampled && reset.semaphore_bytes!=0),"descriptor upload, operand copies, logits runs and counter reset");
+        for copy in copies.iter().copied().chain(runs.map(|rows| CopyOperands { source:f.logits_f32+u64::from(rows[0])*u64::from(f.vocab_size)*4,destination:host_logits+u64::from(rows[0])*u64::from(f.vocab_size)*4,bytes:rows.len() as u32*f.vocab_size*4 })).chain((sampled && reset.semaphore_bytes!=0).then_some(CopyOperands { source:f.counter_zero,destination:f.counters,bytes:reset.semaphore_bytes as u32 })) { let expected=[(copy.source>>32) as u32,copy.source as u32,(copy.destination>>32) as u32,copy.destination as u32,copy.bytes];
             assert!(words.windows(6).any(|words| words[..4]==expected[..4] && words[5]==copy.bytes),"slot {requested_slot}, row COPY {copy:?}");
         }
         drop(bound);

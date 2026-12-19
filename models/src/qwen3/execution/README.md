@@ -74,7 +74,9 @@ Single-Request hybrid drafts reuse the target's published index table; only
 multi-Request drafts need another COPY to select each Request's index bank.
 Cancellation or failure drops the retained table identity. The sampler's counter
 reset COPY reads the activation owner's immutable zero page. Reused encodings
-refresh COPY operands while preserving release/acquire dependencies.
+refresh COPY operands while preserving release/acquire dependencies. Consecutive
+rows requested for host sampling share one logits readback COPY and acquire;
+unrequested rows remain outside each transfer.
 Unchanged fenced descriptors reuse their device image; changed ports retain
 the required upload. CPU/emulated checks qualify this
 new operand path until its physical first-use receipt.

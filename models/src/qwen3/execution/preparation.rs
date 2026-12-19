@@ -107,10 +107,13 @@ pub(crate) unsafe fn record_dense<'s, 'a>(
             },
         })
     })?;
-    for row in 0..config.outputs {
-        if sampled_rows >> row & 1 == 0 { continue; }
+    // Consecutive sampled rows share one readback COPY and acquire.
+    let mut rows = (0..config.outputs).filter(|row| sampled_rows >> row & 1 != 0).peekable();
+    while let Some(row) = rows.next() {
+        let mut count = 1;
+        while rows.next_if_eq(&(row + count)).is_some() { count += 1; }
         let offset = u64::from(row) * u64::from(config.vocab_size) * 4;
-        sequence.copy(config.logits_f32 + offset, host_logits + offset, config.vocab_size * 4, None, None)?;
+        sequence.copy(config.logits_f32 + offset, host_logits + offset, count * config.vocab_size * 4, None, None)?;
         sequence.copy_arguments([(25, config.logits_f32), ((1 + config.addresses().len() + plan.layers.len() * 10) as u16, host_logits)]);
     }
     preparation.template.install(&sequence.finish_template()?, key).map(|program| (program, copies)).map_err(super::stage(64))
