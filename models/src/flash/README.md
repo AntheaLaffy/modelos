@@ -564,8 +564,12 @@ The PCIe quota counts all missed Experts and prioritizes eligible pinned
 sources with the most routed rows. CPU-only misses do not consume that quota.
 Captured windows emit retained adaptive swaps first, then spend the remaining
 share and staging room on ordinary misses; equal row counts prefer the original
-miss-list suffix. Source claims retain first-occurrence order, and prompt groups
-retain ascending Expert order.
+miss-list suffix. Captured source claims retain first-occurrence order. Prompt
+GPU groups retain ascending Expert order; their CPU tail starts with the most routed rows, breaking
+ties by ascending Expert ID. Source reads and helper jobs therefore start larger
+CPU groups earlier within the existing bounded slot batches. Group offsets are
+built after ordering, preserving every original input and output pair. Unrouted
+Scan sources remain in the CPU tail after routed groups.
 
 Expert source requests, RAM-tier assignment, seed progress, disk completion and
 failure drainage belong to `os/model/experts/source.rs`. Flash supplies Image
