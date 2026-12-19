@@ -93,13 +93,16 @@ impl<'a> Rounds<'a> {
                 .iter()
                 .map(|w| w.position as u64 + w.count as u64)
                 .chain(core::iter::repeat_n(1, rows as usize - work.len()));
-            Some(super::plan::decode_chunk_size(
+            let chunk = super::plan::decode_chunk_size(
                 lengths,
                 f.query_heads,
                 f.kv_heads,
                 tile,
                 self.device.compute_units,
-            ))
+            );
+            // One chunk writes final attention directly, without a merge.
+            // Draft snapshots keep one geometry across accepted prefixes.
+            (window || work.iter().any(|w| w.position + w.count > chunk)).then_some(chunk)
         };
         let b = self.metadata.prepare(&self.model.schema().recipe, cpu, common, chunk, verification, draft)?;
         let prompt = if draft.is_some() {

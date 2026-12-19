@@ -105,7 +105,7 @@ impl<'a> MtpRound<'a> {
     fn pass(&self, i: usize, prime: bool) -> bool {
         self.passes & (1 << (2 * i + usize::from(!prime))) != 0
     }
-    fn template_key(&self, prime_rows: &[u32; ROWS], attention_blocks: u32, copies: usize) -> modelos_core::model::graph::TemplateKey {
+    fn template_key(&self, prime_rows: &[u32; ROWS], attention_blocks: u32, partition: bool, copies: usize) -> modelos_core::model::graph::TemplateKey {
         let mut dimensions = [0; 20];
         for i in 0..self.count {
             dimensions[ROWS] += 1 + (u64::from(self.work[i].count) << 8)
@@ -117,7 +117,8 @@ impl<'a> MtpRound<'a> {
                 | (u64::from(self.pass(i, true) && !self.verify && self.work[i].position + self.work[i].count >= self.prompt[i]) << 34);
         }
         dimensions[ROWS + 2] = attention_blocks.into();
-        dimensions[ROWS + 3] = copies as u64;
+        // The split path changes both launches and the attention destination.
+        dimensions[ROWS + 3] = copies as u64 | (u64::from(partition) << 63);
         modelos_core::model::graph::TemplateKey {
             shape: match (self.phase == Phase::Decode, self.passes != 0) {
                 (true, true) => crate::qwen::arch::HYBRID_DECODE_CLASS,
@@ -508,7 +509,7 @@ impl<'a> Binding<'a> {
                     drafts[i][usize::from(!prime)] = Some((draft, input, first, variants, start, Some(draft_ports)));
                 }
             }
-            let mut key = round.template_key(&core::array::from_fn(|i| drafts[i][0].as_ref().map_or(0, |d| d.0.scratch.layout.rows())), target.inputs.summary.blocks, count);
+            let mut key = round.template_key(&core::array::from_fn(|i| drafts[i][0].as_ref().map_or(0, |d| d.0.scratch.layout.rows())), target.inputs.summary.blocks, target.inputs.summary.partition, count);
             key.dimensions[ROWS + 3] |= sampled_rows << 32;
             key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
             key.dimensions[ROWS + 2] |= u64::from(rounds.layout.kv_tokens()) << 32;
@@ -825,20 +826,20 @@ mod tests {
         first.accept(&samples);
         assert_eq!((first.keep[0], first.answers[0], first.next[0], first.states[0].previous), (1, 999, 999, 1));
         assert_eq!(first.states[0].cached(5, 999), None);
-        let original = first.template_key(&[16; ROWS], 1, 100);
-        assert!([(1, 99), (2, 100)].into_iter().all(|(blocks, copies)| first.template_key(&[16; ROWS], blocks, copies) != original));
+        let original = first.template_key(&[16; ROWS], 1, false, 100);
+        assert!([(1, false, 99), (2, false, 100), (1, true, 100)].into_iter().all(|(blocks, partition, copies)| first.template_key(&[16; ROWS], blocks, partition, copies) != original));
         first.work[0].handle.slot = 5;
-        assert_eq!(first.template_key(&[16; ROWS], 1, 100), original);
+        assert_eq!(first.template_key(&[16; ROWS], 1, false, 100), original);
         first.states[0].previous = 3;
-        assert_eq!(first.template_key(&[16; ROWS], 1, 100), original);
+        assert_eq!(first.template_key(&[16; ROWS], 1, false, 100), original);
         first.states[0].previous = 0;
-        assert_ne!(first.template_key(&[16; ROWS], 1, 100), original);
+        assert_ne!(first.template_key(&[16; ROWS], 1, false, 100), original);
         let mut fresh = round(&batch, 1, 2, 9);
         fresh.work[0].position = 0;
         fresh.passes = 1;
-        let initialized = fresh.template_key(&[16; ROWS], 1, 100);
+        let initialized = fresh.template_key(&[16; ROWS], 1, false, 100);
         fresh.work[0].handle.slot = 5;
-        assert_eq!(fresh.template_key(&[16; ROWS], 1, 100), initialized, "fresh clears bind their physical rows");
+        assert_eq!(fresh.template_key(&[16; ROWS], 1, false, 100), initialized, "fresh clears bind their physical rows");
     }
     #[test]
     fn terminal_budget_omits_a_second_pass_before_recording() {
@@ -850,7 +851,7 @@ mod tests {
         let ready = round(&batch, 1, 2, 9);
         assert!(ready.prime_sample(0));
         assert!(ready.pass(0, false));
-        assert_ne!(ready.template_key(&[16; ROWS], 1, 100), r.template_key(&[16; ROWS], 1, 100));
+        assert_ne!(ready.template_key(&[16; ROWS], 1, false, 100), r.template_key(&[16; ROWS], 1, false, 100));
         let mut full = round(&batch, 3, 2, 7);
         full.passes = 1;
         assert!(full.prime_sample(0));
@@ -864,9 +865,9 @@ mod tests {
     fn draft_shapes_follow_the_frozen_pass_instead_of_target_counts() {
         let batch = [input(0)];
         let r = round(&batch, 3, 2, 16);
-        assert_ne!(r.template_key(&[128; ROWS], 1, 100), r.template_key(&[2048; ROWS], 1, 100));
-        assert_ne!(r.template_key(&[1; ROWS], 1, 100), r.template_key(&[16; ROWS], 1, 100));
-        assert_ne!(r.template_key(&[16; ROWS], 1, 100), r.template_key(&[128; ROWS], 1, 100));
+        assert_ne!(r.template_key(&[128; ROWS], 1, false, 100), r.template_key(&[2048; ROWS], 1, false, 100));
+        assert_ne!(r.template_key(&[1; ROWS], 1, false, 100), r.template_key(&[16; ROWS], 1, false, 100));
+        assert_ne!(r.template_key(&[16; ROWS], 1, false, 100), r.template_key(&[128; ROWS], 1, false, 100));
     }
 
     #[test]
@@ -883,7 +884,7 @@ mod tests {
                 r.work[i] = Work { count, ..batch[i] };
                 r.prompt[i] = 128;
             }
-            r.template_key(&[16; ROWS], 1, 100)
+            r.template_key(&[16; ROWS], 1, false, 100)
         };
         assert_ne!(shape(&pair, &[2, 2]), shape(&triple, &[1, 1, 2]));
         assert_eq!(shape(&[input(0), input(1)], &[2, 2]), shape(&[input(1), input(0)], &[2, 2]));
@@ -897,9 +898,9 @@ mod tests {
         r.passes = 1;
         r.verify = false;
         r.sampled = true;
-        let sampled = r.template_key(&[16; ROWS], 1, 100);
+        let sampled = r.template_key(&[16; ROWS], 1, false, 100);
         r.prompt[0] = 128;
-        assert_ne!(r.template_key(&[16; ROWS], 1, 100), sampled);
+        assert_ne!(r.template_key(&[16; ROWS], 1, false, 100), sampled);
         r.prompt[0] = 129; r.sampled = false; r.next[0] = 55;
         assert!(!r.prime_sample(0));
         assert!(!r.pass(0, false));

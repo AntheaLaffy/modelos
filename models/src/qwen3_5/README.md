@@ -170,7 +170,11 @@ at the charged extent. Short draft windows use the same split-KV planner and
 merge, with a fixed grid over their charged split capacity while device
 acceptance selects live query tables and validity. Their partial/LSE buffers
 retain that capacity even when the sampler gathers one row. Large prompt
-primes retain direct EXTEND. Target capacity selects the cached Program.
+primes retain direct EXTEND. Target rounds whose contexts all fit in one KV
+chunk write final attention directly and omit the merge launch in each attention
+layer. Draft snapshots keep their split geometry across accepted prefixes. The
+template key distinguishes direct and split output paths even at the same grid
+capacity. Target capacity selects the cached Program.
 
 ## Model Image inputs
 
