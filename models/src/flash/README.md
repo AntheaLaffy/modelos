@@ -87,7 +87,10 @@ The catalogue supplies the activation's packed chunks and slot offsets directly;
 the largest blob's large-page period bounds each chunk's payload.
 
 The public interface is `Model::{parse, loads, bind_slot}`, the Program builders
-and routed CPU Expert execution in the OS backend. Bank binding requires retained
+and routed CPU Expert execution in the OS backend. Prompt grouping spends its
+existing PCIe blob quota on the most-routed eligible sources, breaking equal-row
+ties by Expert ID. It reuses grouping scratch before writing ascending GPU/CPU
+groups and preserves each group's original pair order. Bank binding requires retained
 Object leases and actual fenced Mappings; nominal addresses grant no copy or Commit proof. Operand and Live
 flag addresses use the OS retained-range resolver, including contiguous Mapping
 extents. Full Flash GPU

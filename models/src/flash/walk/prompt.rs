@@ -51,21 +51,32 @@ impl Tables<'_> {
         } else {
             let misses = (0..experts).filter(|&e| (scan || self.counts[e] != 0)
                 && table.target(e as u32) != Target::Resident).count();
-            // Spend the miss quota on available sources, never on CPU-only keys.
-            let available = (0..experts).filter(|&e| (scan || self.counts[e] != 0)
-                && table.target(e as u32) == Target::Probe).count();
-            let skip = available.saturating_sub(misses * table.pcie as usize >> 8);
-            let (mut at, mut picked, mut cpu_experts) = (0, 0, 0);
+            // Spend the same blob quota on the most routed available sources.
+            // Offsets are not live yet; use them to select a row-count cutoff.
+            let mut available = 0;
+            for e in 0..experts {
+                if (scan || self.counts[e] != 0) && table.target(e as u32) == Target::Probe {
+                    self.offsets[available] = e as u32;
+                    available += 1;
+                }
+            }
+            let quota = available.min(misses * table.pcie as usize >> 8).min(table.room as usize);
+            let key = |e: u32| (self.counts[e as usize], e);
+            let cutoff = (quota != 0).then(|| {
+                let (_, expert, _) = self.offsets[..available]
+                    .select_nth_unstable_by_key(available - quota, |&e| key(e));
+                key(*expert)
+            });
+            let mut cpu_experts = 0;
             // Classify once, retaining ascending GPU and CPU lists in scratch.
             for e in 0..experts {
                 let target = table.target(e as u32);
                 if self.counts[e] == 0 && !(scan && target != Target::Resident) { continue; }
-                let gpu = target == Target::Resident || (at >= skip && target == Target::Probe && picked < table.room);
-                if target == Target::Probe { at += 1; }
+                let gpu = target == Target::Resident || (target == Target::Probe
+                    && cutoff.is_some_and(|cutoff| key(e as u32) >= cutoff));
                 if gpu {
                     self.order[gpu_experts] = e as u32;
                     gpu_experts += 1;
-                    if target == Target::Probe { picked += 1; }
                     gpu_rows += self.counts[e];
                 } else {
                     self.offsets[cpu_experts] = e as u32;
@@ -106,20 +117,10 @@ mod tests {
     use super::*;
     #[test]
     fn gpu_order_and_cpu_tail_preserve_routed_pair_order() {
-        let mut counts = [0; 4];
-        let mut offsets = [0; 5];
-        let mut order = [0; 4];
-        let mut slots = [0; 8];
-        let mut source = [0; 8];
-        let mut identity = [0; 8];
-        let mut t = Tables {
-            counts: &mut counts,
-            offsets: &mut offsets,
-            order: &mut order,
-            slots: &mut slots,
-            source: &mut source,
-            identity: &mut identity,
-        };
+        let (mut counts, mut offsets, mut order) = ([0; 4], [0; 5], [0; 4]);
+        let (mut slots, mut source, mut identity) = ([0; 8], [0; 8], [0; 8]);
+        let mut t = Tables { counts: &mut counts, offsets: &mut offsets, order: &mut order,
+            slots: &mut slots, source: &mut source, identity: &mut identity };
         let ids = [3, 1, 0, 3, 1, 2, 3, 0];
         let s = t.build(&ids, 2, Table { strategy: modelos_core::model::join::Strategy::Probe, split: &[Target::Resident, Target::Cpu, Target::Probe, Target::Resident], pcie: 256, room: 4 }, false).unwrap();
         assert_eq!(s, Summary { experts: 4, gpu_experts: 3, gpu_rows: 6, cpu_rows: 2 });
@@ -132,7 +133,7 @@ mod tests {
         let s = t.build(&ids, 2, Table { strategy: modelos_core::model::join::Strategy::Probe, split: &[Target::Resident, Target::Cpu, Target::Probe, Target::Resident], pcie: 256, room: 4 }, true).unwrap();
         assert_eq!((s.gpu_rows, s.cpu_rows), (6, 2));
         assert_eq!((&t.order[..4], &t.offsets[..], &t.identity[..]), (&[3, 1, 0, 2][..], &[5, 3, 7, 0, 8][..], &[0, 3, 6, 1, 4, 2, 7, 5][..]));
-        for (pcie, room, gpu, rows, expected, split) in [(128, 4, 2, 4, &[2, 3, 0, 1][..], [Target::Probe; 4]), (256, 1, 1, 2, &[0, 1, 2, 3][..], [Target::Probe; 4]), (0, 4, 0, 0, &[0, 1, 2, 3][..], [Target::Probe; 4]), (128, 4, 2, 4, &[0, 1, 2, 3][..], [Target::Probe, Target::Probe, Target::Cpu, Target::Cpu])] {
+        for (pcie, room, gpu, rows, expected, split) in [(128, 4, 2, 5, &[1, 3, 0, 2][..], [Target::Probe; 4]), (256, 1, 1, 3, &[3, 0, 1, 2][..], [Target::Probe; 4]), (0, 4, 0, 0, &[0, 1, 2, 3][..], [Target::Probe; 4]), (128, 4, 2, 4, &[0, 1, 2, 3][..], [Target::Probe, Target::Probe, Target::Cpu, Target::Cpu])] {
             let s = t.build(&ids, 2, Table { strategy: modelos_core::model::join::Strategy::Probe,
                 split: &split, pcie, room }, false).unwrap();
             assert_eq!(&t.order[..s.experts], expected);
@@ -155,18 +156,27 @@ mod tests {
         assert_eq!((s.experts, s.gpu_experts, s.gpu_rows, s.cpu_rows), (4, 0, 0, 0));
     }
     #[test]
-    fn out_of_range_expert_ids_are_refused() {
-        let (mut counts, mut offsets, mut order) = ([0; 18], [0; 19], [0; 18]);
-        let (mut slots, mut source, mut identity) = ([0; 4], [0; 4], [0; 4]);
-        let mut t = Tables {
-            counts: &mut counts,
-            offsets: &mut offsets,
-            order: &mut order,
-            slots: &mut slots,
-            source: &mut source,
-            identity: &mut identity,
-        };
-        assert!(t.build(&[-1, 1], 2, Table { strategy: modelos_core::model::join::Strategy::Resident, split: &[Target::Resident; 18], pcie: 0, room: 0 }, false).is_err());
-        assert!(t.build(&[18, 1], 2, Table { strategy: modelos_core::model::join::Strategy::Resident, split: &[Target::Resident; 18], pcie: 0, room: 0 }, false).is_err());
+    fn row_priority_keeps_the_quota_and_rejects_invalid_ids() {
+        let (mut counts, mut offsets, mut order) = ([0; 4], [0; 5], [0; 4]);
+        let (mut slots, mut source, mut identity) = ([0; 56], [0; 56], [0; 56]);
+        let mut t = Tables { counts: &mut counts, offsets: &mut offsets, order: &mut order,
+            slots: &mut slots, source: &mut source, identity: &mut identity };
+        extern crate std;
+        let ids: std::vec::Vec<_> = [45, 8, 2, 1].into_iter().enumerate()
+            .flat_map(|(e, n)| core::iter::repeat_n(e as i32, n)).collect();
+        for strategy in [Strategy::Probe, Strategy::Scan] {
+            for pcie in [0, 64, 128, 256] { for room in 0..=4 {
+                let table = Table { strategy, split: &[Target::Probe; 4], pcie, room };
+                let s = t.build(&ids, 1, table, false).unwrap();
+                let selected = (4 * pcie as usize >> 8).min(room as usize);
+                assert_eq!((s.gpu_experts, s.gpu_rows), (selected, [0, 45, 53, 55, 56][selected]));
+                for (pair, &e) in ids.iter().enumerate() {
+                    let at = t.slots[pair] as usize;
+                    assert!((t.offsets[e as usize]..t.offsets[e as usize] + t.counts[e as usize]).contains(&(at as u32)));
+                    assert_eq!((t.source[at], t.identity[pair]), (pair as i32, pair as i32));
+                }
+                for ids in [&[-1, 1][..], &[4, 1][..]] { assert!(t.build(ids, 1, table, false).is_err()); }
+            } }
+        }
     }
 }
