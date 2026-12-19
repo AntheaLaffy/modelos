@@ -310,7 +310,8 @@ explicit permission for `Authorization`, and permission for `Content-Type`
 browser requests are outside this check. An HTTP 4xx refusal is recorded as
 `skip`; any other failure fails the run.
 `--soak-seconds N` streams concurrently (`--concurrency`, default 4 for a soak)
-over every id in `/v1/models`, aborting every fifth stream mid-flight. The `soak`
+over every id in `/v1/models`, aborting every fifth visit to each model mid-flight.
+Other visits run to completion, independently of registry size. The `soak`
 object holds per-model completed/failed/disconnected counts, TTFT and TPOT
 p50/p95/p99 in ms, total tokens and tokens/s. After the drain it requires
 `modelos_active_requests` to reach 0 on `/metrics`. Any failed request, timeout,

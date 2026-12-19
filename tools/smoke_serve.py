@@ -172,7 +172,7 @@ def soak(args, ids):
     deadline = time.monotonic() + args.soak_seconds
 
     def one(name, number):
-        if number % 5 == 4:  # periodic client abort in the middle of a long stream
+        if (number // len(ids)) % 5 == 4:  # abort every fifth visit to each model
             chat(args, name, stream=True, disconnect=True, max_tokens=256,
                  messages=[dict(role='user', content='Count from one to one hundred, one number per line.')])
             return 'disconnected'

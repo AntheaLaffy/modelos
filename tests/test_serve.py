@@ -249,7 +249,7 @@ class ServeSmokeTests(unittest.TestCase):
 
 
 @contextmanager
-def serving_endpoint(leak=False, broken=None, cors=None):
+def serving_endpoint(leak=False, broken=None, cors=None, ids=('a', 'b')):
     """A small OpenAI-style endpoint; `leak` pins an active request, `broken` answers 500 for that model."""
     class Handler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
@@ -269,7 +269,7 @@ def serving_endpoint(leak=False, broken=None, cors=None):
 
         def do_GET(self):
             if self.path == '/v1/models':
-                self.send(200, json.dumps(dict(object='list', data=[dict(id='a'), dict(id='b')])).encode())
+                self.send(200, json.dumps(dict(object='list', data=[dict(id=name) for name in ids])).encode())
             else:
                 self.send(200, b'modelos_active_requests %d\n' % leak, 'text/plain')
 
@@ -343,12 +343,16 @@ class ServeProductionTests(unittest.TestCase):
                 self.assertTrue(all(row['pass_'] for row in result['checks']))
 
     def test_soak_reports_percentiles_for_every_model_and_fails_on_leak_or_5xx(self):
-        with serving_endpoint() as url:
-            code, result = self.run_smoke(url, '--soak-seconds', '1')
-        soak = result['soak']
-        self.assertEqual((code, soak['concurrency'], soak['active_requests_after_drain']), (0, 4, 0))
-        self.assertTrue(all(row['completed'] and not row['failed'] for row in soak['models'].values()), soak)
-        self.assertTrue(soak['tokens'] and soak['ttft_ms']['p99'] is not None and soak['tpot_ms']['p50'] is not None)
+        for count in (2, 5, 10):
+            ids = [f'entry-{i}' for i in range(count)]
+            with self.subTest(count=count), serving_endpoint(ids=ids) as url:
+                code, result = self.run_smoke(url, '--soak-seconds', '1')
+                soak = result['soak']
+                self.assertEqual((code, soak['concurrency'], soak['active_requests_after_drain']), (0, 4, 0), result)
+                self.assertEqual(set(soak['models']), set(ids))
+                self.assertTrue(all(row['completed'] and row['disconnected'] and not row['failed']
+                                    for row in soak['models'].values()), soak)
+                self.assertTrue(soak['tokens'] and soak['ttft_ms']['p99'] is not None and soak['tpot_ms']['p50'] is not None)
         with serving_endpoint(leak=True) as url:
             code, result = self.run_smoke(url, '--soak-seconds', '1', '--timeout', '1')
         self.assertEqual(code, 1)
