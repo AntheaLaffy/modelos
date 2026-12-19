@@ -560,9 +560,12 @@ expert group retain their CPU assignment. Non-greedy sampling uses these
 composed windows and advertises no PCIe fetching, even when a captured window
 of the same width is available. Prompt COPY declarations read the
 published Join targets, rather than recomputing a static share in worker state.
-The PCIe quota counts all missed Experts, but selects the suffix of eligible
-pinned sources. CPU-only misses do not consume that quota. Prompt and captured
-grouping retain their original source order and staging bounds.
+The PCIe quota counts all missed Experts and prioritizes eligible pinned
+sources with the most routed rows. CPU-only misses do not consume that quota.
+Captured windows emit retained adaptive swaps first, then spend the remaining
+share and staging room on ordinary misses; equal row counts prefer the original
+miss-list suffix. Source claims retain first-occurrence order, and prompt groups
+retain ascending Expert order.
 
 Expert source requests, RAM-tier assignment, seed progress, disk completion and
 failure drainage belong to `os/model/experts/source.rs`. Flash supplies Image

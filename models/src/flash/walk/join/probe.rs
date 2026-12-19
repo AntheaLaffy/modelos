@@ -66,19 +66,27 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
             picked[k] = true;
             fetches += 1;
         }
-        // CPU-only misses cannot spend the PCIe quota. Take the suffix of
-        // eligible sources, keeping their original order and adaptive priority.
-        let available = p.misses.iter().filter(|&&e| join.target(e) == Target::Probe).count();
-        let mut skip = available.saturating_sub(share);
+        // Retained swaps go first. Spend the remaining quota and room on
+        // the most routed ordinary sources, breaking ties by suffix rank.
+        // Reuse the claim-order scratch to select a cutoff in linear time.
+        let mut order = [0; MAX_MISSES];
+        let mut available = 0;
+        for (k, &e) in p.misses.iter().enumerate() {
+            if !picked[k] && join.target(e) == Target::Probe {
+                order[available] = k as u32;
+                available += 1;
+            }
+        }
+        let quota = available.min(share.saturating_sub(fetches)).min(room - fetches);
+        let key = |k: u32| (p.counts[p.misses[k as usize] as usize], k);
+        let cutoff = (quota != 0).then(|| {
+            let (_, k, _) = order[..available]
+                .select_nth_unstable_by_key(available - quota, |&k| key(k));
+            key(*k)
+        });
         for k in 0..missed {
-            if join.target(p.misses[k]) != Target::Probe {
-                continue;
-            }
-            if skip != 0 { skip -= 1; continue; }
-            if fetches == room {
-                break;
-            }
-            if picked[k] {
+            if picked[k] || join.target(p.misses[k]) != Target::Probe
+                || !cutoff.is_some_and(|cutoff| key(k as u32) >= cutoff) {
                 continue;
             }
             let Some(blob) = source(p.misses[k]) else {
@@ -92,7 +100,6 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
         if fetches != 0 && cpu != 0 {
             // Source claims keep first routed occurrence order, independently
             // of the adaptive-first order in the GPU's fetch plan.
-            let mut order = [0; MAX_MISSES];
             let (mut first, mut rest) = (0, fetches);
             for k in 0..missed {
                 if picked[k] {
@@ -130,15 +137,9 @@ mod tests {
             unsafe { bank.publish(&[Strategy::Probe as u32], &selected, 256, 4) }.unwrap();
             let join = unsafe { bank.layer(0) };
             let pending_state = [AtomicU32::new(1)];
-            let pending = [Cell::new(
-                Swap {
-                    layer: 0,
-                    incoming: 7,
-                    outgoing: 0,
-                    slot: 1,
-                    round: 1, gain: 0.0,
-                },
-            )];
+            let pending = [Cell::new(Swap {
+                layer: 0, incoming: 7, outgoing: 0, slot: 1, round: 1, gain: 0.0,
+            })];
             let mut misses = keys.map(|e| e as u32);
             let mut emitted = std::vec::Vec::new();
             let summary = unsafe {
@@ -166,13 +167,10 @@ mod tests {
             .unwrap();
             assert_eq!(summary, (2, 2));
             let other = if loaded { 2 } else { 1 };
-            assert_eq!(
-                emitted,
-                std::vec![
-                    (0, 7, 0x207000, 0x101000),
-                    (1, other, 0x200000 + u64::from(other) * 4096, 0)
-                ]
-            );
+            assert_eq!(emitted, std::vec![
+                (0, 7, 0x207000, 0x101000),
+                (1, other, 0x200000 + u64::from(other) * 4096, 0)
+            ]);
             assert_eq!(misses, if loaded { [2, 7, 5, 1] } else { [7, 1, 5, 2] });
             assert_eq!(pending_state[0].load(Ordering::Acquire), 2);
             assert_eq!(join.target(other), Target::Probe);
@@ -237,19 +235,26 @@ mod tests {
         }
     }
     #[test]
-    fn the_share_and_room_apply_to_routed_misses_instead_of_dictionary_keys() {
-        for (keys, pcie, room, expected, targets) in [
-            ([0, 1, 2, 3], 128, 4, &[2, 3][..], [Target::Probe; 8]),
-            ([7, 4, 6, 5], 128, 4, &[6, 5][..], [Target::Probe; 8]),
-            ([3, 2, 1, 0], 256, 1, &[3][..], [Target::Probe; 8]), ([7, 4, 6, 5], 256, 4, &[7, 4, 6, 5][..], [Target::Probe; 8]),
-            ([0, 1, 2, 3], 0, 4, &[][..], [Target::Probe; 8]),
-            ([0, 1, 2, 3], 128, 4, &[0, 1][..], [Target::Probe, Target::Probe, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu]),
+    fn the_share_and_room_prioritize_rows_and_preserve_source_claim_order() {
+        for (keys, pcie, room, expected, targets, counts, adaptive) in [
+            ([0, 1, 2, 3], 128, 4, &[0, 1][..], [Target::Probe; 8], [6, 4, 1, 1, 0, 0, 0, 0], false),
+            ([0, 1, 2, 3], 128, 4, &[2, 3][..], [Target::Probe; 8], [1; 8], false),
+            ([7, 4, 6, 5], 128, 4, &[6, 5][..], [Target::Probe; 8], [1; 8], false),
+            ([3, 2, 1, 0], 256, 1, &[0][..], [Target::Probe; 8], [1; 8], false),
+            ([7, 4, 6, 5], 256, 4, &[7, 4, 6, 5][..], [Target::Probe; 8], [1; 8], false),
+            ([0, 1, 2, 3], 0, 4, &[][..], [Target::Probe; 8], [1; 8], false),
+            ([0, 1, 2, 3], 128, 4, &[0, 1][..], [Target::Probe, Target::Probe, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu], [1; 8], false),
+            ([7, 4, 6, 5], 128, 1, &[4][..], [Target::Probe; 8], [0, 0, 0, 0, 6, 1, 1, 4], false),
+            ([3, 2, 1, 0], 256, 0, &[][..], [Target::Probe; 8], [6, 4, 1, 1, 0, 0, 0, 0], false),
+            ([0, 1, 2, 3], 128, 4, &[3, 0][..], [Target::Probe; 8], [6, 4, 1, 1, 0, 0, 0, 0], true),
         ] {
             let (mut misses, mut fetched) = (keys, std::vec::Vec::new());
+            let pending = [Cell::new(Swap { layer: 0, incoming: 3, outgoing: 4, slot: 0, round: 1, gain: 0.0 })];
+            let pending_state = [AtomicU32::new(u32::from(adaptive))];
             let (cpu, gpu) = unsafe { probe_rows(
                 Table { strategy: Strategy::Probe, split: &targets, pcie, room },
                 ProbeRows {
-                    layer: 0, misses: &mut misses, room: 4, pending: &[], pending_state: &[], counts: &[0; 8],
+                    layer: 0, misses: &mut misses, room: 4, pending: &pending, pending_state: &pending_state, counts: &counts,
                     resident: modelos_core::model::experts::resident::ResidentSources::after_activation(
                         0x100000, 0, &[], &[0], 1),
                 },
@@ -258,7 +263,9 @@ mod tests {
             ) }.unwrap();
             assert_eq!(&fetched, expected);
             assert_eq!((cpu, gpu), (4 - expected.len(), expected.len()));
-            assert_eq!(&misses[..gpu], expected);
+            let claim = keys.into_iter().filter(|e| expected.contains(e))
+                .chain(keys.into_iter().filter(|e| !expected.contains(e))).collect::<std::vec::Vec<_>>();
+            assert_eq!(misses.as_slice(), claim);
         }
     }
 
