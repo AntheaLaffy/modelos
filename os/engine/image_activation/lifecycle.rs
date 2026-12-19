@@ -126,12 +126,13 @@ impl Resident {
             && self.code.as_ref().is_none_or(|code| code.parked())
             && self.resources.as_ref().is_none_or(|resources| resources.parked_state())
     }
-    /// A quiet room wait with no resource state can restart from its Image.
+    /// A quiet room wait, even one holding admitted Resources, can restart
+    /// from its Image: `retire_stages` unwinds Inputs, Resources, Local and Code.
     /// A completed Code can return the Body's joined channel before unmapping.
     fn suspended_ram_donor(&self) -> bool {
         self.suspended.as_ref().is_some_and(|pause|
             matches!(pause.room.admission(None), Ok(ResourcePlan::NeedsRoom(_) | ResourcePlan::Retain(_))))
-            && self.resources.is_none() && self.acceptance.is_none() && self.growth.is_none()
+            && self.resources.as_ref().is_none_or(Resources::admission_quiet) && self.acceptance.is_none() && self.growth.is_none()
             && (self.upload.is_none() || self.code.as_ref().is_some_and(|code| code.completed_step().is_ok()))
     }
     /// Start an owner over its original Image, with no stage or channel.
