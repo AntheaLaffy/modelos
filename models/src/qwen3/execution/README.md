@@ -76,7 +76,8 @@ Cancellation or failure drops the retained table identity. The sampler's counter
 reset COPY reads the activation owner's immutable zero page. Reused encodings
 refresh COPY operands while preserving release/acquire dependencies. Consecutive
 rows requested for host sampling share one logits readback COPY and acquire;
-unrequested rows remain outside each transfer.
+unrequested rows remain outside each transfer. Hybrid verification combines
+readbacks only when both selected logits and host output rows are adjacent.
 Unchanged fenced descriptors reuse their device image; changed ports retain
 the required upload. CPU/emulated checks qualify this
 new operand path until its physical first-use receipt.

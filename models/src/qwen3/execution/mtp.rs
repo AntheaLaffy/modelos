@@ -378,7 +378,7 @@ impl<'a> Binding<'a> {
                 round.work[..batch.len()].iter().map(|w| w.position + w.count))
                 .chain((sinks != 0).then(|| CopyOperands { source: rounds.metadata.zeros.address(),
                     destination: index_destination + u64::from(real_indices) * 4, bytes: sinks * 4 }));
-            let sampled_rows = batch.iter().enumerate().fold(0u64, |mask, (i, &w)| mask
+            let sampled_rows = round.work[..batch.len()].iter().enumerate().fold(0u64, |mask, (i, &w)| mask
                 | (u64::from(!self.inputs.sampling(w).is_greedy() && w.position + w.count >= round.prompt[i]) << i));
             let logits_offset = u64::from(Flight::readback_cells(rounds.metadata.layout.draft_bytes())?) * 8;
             let capacity = Flight::copy_ports(&rounds.layout, batch.len());
@@ -395,14 +395,22 @@ impl<'a> Binding<'a> {
             let logits_start = count;
             let vocab = rounds.model.schema().facts().vocab;
             let mut row = 0;
-            for (i, w) in batch.iter().enumerate() {
+            for (i, w) in round.work[..batch.len()].iter().enumerate() {
                 if sampled_rows >> i & 1 != 0 {
                     let offset = u64::from(if round.verify { row + w.count - 1 } else { i as u32 }) * u64::from(vocab) * 4;
-                    copy_cpu.add(count).write(CopyOperands {
+                    let copy = CopyOperands {
                         source: target.scratch.get(Buffer::LogitsFloat).address() + offset,
                         destination: readback.address() + logits_offset + i as u64 * u64::from(vocab) * 4, bytes: vocab * 4,
-                    });
-                    count += 1;
+                    };
+                    // Verification may select strided source rows; merge only adjacent ranges.
+                    let previous = core::slice::from_raw_parts_mut(copy_cpu.add(logits_start), count - logits_start).last_mut();
+                    if let Some(previous) = previous.filter(|p| p.source + u64::from(p.bytes) == copy.source
+                        && p.destination + u64::from(p.bytes) == copy.destination) {
+                        previous.bytes += copy.bytes;
+                    } else {
+                        copy_cpu.add(count).write(copy);
+                        count += 1;
+                    }
                 }
                 row += w.count;
             }
