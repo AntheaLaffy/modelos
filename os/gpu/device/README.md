@@ -41,6 +41,8 @@ producers set the count before their dependency flag and retain the list until
 COPY completion, including an empty list's Step completion. `Mover::release`
 returns its channel to the original lease with one pool drainage check; a pending
 empty ticket or channel keeps the Mover and lease with their owner.
+Pool contention returns Busy before reading COPY operands or encoding commands;
+the same pending Move builds its commands once a channel becomes available.
 Activation can borrow an idle COPY context over its retained compute context;
 Body owns both the loan and compute context until the complete Step fences.
 Resource initialization and restore keep the loan through command rebinding,

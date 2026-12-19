@@ -139,14 +139,15 @@ impl<'a, 'c, D: BorrowMut<GpuDevice<'a, 'c>>> Device for Mover<'a, 'c, D> {
             self.empty = Some(ticket);
             return Ok(Posted::Accepted);
         }
+        // A denied lease retries without reading operands or rebuilding commands.
+        let loan = self.pool.and_then(|pool| unsafe { pool.take(false) });
+        if loan.is_none() && self.pool.is_some_and(|pool| pool.table.independent) { return Ok(Posted::Busy); }
         // The Step's producer dependency fenced before post reads this list.
         let list = unsafe { core::slice::from_raw_parts(list as *const CopyOperands, count as usize) };
         let copies = list.iter().map(|copy| copy.with_release(self.release, 1));
         let words = dma::encode_batch(copies, plan.independent, self.commands);
         // Channel resets the coherent release before publishing accepted commands.
         let started = unsafe { crate::platform::envelope::role_now_ns() };
-        let loan = self.pool.and_then(|pool| unsafe { pool.take(false) });
-        if loan.is_none() && self.pool.is_some_and(|pool| pool.table.independent) { return Ok(Posted::Busy); }
         if let Some(mut lease) = loan {
             let copy = lease.take().unwrap().channel;
             self.copy = Some((lease, core::mem::replace(&mut self.device.borrow_mut().channel, copy)));
