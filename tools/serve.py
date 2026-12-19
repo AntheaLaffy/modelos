@@ -37,6 +37,8 @@ async def wait_ready(vm, url, timeout, log, expected_models=1):
         if ready['status'] == 200:
             # /readyz turns 200 once any model is ready; wait for the others too.
             metrics = await asyncio.to_thread(fetch, url.replace('/readyz', '/metrics'), 0.5)
+            if vm.poll() is not None:
+                break
             count = {state: sum(int(n) for n in re.findall(rf'state="{state}"\}} (\d+)', metrics.get('body', '')))
                      for state in ('ready', 'activating', 'unloaded', 'restoring', 'failed')}
             if metrics['status'] == 200 and not metrics['truncated'] and not (

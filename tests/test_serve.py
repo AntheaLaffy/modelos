@@ -40,19 +40,25 @@ def readiness_server(reply, body=b'', metrics_status=None):
 
 class ServeReadinessTests(unittest.TestCase):
     def test_exit_during_probe_keeps_code_and_bounded_log_tail(self):
-        for status, timeout in ((503, 60), (503, 0.001), (200, 60)):
-            with self.subTest(status=status, timeout=timeout), tempfile.TemporaryDirectory() as temporary:
+        for status, timeout, exit_probe in ((503, 60, 1), (503, 0.001, 1), (200, 60, 1),
+                                           (200, 60, 2), (503, 0.001, 2)):
+            with self.subTest(status=status, timeout=timeout, exit_probe=exit_probe), tempfile.TemporaryDirectory() as temporary:
                 log = Path(temporary) / 'eval-boot.log'
                 with log.open('wb') as output, subprocess.Popen([
                     sys.executable, '-c',
                     "import sys; sys.stdin.read(); sys.stdout.buffer.write(b'old boot output\\n' + b'x' * 8192 + b'\\nboot failure \\xff\\n'); sys.exit(7)"],
                     stdin=subprocess.PIPE, stdout=output, stderr=output) as process:
+                    probes = []
+
                     def reply():
+                        probes.append(1)
+                        if len(probes) < exit_probe:
+                            return 200
                         process.stdin.close()
                         process.wait(timeout=5)
                         return status
 
-                    with readiness_server(reply) as url:
+                    with readiness_server(reply, b'modelos_instances{state="ready"} 1\n') as url:
                         with self.assertRaises(RuntimeError) as caught:
                             asyncio.run(asyncio.wait_for(wait_ready(process, url, timeout, log), 3))
                     message = str(caught.exception)

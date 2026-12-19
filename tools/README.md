@@ -250,7 +250,8 @@ before any upstream bytes are forwarded.
 
 If the VM exits before readiness, serving fails with exit status 1 and reports
 the VM return code, boot log path and last 4 KiB of boot output. An exit detected
-after a probe takes precedence over its HTTP status or the readiness timeout;
+after either the readiness or metrics probe takes precedence over its HTTP
+status or the readiness timeout;
 an unreadable boot log is reported without hiding the VM return code.
 Ctrl-C closes the listener and guest and returns 130; SIGTERM does the same
 and returns 143. The watchdog and its recovery processes are terminated too.
