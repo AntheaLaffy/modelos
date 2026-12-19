@@ -77,7 +77,7 @@ def termination_signals():
 @termination_signals()
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('url', help='VM HTTP base URL')
+    parser.add_argument('url', help='VM HTTP base URL without query or fragment')
     parser.add_argument('--health-path', default='/healthz')
     parser.add_argument('--ready-path', default='/readyz')
     parser.add_argument('--interval', type=float, default=0.5)
@@ -102,6 +102,8 @@ def main():
         parser.error(str(error))
     if url.scheme not in ('http', 'https') or not url.hostname:
         parser.error('VM URL must use HTTP or HTTPS')
+    if '?' in args.url or '#' in args.url:
+        parser.error('VM URL must be without query or fragment')
     try:
         command = recovery_command(args.restart_command)
     except ValueError as error:

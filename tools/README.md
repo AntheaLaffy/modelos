@@ -340,8 +340,9 @@ when both return HTTP 2xx. `/healthz` reports that the HTTP owner is responding.
 `/readyz` returns 200 when at least one registered Instance is Ready, otherwise
 503, including when all models are parked. Readiness does not establish
 inference progress. `--health-path` and `--ready-path` select other probe routes; both must start with `/`.
-The base URL must name an HTTP(S) host with a valid port; malformed URLs are
-rejected before creating evidence.
+The base URL must name an HTTP(S) host with a valid port and no query or
+fragment, including empty `?` or `#` delimiters. These would absorb the appended
+probe paths. Invalid URLs are rejected before probing or creating evidence.
 `/modelos_stats` and `/server_info` remain diagnostic routes and do not establish
 model readiness.
 

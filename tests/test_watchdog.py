@@ -28,6 +28,39 @@ class WatchdogTests(unittest.TestCase):
                 self.assertIn('must start with /', run.stderr)
                 self.assertEqual(list(Path(temporary).iterdir()), [])
 
+    def test_url_query_or_fragment_is_rejected_before_probing(self):
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append(self.path)
+                self.send_response(200 if self.path == '/' else 503)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                for suffix in ('#dashboard', '?view=status', '#', '?'):
+                    with self.subTest(suffix=suffix):
+                        evidence = Path(temporary) / 'evidence'
+                        run = subprocess.run([
+                            sys.executable, str(ROOT / 'tools/watchdog.py'),
+                            f'http://127.0.0.1:{server.server_port}{suffix}',
+                            '--samples', '1', '--failures', '1', '--dry-run', '--evidence-root', str(evidence)],
+                            capture_output=True, text=True, timeout=5)
+                        self.assertEqual(run.returncode, 2, run.stdout)
+                        self.assertIn('without query or fragment', run.stderr)
+                        self.assertFalse(evidence.exists())
+                        self.assertEqual(requests, [])
+            finally:
+                server.shutdown()
+                thread.join()
+
     def test_short_health_body_counts_as_failure_and_retains_recovery_exit(self):
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
