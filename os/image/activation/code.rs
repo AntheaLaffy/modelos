@@ -267,9 +267,9 @@ impl<'c> Code<'c> {
     pub(crate) fn unposted_capacity(&self) -> bool {
         self.failed == Some(Error::Capacity) && self.fence.is_none()
     }
-    /// Close only the already accepted Body/Upload Step, then recover its
-    /// actual channel. Constructor refusal accepted no Code work.
-    pub(crate) unsafe fn drain_refused(
+    /// Close the accepted Body/Upload Step and recover its actual channel
+    /// before retiring a refused constructor or a suspended admission.
+    pub(crate) unsafe fn drain_body(
         &mut self,
         body: &mut Body,
         next: &mut u64,

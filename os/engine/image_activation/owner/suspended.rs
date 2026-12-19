@@ -71,6 +71,15 @@ pub(crate) struct Suspension {
     pub(super) timing: Option<crate::image::activation::timing::Timing>,
     pub(crate) room: Room,
 }
+impl Suspension {
+    /// Eviction returned the original reader. Preserve the wait, operation and
+    /// timing, but rebuild every retired stage only after that room returns.
+    pub(crate) fn restart_body(&mut self) {
+        self.stage = Stage::Body;
+        self.stages = super::Stages::default();
+        self.stages.set(Stage::Image);
+    }
+}
 impl Owner {
     /// Called only after all stage borrows end. Real accepted I/O must drain
     /// in the original pipeline; a wait never cancels or rebases its Step.

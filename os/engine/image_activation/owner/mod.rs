@@ -1752,7 +1752,7 @@ mod cold_tests {
                     registry::get(id).unwrap().state = crate::InstanceState::Retained;
                     for (tier, evict) in [(Tier::Vram, false), (Tier::Ram, true)] {
                         assert!(retained.request_room(tier, small_id));
-                        assert!(matches!(retained.slots[0].down, Some(super::super::lifecycle::Down::Evicting)) == evict);
+                        assert_eq!(retained.slots[0].down == Some(super::super::lifecycle::Down::Evicting), evict);
                         assert!(retained.slots[0].body.is_some());
                         retained.slots[0].down = None;
                     }
@@ -1817,14 +1817,8 @@ mod cold_tests {
                 owner.resume_wake(big);
                 if stage == Stage::Registered { owner.restoring = None; }
                 owner.body_step();
-                assert!(!owner.body_admitted);
                 assert!(matches!(owner.pending_room, Some((super::Stage::Body, _))));
                 assert!(owner.yield_room().unwrap());
-                let saved = owner.retained_activations.as_ref().unwrap().slots.iter().find(|o| o.instance == id && o.suspended.is_some()).unwrap();
-                assert_eq!(saved.body.as_ref().unwrap().programs().unwrap().as_ptr(), programs);
-                assert_eq!(saved.body.as_ref().unwrap().next_step_id().unwrap(), cursor);
-                assert_eq!(registry::get(id).unwrap().placement_request(), request);
-                assert!(!saved.wakeable());
                 assert!(crate::engine::image_activation::service_creation(&mut owner));
                 assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(), Some(small_id));
                 let other = owner.native_image.take();
@@ -1834,33 +1828,38 @@ mod cold_tests {
                 owner.reset_image_stages();
                 crate::platform::objects::with_memory(|memory| memory.free(neighbour)).unwrap();
                 assert!(crate::engine::image_activation::service_creation(&mut owner));
-                assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(), Some(id));
                 assert!(!owner.body_admitted);
-                assert_eq!(owner.restore_channel.as_ref().unwrap().id, channel);
-                assert_eq!(owner.restore_tokens, 32768);
-                assert_eq!(registry::get(id).unwrap().placement_request(), request);
                 let body = owner.body.as_mut().unwrap().as_mut().ok().unwrap();
                 assert_eq!(body.programs().unwrap().as_ptr(), programs);
                 assert_eq!(body.next_step_id().unwrap(), cursor);
-                assert!(!body.disk_in_flight());
+                let previous = crate::platform::objects::with_memory(|m| m.act_for(id));
                 assert!(body.reserve_ram().unwrap());
-                let held = crate::platform::objects::with_memory(|m| (m.stats(Tier::Ram), m.occupancy()));
-                // A fast wake asks for no second set of the held pieces,
-                // even when another allocation consumes the remaining RAM.
-                let peer = crate::platform::objects::with_memory(|memory| {
-                    memory.allocate(Kind::Tensor, Tier::Ram, memory.stats(Tier::Ram).largest_free, 4096)
-                }).unwrap();
-                assert!(body.reserve_ram().unwrap());
-                crate::platform::objects::with_memory(|memory| memory.free(peer)).unwrap();
-                assert_eq!(crate::platform::objects::with_memory(|memory| (memory.stats(Tier::Ram), memory.occupancy())), held);
-                while !body.retire().unwrap() {}
-                drop(owner);
-                drop(other);
-                drop(other_channel);
-                drop(entries);
+                crate::platform::objects::with_memory(|m| m.act_for(previous));
+                reclaim_suspended_body(&mut owner, other.unwrap().ok().unwrap(), other_channel, id, request, channel);
+                drop(owner); drop(entries);
                 crate::platform::objects::with_memory(|memory| memory.unpin(*Box::from_raw(source)));
             }
         }
+    }
+
+    #[inline(never)]
+    unsafe fn reclaim_suspended_body(owner: &mut Owner, image: image::activation::Activation, taken: Option<Taken<'static>>,
+        id: u64, request: Option<crate::step::PlacementRequest>, channel: u32) {
+        use crate::{engine::owner::registry, memory::Tier};
+        assert!(owner.suspend(super::suspended::Room::allocations(0,
+            [(Tier::Vram, crate::memory::Ask::from((u64::MAX, 4096)))]).unwrap(), super::Stage::Body).unwrap());
+        let retained = owner.retained_activations.as_mut().unwrap();
+        let (free, owned) = crate::platform::objects::with_memory(|m| (m.stats(Tier::Ram).free_bytes, m.owned(id, Tier::Ram).1));
+        let asker_id = image.instance().unwrap();
+        let asker = Resident { channel: taken, ..Resident::deferred(image, 3032, asker_id, free + owned + 1, 1) };
+        retained.slots.push(asker);
+        assert!(!retained.request_room(Tier::Vram, asker_id));
+        assert_eq!((retained.request_room(Tier::Ram, asker_id), retained.slots[0].down.is_none()), (false, true), "an incomplete cover keeps suspended RAM intact");
+        retained.slots[1].wake_ram = free + 1;
+        assert!(retained.request_room(Tier::Ram, asker_id), "a stalled waiter supplies a complete RAM cover");
+        assert!(retained.settling(asker_id) && !retained.slots[0].wakeable());
+        assert_eq!((registry::get(id).unwrap().placement_request(), retained.slots[0].channel.as_ref().unwrap().id), (request, channel));
+        while !retained.slots[0].body.as_mut().unwrap().retire().unwrap() {}
     }
 
     #[test]

@@ -107,7 +107,8 @@ impl Resident {
     /// pipeline wakes it over whatever its park retained (`take_wake`).
     pub(crate) fn wakeable(&self) -> bool {
         if let Some(pause) = &self.suspended {
-            return pause.room.admission(None).map_or(true, |a| a == ResourcePlan::Ready);
+            return self.down.is_none()
+                && pause.room.admission(None).map_or(true, |a| a == ResourcePlan::Ready);
         }
         self.down.is_none() && self.shrinking.is_none()
             && self.operation.is_none()
@@ -124,6 +125,14 @@ impl Resident {
         self.acceptance.is_none()
             && self.code.as_ref().is_none_or(|code| code.parked())
             && self.resources.as_ref().is_none_or(|resources| resources.parked_state())
+    }
+    /// A quiet room wait with no resource state can restart from its Image.
+    /// A completed Code can return the Body's joined channel before unmapping.
+    fn suspended_ram_donor(&self) -> bool {
+        self.suspended.as_ref().is_some_and(|pause|
+            matches!(pause.room.admission(None), Ok(ResourcePlan::NeedsRoom(_) | ResourcePlan::Retain(_))))
+            && self.resources.is_none() && self.acceptance.is_none() && self.growth.is_none()
+            && (self.upload.is_none() || self.code.as_ref().is_some_and(|code| code.completed_step().is_ok()))
     }
     /// Start an owner over its original Image, with no stage or channel.
     /// A pressure eviction supplies the RAM held for its wake; a quiet
@@ -203,6 +212,10 @@ impl Resident {
             },
         )? };
         let mut budget = host != instance.accounting().host;
+        if self.suspended.is_some() {
+            if instance.engine.prefix.enabled() { return Ok((progress, budget)); }
+            return self.evict_ram(space).map(|progress| (progress, budget || self.down.is_none()));
+        }
         if self.shrinking.is_none() && self.operation.is_none() && !self.growing {
             if let Some(resources) = self.resources.as_mut() {
                 if resources.reclaim_unused(space, instance)? { instance.engine.planned_slot = None; budget = true; }
@@ -556,6 +569,9 @@ impl Resident {
         // What the wake will need back, measured before the first stage
         // sheds anything; an eviction spans passes.
         if self.wake_ram == 0 {
+            if self.suspended.is_some() {
+                self.next = self.next.max(self.body.as_ref().map_or(Ok(0), Body::next_step_id)?);
+            }
             self.wake_ram = self.body.as_ref().map_or(Ok::<u64, Error>(0), |body| {
                 if body.is_native() {
                     Ok(body.staging_room_asks()?.map(|(_, ask)| ask.bytes).sum())
@@ -563,18 +579,21 @@ impl Resident {
             })?
                 .saturating_add(self.resources.as_ref().map_or(0, Resources::retained_state_bytes));
         }
-        // A refused cold Code constructor left the original joined Body
-        // Step open. Drain that exact work before retiring any tensor or RAM.
-        if let Some(code) = self.code.as_mut().filter(|code| code.unposted_capacity()) {
+        // A refused Code constructor or a suspended admission left the joined
+        // Body Step open. Drain it before retiring any tensor or RAM.
+        if let Some(code) = self.code.as_mut().filter(|code| code.unposted_capacity() || self.suspended.is_some()) {
             if self.channel.is_none() {
                 let body = self.body.as_mut().ok_or(Error::State)?;
-                let Some(channel) = code.drain_refused(body, &mut self.next)? else {
+                let Some(channel) = code.drain_body(body, &mut self.next)? else {
                     return Ok(true);
                 };
                 self.channel = Some(channel);
             }
         }
         // The same Down as a pressure park (`retire_stages`), then the body.
+        if self.suspended.is_some() {
+            if let Some(model) = self.code.as_ref().and_then(|code| code.model().ok()) { model.retire(); }
+        }
         if !self.retire_stages(space, false)? {
             return Ok(true);
         }
@@ -587,6 +606,9 @@ impl Resident {
         }
         if self.image.graph().is_some() {
             self.image.retire_graph_context()?;
+        }
+        if let Some(pause) = self.suspended.as_mut() {
+            pause.restart_body();
         }
         crate::engine::owner::registry::get(self.instance)?.prefix_ram_grant = 0;
         self.down = None;
@@ -765,7 +787,7 @@ impl Retained {
             owner.upload.is_some(), owner.code.is_some(),
         );
         for i in 0..self.slots.len() {
-            if self.slots[i].suspended.is_some() { continue; }
+            if self.slots[i].suspended.is_some() && self.slots[i].down != Some(Down::Evicting) { continue; }
             let exclude = (*self.slots.as_ptr().add(i)).instance;
             // What this owner's stages allocate is its Instance's (the ledger).
             let previous = unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(exclude)) };
@@ -1148,7 +1170,7 @@ impl Retained {
         let records_short =
             crate::platform::objects::with_memory(|m| m.occupancy().1) < RECORD_RESERVE;
         let candidate = |index, owner: &Resident| {
-            if owner.suspended.is_some() || owner.instance == exclude
+            if (owner.suspended.is_some() && (tier != crate::memory::Tier::Ram || !owner.suspended_ram_donor())) || owner.instance == exclude
                 || owner.operation.is_some()
                 || owner.growing
                 || (owner.down == Some(Down::Retiring))
@@ -1160,6 +1182,9 @@ impl Retained {
                 return None;
             };
             if !instance.engine.prefix.is_idle() {
+                return None;
+            }
+            if owner.suspended.is_some() && (instance.holds_requests() || instance.step_in_flight()) {
                 return None;
             }
             // An overdue wake drains RAM donors too: capped weight tails can
@@ -1189,7 +1214,7 @@ impl Retained {
                 candidate(index, owner)?;
                 let id = owner.instance;
                 let instance = crate::engine::owner::registry::get(id).ok()?;
-                (matches!(instance.state(), crate::InstanceState::Ready | crate::InstanceState::Drained | crate::InstanceState::Retained)
+                ((owner.suspended.is_some() || matches!(instance.state(), crate::InstanceState::Ready | crate::InstanceState::Drained | crate::InstanceState::Retained))
                     && (overdue || !instance.holds_requests() && instance.pending_state_tokens() == 0))
                     .then(|| crate::platform::objects::with_memory(|m| m.owned(id, tier).1))
             }).fold(crate::platform::objects::with_memory(|m| m.stats(tier).free_bytes), u64::saturating_add);
@@ -1229,6 +1254,9 @@ impl Retained {
                         owner.down = Some(Down::Draining);
                         return true;
                     }
+                } else if owner.suspended.is_some() {
+                    owner.down = Some(Down::Evicting);
+                    return true;
                 } else if instance.state() == crate::InstanceState::Retained
                     && !instance.step_in_flight() && owner.upload.is_none() && owner.stages_parked()
                 {
@@ -1307,8 +1335,8 @@ impl Retained {
     pub(crate) unsafe fn reclaim_suspended(&mut self) -> bool {
         // Select the head before testing room. A fitting earlier wake must
         // not quiesce live neighbours on behalf of a later blocked Image.
-        let waiting = self.slots.iter().filter(|o| o.suspended.is_some()
-            || o.wakeable() && super::request(o).is_some_and(|r| r.resident))
+        let waiting = self.slots.iter().filter(|o| o.down.is_none() && (o.suspended.is_some()
+            || o.wakeable() && super::request(o).is_some_and(|r| r.resident)))
             .filter_map(|o| super::waiting(o.instance));
         // In-share wakes first (`budget::wake_next_within`): a wake over
         // its published share must not hold the floor's wakes behind it.
@@ -1354,7 +1382,12 @@ impl Retained {
             } else {
                 crate::InstanceState::Restoring
             };
-            return Ok(self.slots.remove(index));
+            let owner = self.slots.remove(index);
+            unsafe {
+                crate::platform::objects::with_memory(|m| { let _ = m.hold(instance, owner.wake_ram); });
+                self.write_shares();
+            }
+            return Ok(owner);
         }
         // Body takes the Image's returned reader and its next_step. A RAM
         // refusal can leave this cursor behind a later resident ticket even
