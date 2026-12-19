@@ -26,7 +26,8 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
     mut emit: impl FnMut(usize, u32, u64, u64) -> Result<()>,
 ) -> Result<(usize, usize)> {
     let missed = p.misses.len();
-    let share = missed * join.pcie as usize >> 8;
+    // Nearest-integer share: a small miss set must not floor to zero fetches.
+    let share = (missed * join.pcie as usize + 128) >> 8;
     let room = p.room.min(join.room as usize);
     let (mut cpu, mut fetches) = (missed, 0);
     if missed != 0 {
@@ -243,7 +244,7 @@ mod tests {
             ([3, 2, 1, 0], 256, 1, &[0][..], [Target::Probe; 8], [1; 8], false),
             ([7, 4, 6, 5], 256, 4, &[7, 4, 6, 5][..], [Target::Probe; 8], [1; 8], false),
             ([0, 1, 2, 3], 0, 4, &[][..], [Target::Probe; 8], [1; 8], false),
-            ([0, 1, 2, 3], 128, 4, &[0, 1][..], [Target::Probe, Target::Probe, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu], [1; 8], false),
+            ([0, 1, 2, 3], 96, 4, &[0, 1][..], [Target::Probe, Target::Probe, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu, Target::Cpu], [1; 8], false),
             ([7, 4, 6, 5], 128, 1, &[4][..], [Target::Probe; 8], [0, 0, 0, 0, 6, 1, 1, 4], false),
             ([3, 2, 1, 0], 256, 0, &[][..], [Target::Probe; 8], [6, 4, 1, 1, 0, 0, 0, 0], false),
             ([0, 1, 2, 3], 128, 4, &[3, 0][..], [Target::Probe; 8], [6, 4, 1, 1, 0, 0, 0, 0], true),

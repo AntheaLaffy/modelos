@@ -60,7 +60,7 @@ impl Tables<'_> {
                     available += 1;
                 }
             }
-            let quota = available.min(misses * table.pcie as usize >> 8).min(table.room as usize);
+            let quota = available.min((misses * table.pcie as usize + 128) >> 8).min(table.room as usize);
             let key = |e: u32| (self.counts[e as usize], e);
             let cutoff = (quota != 0).then(|| {
                 let (_, expert, _) = self.offsets[..available]
@@ -171,7 +171,7 @@ mod tests {
             for pcie in [0, 64, 128, 256] { for room in 0..=4 {
                 let table = Table { strategy, split: &[Target::Probe; 4], pcie, room };
                 let s = t.build(&ids, 1, table, false).unwrap();
-                let selected = (4 * pcie as usize >> 8).min(room as usize);
+                let selected = ((4 * pcie as usize + 128) >> 8).min(room as usize);
                 assert_eq!((s.gpu_experts, s.gpu_rows), (selected, [0, 501, 509, 511, 512][selected]));
                 assert_eq!(&t.order[selected..s.experts], &(0..(4 - selected) as u32).rev().collect::<std::vec::Vec<_>>());
                 assert_eq!(&t.order[..selected], &((4 - selected) as u32..4).collect::<std::vec::Vec<_>>());
