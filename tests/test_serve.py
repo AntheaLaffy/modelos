@@ -249,7 +249,7 @@ class ServeSmokeTests(unittest.TestCase):
 
 
 @contextmanager
-def serving_endpoint(leak=False, broken=None, cors=None, ids=('a', 'b')):
+def serving_endpoint(leak=False, broken=None, cors=None, ids=('a', 'b'), response_origin='*'):
     """A small OpenAI-style endpoint; `leak` pins an active request, `broken` answers 500 for that model."""
     class Handler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
@@ -258,6 +258,8 @@ def serving_endpoint(leak=False, broken=None, cors=None, ids=('a', 'b')):
             self.send_response(status)
             self.send_header('Content-Type', media)
             self.send_header('Content-Length', str(len(body)))
+            if self.command != 'OPTIONS' and self.headers.get('Origin') and response_origin is not None:
+                self.send_header('Access-Control-Allow-Origin', response_origin)
             for key, value in headers.items():
                 self.send_header(key.replace('_', '-'), value)
             self.end_headers()
@@ -341,6 +343,20 @@ class ServeProductionTests(unittest.TestCase):
                 preflight = next(row for row in result['production'] if row['capability'] == 'cors_preflight')
                 self.assertEqual((code, preflight['status']), (0, 'pass') if allowed else (1, 'fail'), result)
                 self.assertTrue(all(row['pass_'] for row in result['checks']))
+
+    def test_cors_checks_the_completion_response_after_successful_preflight(self):
+        for origin, allowed in (('*', True), ('https://client.example', True),
+                                (None, False), ('https://other.example', False)):
+            with self.subTest(origin=origin), serving_endpoint(response_origin=origin) as url:
+                code, result = self.run_smoke(url, '--production')
+                preflight = next(row for row in result['production'] if row['capability'] == 'cors_preflight')
+                self.assertEqual((code, preflight['status']), (0, 'pass') if allowed else (1, 'fail'), result)
+                self.assertTrue(all(row['pass_'] for row in result['checks']))
+                if not allowed:
+                    self.assertIn('Completion response does not allow the requested origin', preflight['error'])
+        with serving_endpoint(response_origin=None) as url:
+            code, result = self.run_smoke(url)
+        self.assertEqual(code, 0, result)
 
     def test_soak_reports_percentiles_for_every_model_and_fails_on_leak_or_5xx(self):
         for count in (2, 5, 10):

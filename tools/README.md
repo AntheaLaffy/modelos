@@ -307,7 +307,10 @@ CORS preflight, an omitted `max_tokens`, `[{"type":"text",...}]` content parts,
 The preflight requires an allow-origin matching the sent origin (or `*`),
 explicit permission for `Authorization`, and permission for `Content-Type`
 (explicitly or through `*`). It covers requests without cookies; credentialed
-browser requests are outside this check. An HTTP 4xx refusal is recorded as
+browser requests are outside this check. After preflight succeeds, a completion
+request sends the same `Origin` and requires an allow-origin matching it (or
+`*`) on the response too; valid preflight headers alone do not let a browser
+read the completion. An HTTP 4xx refusal is recorded as
 `skip`; any other failure fails the run.
 `--soak-seconds N` streams concurrently (`--concurrency`, default 4 for a soak)
 over every id in `/v1/models`, aborting every fifth visit to each model mid-flight.

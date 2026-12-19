@@ -280,6 +280,12 @@ def verify(args):
             require('authorization' in allowed, 'Preflight must explicitly allow Authorization')
             require('content-type' in allowed or '*' in allowed,
                     'Preflight does not allow Content-Type')
+        with request(args.url, '/v1/chat/completions', args.timeout,
+                     dict(model=selected, messages=[dict(role='user', content=args.prompt)],
+                          max_tokens=args.max_tokens, temperature=0), headers={'Origin': headers['Origin']}) as reply:
+            require(reply.headers.get('Access-Control-Allow-Origin') in ('*', headers['Origin']),
+                    'Completion response does not allow the requested origin')
+            completion(reply)
 
     def tool_round_trip():
         tool = dict(type='function', function=dict(name='add', description='Add two integers', parameters=dict(
