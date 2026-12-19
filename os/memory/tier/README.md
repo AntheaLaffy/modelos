@@ -21,7 +21,11 @@ these owner-maintained facts instead of observing every Expert again.
 Assignment claims the fitting Expert prefix once, fixing its retained atomic
 slot table and required reads before publishing the source request. Capacity
 leaves that prefix pinned; completion or drained cancellation releases the same
-table. Replacement exhausts unused slots by draw and scan before considering
+table. Assignment first protects cached keys throughout the requested batch,
+so an earlier miss cannot evict a later hit and trigger a redundant disk read.
+If the full request cannot fit, those temporary reservations return to the
+clock so the fitting prefix still progresses; unclaimed hits retain no pin.
+Replacement exhausts unused slots by draw and scan before considering
 released blobs, so a missed random draw cannot discard a warm Expert while an
 empty slot remains. Keep handling shares one usable/kept clock count between
 cursor limiting and surplus return.
