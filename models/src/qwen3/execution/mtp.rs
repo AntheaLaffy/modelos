@@ -131,6 +131,14 @@ impl<'a> MtpRound<'a> {
         }
     }
 }
+trait SplitCopies { fn split_copies(&mut self, uploads: usize, hidden: usize, head: usize, logits: usize, sampled_rows: u64); }
+impl SplitCopies for modelos_core::model::graph::TemplateKey {
+    /// Copy phases run at different graph points, so equal totals with different splits must not share a template.
+    /// Bits of the last dimension: copies 0..16 (bounded by `copy_ports`), uploads 16..32, sampled rows 32..48, 5 bits each for hidden, head, logits.
+    fn split_copies(&mut self, uploads: usize, hidden: usize, head: usize, logits: usize, sampled_rows: u64) {
+        self.dimensions[ROWS + 3] |= (uploads as u64) << 16 | sampled_rows << 32 | (hidden as u64) << 48 | (head as u64) << 53 | (logits as u64) << 58;
+    }
+}
 pub(crate) struct Flight<'a> {
     pub(super) round: MtpRound<'a>,
     rounds: Rounds<'a>,
@@ -518,7 +526,8 @@ impl<'a> Binding<'a> {
                 }
             }
             let mut key = round.template_key(&core::array::from_fn(|i| drafts[i][0].as_ref().map_or(0, |d| d.0.scratch.layout.rows())), target.inputs.summary.blocks, target.inputs.summary.partition, count);
-            key.dimensions[ROWS + 3] |= sampled_rows << 32;
+            let [hidden, head] = target_ports.phases();
+            key.split_copies(uploads.len(), hidden, head, logits_ports.len(), sampled_rows);
             key.dimensions[ROWS + 1] = prompt_shape.map_or(0, |(chunks, conv)| u64::from(chunks) | (u64::from(conv) << 32));
             key.dimensions[ROWS + 2] |= u64::from(rounds.layout.kv_tokens()) << 32;
             let port_operands = core::slice::from_raw_parts(copy_cpu, count);
@@ -842,9 +851,10 @@ mod tests {
         assert_eq!(first.template_key(&[16; ROWS], 1, false, 100), original);
         first.states[0].previous = 0;
         assert_ne!(first.template_key(&[16; ROWS], 1, false, 100), original);
+        let key = |u, h, p, l| { let mut k = original.clone(); k.split_copies(u, h, p, l, 0); k };
+        assert!([(2, 2, 0, 0), (3, 0, 1, 0), (3, 1, 0, 1)].into_iter().all(|(u, h, p, l)| key(u, h, p, l) != key(3, 1, 0, 0)));
         let mut fresh = round(&batch, 1, 2, 9);
-        fresh.work[0].position = 0;
-        fresh.passes = 1;
+        (fresh.work[0].position, fresh.passes) = (0, 1);
         let initialized = fresh.template_key(&[16; ROWS], 1, false, 100);
         fresh.work[0].handle.slot = 5;
         assert_eq!(fresh.template_key(&[16; ROWS], 1, false, 100), initialized, "fresh clears bind their physical rows");
@@ -877,7 +887,6 @@ mod tests {
         assert_ne!(r.template_key(&[1; ROWS], 1, false, 100), r.template_key(&[16; ROWS], 1, false, 100));
         assert_ne!(r.template_key(&[16; ROWS], 1, false, 100), r.template_key(&[128; ROWS], 1, false, 100));
     }
-
     #[test]
     fn target_only_prompt_shapes_keep_the_request_count() {
         let pair = [input(0); 2];

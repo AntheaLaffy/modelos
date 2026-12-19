@@ -90,6 +90,8 @@ pub struct CopyPorts<'a> {
     head: Range<usize>,
 }
 impl CopyPorts<'_> {
+    /// Lengths of the hidden-save and head-gather phases, which sit at different graph points.
+    pub fn phases(&self) -> [usize; 2] { [self.hidden.len(), self.head.len()] }
     fn emit(&self, range: Range<usize>, sink: &mut impl FnMut(Step<'_>, &mut dyn Iterator<Item = (usize, u16, u64, u64)>, Option<usize>) -> Result<()>) -> Result<()> {
         for port in range {
             let CopyOperands { source, destination, bytes } = self.operands[port];
@@ -149,11 +151,20 @@ impl Wave<'_, '_> {
                     bytes: (u64::from(self.inputs.summary.rows) * bytes) as u32 })?;
             }
             let mut row = 0;
+            let hidden_start = count;
             for q in self.inputs.requests {
                 let verifying = self.inputs.verification.is_some();
                 let index = row + if verifying { 0 } else { q.tokens - 1 };
-                write(CopyOperands { source: hidden.address() + u64::from(index) * bytes,
-                    destination: self.state_layout.mtp_hidden(self.state, q.slot - 1, 0).address(), bytes: (u64::from(if verifying { q.tokens } else { 1 }) * bytes) as u32 })?;
+                let copy = CopyOperands { source: hidden.address() + u64::from(index) * bytes,
+                    destination: self.state_layout.mtp_hidden(self.state, q.slot - 1, 0).address(), bytes: (u64::from(if verifying { q.tokens } else { 1 }) * bytes) as u32 };
+                // Adjacent rows with adjacent destination slots share one COPY and its acquire.
+                if count > hidden_start && { let p = unsafe { storage[count - 1].assume_init_ref() };
+                    p.source + u64::from(p.bytes) == copy.source && p.destination + u64::from(p.bytes) == copy.destination } {
+                    unsafe { storage[count - 1].assume_init_mut() }.bytes += copy.bytes;
+                } else {
+                    storage[count].write(copy);
+                    count += 1;
+                }
                 row += q.tokens;
             }
         }
