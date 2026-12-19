@@ -251,12 +251,17 @@ impl WeightReader {
             port.write(device);
         }
         let devices = core::slice::from_raw_parts_mut(ports.as_mut_ptr().cast(), self.disk.devices.len());
-        let before = step.busy().copy_ns;
-        let result = step.poll(devices);
-        self.timing.busy_ns_sum = self.timing.busy_ns_sum.saturating_add(step.busy().copy_ns - before);
-        result?;
-        let start = crate::platform::envelope::now_ns();
-        let landed = self.lanes.landed(&step.step)?;
+        // A read already fenced by an earlier pass needs no new device scan.
+        let mut start = crate::platform::envelope::now_ns();
+        let mut landed = self.lanes.landed(&step.step)?;
+        if landed.is_none() {
+            let before = step.busy().copy_ns;
+            let result = step.poll(devices);
+            self.timing.busy_ns_sum = self.timing.busy_ns_sum.saturating_add(step.busy().copy_ns - before);
+            result?;
+            start = crate::platform::envelope::now_ns();
+            landed = self.lanes.landed(&step.step)?;
+        }
         if let Some((_, bytes)) = landed {
             self.timing.copy_ns = self.timing.copy_ns
                 .saturating_add(crate::platform::envelope::now_ns().saturating_sub(start));
