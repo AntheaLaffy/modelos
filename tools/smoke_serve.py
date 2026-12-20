@@ -112,7 +112,8 @@ def stream(reply, disconnect=False, usage=False, marks=None):
         row = json.loads(data)
         if usage and reason is not None and isinstance(row, dict) and row.get('choices') == []:
             counts = row.get('usage')
-            require(isinstance(counts, dict) and isinstance(counts.get('completion_tokens'), int),
+            require(isinstance(counts, dict) and type(counts.get('completion_tokens')) is int
+                    and counts['completion_tokens'] >= 0,
                     'Invalid SSE usage chunk')
             continue
         selected = choice(row)

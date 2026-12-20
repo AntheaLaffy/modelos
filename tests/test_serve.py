@@ -211,6 +211,18 @@ class ServeSmokeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'before client disconnect'):
                 stream(reply, disconnect=True)
 
+    def test_stream_usage_requires_a_nonnegative_integer_token_count(self):
+        for count in (0, 2, -1, True, False, None, 2.5, '2'):
+            body = (sse_chunk('4') + sse_chunk(reason='stop') + b'data: '
+                    + json.dumps(dict(choices=[], usage=dict(completion_tokens=count))).encode()
+                    + b'\n\ndata: [DONE]\n\n')
+            with self.subTest(count=count), wire_reply(body) as reply:
+                if type(count) is int and count >= 0:
+                    self.assertEqual(stream(reply, usage=True)['usage']['completion_tokens'], count)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'Invalid SSE usage chunk'):
+                        stream(reply, usage=True)
+
     def test_json_completion_requires_text_and_a_terminal_reason(self):
         row = dict(object='chat.completion', choices=[dict(index=0, message=dict(content='4'), finish_reason='stop')])
         with wire_reply(json.dumps(row).encode(), 'application/json') as reply:
@@ -255,7 +267,7 @@ class ServeSmokeTests(unittest.TestCase):
 
 
 @contextmanager
-def serving_endpoint(leak=False, broken=None, cors=None, ids=('a', 'b'), response_origin='*'):
+def serving_endpoint(leak=False, broken=None, cors=None, ids=('a', 'b'), response_origin='*', completion_tokens=2):
     """A small OpenAI-style endpoint; `leak` pins an active request, `broken` answers 500 for that model."""
     class Handler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
@@ -292,7 +304,7 @@ def serving_endpoint(leak=False, broken=None, cors=None, ids=('a', 'b'), respons
                     dict(index=0, message=message, finish_reason=reason)])).encode())
             rows = [sse_chunk('4'), sse_chunk('4'), sse_chunk(reason='stop')]
             if body.get('stream_options'):
-                rows.append(b'data: ' + json.dumps(dict(choices=[], usage=dict(completion_tokens=2))).encode() + b'\n\n')
+                rows.append(b'data: ' + json.dumps(dict(choices=[], usage=dict(completion_tokens=completion_tokens))).encode() + b'\n\n')
             payload = b''.join(rows) + b'data: [DONE]\n\n'
             try:
                 self.send(200, payload, 'text/event-stream')
@@ -349,6 +361,18 @@ class ServeProductionTests(unittest.TestCase):
                 preflight = next(row for row in result['production'] if row['capability'] == 'cors_preflight')
                 self.assertEqual((code, preflight['status']), (0, 'pass') if allowed else (1, 'fail'), result)
                 self.assertTrue(all(row['pass_'] for row in result['checks']))
+
+    def test_invalid_usage_fails_production_and_soak_without_counting_tokens(self):
+        for count in (-1, True):
+            with self.subTest(count=count), serving_endpoint(completion_tokens=count) as url:
+                code, result = self.run_smoke(url, '--production', '--soak-seconds', '1')
+                usage = next(row for row in result['production'] if row['capability'] == 'stream_usage')
+                self.assertEqual((code, usage['status']), (1, 'fail'), result)
+                self.assertIn('Invalid SSE usage chunk', usage['error'])
+                self.assertTrue(all(row['pass_'] for row in result['checks']))
+                self.assertEqual(result['soak']['tokens'], 0)
+                self.assertTrue(all(row['failed'] and not row['completed']
+                                    for row in result['soak']['models'].values()))
 
     def test_cors_checks_the_completion_response_after_successful_preflight(self):
         for origin, allowed in (('*', True), ('https://client.example', True),

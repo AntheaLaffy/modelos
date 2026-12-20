@@ -317,7 +317,9 @@ read the completion. An HTTP 4xx refusal is recorded as
 over every id in `/v1/models`, aborting every fifth visit to each model mid-flight.
 Other visits run to completion, independently of registry size. The `soak`
 object holds per-model completed/failed/disconnected counts, TTFT and TPOT
-p50/p95/p99 in ms, total tokens and tokens/s. After the drain it requires
+p50/p95/p99 in ms, total tokens and tokens/s. Streamed `completion_tokens`
+counts must be nonnegative integers (booleans are rejected) before they enter
+the totals. After the drain it requires
 `modelos_active_requests` to reach 0 on `/metrics`. Any failed request, timeout,
 HTTP 5xx, model without a completion or leaked active request exits non-zero.
 
