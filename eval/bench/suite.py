@@ -5,6 +5,7 @@ Run from an execution worktree: python3 eval/bench/suite.py --out /absolute/new-
 Budget censoring is recorded separately from completing the frozen experiment.
 """
 import argparse
+from collections import Counter
 from datetime import datetime, timezone
 import fcntl
 import json
@@ -26,6 +27,7 @@ from eval.bench.stages import FIELDS as STAGE_FIELDS, SCENES as M1_SCENES, colle
 from tools.paths import paths
 
 PARTS = {"RQ1": 2700, "RQ4": 1500, "RQ2": 900, "RQ3": 900, "RQ5-M1": 900}
+SOURCE = ('os', 'models', 'kernel', 'kernels')
 BATCHES = {"RQ1-small": "RQ1", "RQ1-large": "RQ1", **{p: p for p in PARTS if p != "RQ1"}}
 ONCE = Path(os.environ.get('MODELOS_EVIDENCE', '/workspaces/modelos/evidence'))/'baseline-once'/os.environ.get('MODELOS_BASELINE_CAMPAIGN', 'remaining-20261204')
 
@@ -230,7 +232,15 @@ def hourly_jobs(batch, jobs, history):
                  ([dict(item, selection=f'flash-sessions-{n}') for n in (1, 2, 4)]
                   if item['names'] == ['agentx-flash-modelos-sessions20'] else [item])]
     revision = subprocess.check_output(['git', '-C', str(ROOT), 'log', '-1', '--format=%H', '--',
-        'os', 'models', 'kernel'], text=True).strip() if part == 'RQ1' else None
+        'os', 'models', 'kernel', 'kernels'], text=True).strip() if part == 'RQ1' else None
+    head = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
+    runner, unchanged = os.environ.get('RUNNER_NAME'), {}
+    def same_source(commit):
+        # git diff --quiet: 0 = same os/models/kernel/kernels content as HEAD, 1 = differs, 128 = unknown commit (changed)
+        if commit not in unchanged:
+            unchanged[commit] = bool(commit) and subprocess.run(['git', '-C', str(ROOT), 'diff', '--quiet',
+                commit, head, '--', *SOURCE], capture_output=True).returncode == 0
+        return unchanged[commit]
     current = {}
     candidates = []
     for item in items:
@@ -274,7 +284,11 @@ def hourly_jobs(batch, jobs, history):
                 core = 0 if 'linux-image' in name else 1 if not item.get('vendor') else 2
             else:
                 core = 0
-            return complete, core, bool(rows), last
+            # A never-passed point whose latest attempt on this runner failed on today's source orders
+            # after points whose source changed; it is still a candidate, never skipped.
+            mine = [r for r in rows if r.get('runner') in (None, runner)]
+            retry = not complete and bool(mine) and not passed(name, mine[-1]) and same_source(mine[-1].get('commit'))
+            return complete, retry, core, bool(rows), last
         if part == 'RQ1' and not item.get('vendor'):
             names = item['names']
             name = min(names, key=priority)
@@ -286,6 +300,7 @@ def hourly_jobs(batch, jobs, history):
         if part == 'RQ5-M1' and item['names'][0].startswith('rq5-') and (not item.get('vendor') or 'linux-image' in item['names'][0]):
             item = dict(item, limit_s=1740)
         order = priority(item.get('selection', item['names'][0]))
+        item = dict(item, unchanged_retry=order[1])
         if not item.get('vendor') or not order[0]:
             candidates.append((order, item))
     selected, deferred, remaining = [], [], 1740
@@ -657,7 +672,14 @@ def figure_inputs(report, history=()):
         path = Path(source)/'perf-done.json'
         data = json.loads(path.read_text()) if path.is_file() else {}
         counters = data.get('counters') or {}
+        timings = []
+        for index, window in enumerate((data.get('measurements') or {}).get('windows') or []):
+            raw = Path(source)/f'window-{index}-observed.jsonl'
+            observed = [json.loads(line) for line in raw.read_text().split('\n') if line.strip()] if raw.is_file() else []
+            timings.append(dict(label=window.get('label'), source=str(raw), requests=[{key: row.get(key) for key in
+                ('case_id', 'input_tokens', 'output_tokens', 'complete', 'ttft_ms', 'tpot_ms')} for row in observed]))
         rq5['native_counters'].append(dict(source=str(path), counters=counters, measurements=data.get('measurements'),
+            request_timings=timings,
             **{field: data.get(field) for field in ('cpu_cycles', 'threads', 'interrupts',
                 'cycle_boundary', 'thread_boundary', 'interrupt_boundary')}))
         inputs = Path(source)/'inputs.json'
@@ -814,6 +836,18 @@ def figure_numbers(report, history=()):
             if part == 'RQ1' and not row['partial'] and observed and len(observed) == n:
                 row['request_cohort'] = [[r.get(k) for k in ('case_id', 'model_id', 'due_offset_ns')] for r in observed]
             row['requests'] = dict(offered=n, complete=(n if linux.get('complete') else None) if linux else measured.get('complete'))
+
+            def validity(observed):
+                # Token IDs beside the timing, so an all-zero or one-token stream reads differently from a good one.
+                ids = [t for r in observed for t in (r.get('output_ids') or []) if isinstance(t, int) and not isinstance(t, bool)]
+                counts = Counter(ids)
+                return dict(requests_with_ids=sum(bool(r.get('output_ids')) for r in observed),
+                    complete_requests=sum(bool(r.get('complete')) for r in observed), output_tokens=len(ids),
+                    zero_id_fraction=counts[0]/len(ids) if ids else None, distinct_ids=len(counts),
+                    most_common_id_fraction=max(counts.values())/len(ids) if ids else None,
+                    source=str(raw) if raw.is_file() else None,
+                    boundary='Token IDs the client received for this point; recorded beside its timing, never a pass condition')
+            row['output_validity'] = validity(observed)
             if linux:
                 for key in ('ttft', 'tpot'):
                     samples(key+'_ms', [r[key+'_ns']/1e6 for r in linux.get('requests') or []
@@ -824,7 +858,10 @@ def figure_numbers(report, history=()):
                 if p50 is not None or p99 is not None:
                     values = sorted(r[metric+'_ms'] for r in observed if r.get(metric+'_ms') is not None)
                     median = (values[(len(values)-1)//2]+values[len(values)//2])/2 if values and len(values) == n else None
-                    metrics[metric+'_ms'] = dict(median=median, p50=p50, p99=p99, n=n, unit='ms',
+                    # The client ranks TTFT and complete latency over every offer (no first token
+                    # ranks as infinite) but TPOT only over completed requests, so its basis can be below n.
+                    basis = n if metric != 'tpot' else len(values) if observed else None
+                    metrics[metric+'_ms'] = dict(median=median, p50=p50, p99=p99, n=n, samples=basis, unit='ms',
                         boundary=measured.get('dispatch_boundary', measured.get('boundary')), source=source)
             samples('cached_input_tokens', [r['cached_input_tokens'] for r in observed
                 if r.get('cached_input_tokens') is not None], 'tokens',
@@ -853,6 +890,18 @@ def figure_numbers(report, history=()):
             if 'cached_input_tokens' not in metrics:
                 samples('cached_input_tokens', [r.get('cached_input_tokens') for r in breakdown], 'tokens',
                     'Guest committed prefix tokens at the first Request submit; joined by trace_id', row['source'])
+            # Prefix reuse as docs/numbers.md number 8 reports it: cached over prompt tokens.
+            pairs = [(r['cached_input_tokens'], r.get('input_tokens')) for r in observed
+                     if r.get('cached_input_tokens') is not None]
+            if not pairs:
+                pairs = [(r['cached_input_tokens'], requests[(r.get('case_id'), r.get('request_index'))].get('input_tokens'))
+                         for r in breakdown if r.get('cached_input_tokens') is not None]
+            pairs = [(c, t) for c, t in pairs if isinstance(c, int) and isinstance(t, int)
+                     and not isinstance(c, bool) and not isinstance(t, bool) and t > 0]
+            if pairs:
+                scalar('prefix_reuse_share', sum(c for c, _ in pairs)/sum(t for _, t in pairs), 'fraction', len(pairs),
+                       'Sum of cached input tokens over sum of prompt tokens, requests with both observed; '
+                       'independent-request scenes have no cross-turn prefix by construction', source)
             closed = (perf.get('closed') or {}).get('closed_loops', [])
             samples('ttft_ms', [r['client_ttft_s']*1000 for r in closed if r.get('client_ttft_s') is not None],
                 'ms', 'Closed batch send to first token; one observation per batch repeat', row['source'])
@@ -911,7 +960,8 @@ def figure_numbers(report, history=()):
                     if metrics:
                         rows.append(dict({k: v for k, v in row.items() if k not in ('measurements', 'jobs')},
                             point=label.replace('-modelos-sample20', '-'+model), model=model,
-                            metrics=metrics, requests=dict(offered=len(members), complete=sum(bool(r.get('complete')) for r in members))))
+                            metrics=metrics, requests=dict(offered=len(members), complete=sum(bool(r.get('complete')) for r in members)),
+                            output_validity=validity(members)))
         return rows
 
     numbers = []
@@ -1004,7 +1054,35 @@ def figure_numbers(report, history=()):
                     same_corpus=Path(best.get('corpus') or '').name == Path(row.get('corpus') or '').name)
         row['baseline_selection'] = ('Existing receipts only; lowest latency or cost, highest attainment/capacity/throughput per metric; '
             'RQ2 matches model and decision mechanism; original corpora, boundaries and same_corpus are retained. Other RQs also match point family, corpus basename and SLO scale. Empty means no measured matching baseline.')
+    for row in numbers:
+        row.setdefault('previous', None if row.get('related_mechanism') else previous_reading(row, report, history))
     report['figure_numbers'] = numbers
+
+
+def previous_reading(row, report, history):
+    """This point's latest earlier row on this runner, as numbers only; never a verdict."""
+    for prior in reversed(history):
+        if prior.get('runner') != report.get('runner') or not prior.get('commit'):
+            continue
+        match = next((r for r in prior.get('figure_numbers', []) if (r.get('point'), r.get('scene')) == (row['point'], row['scene'])
+            and not r.get('related_mechanism') and Path(r.get('corpus') or '').name == Path(row.get('corpus') or '').name
+            and (r.get('requests') or {}).get('offered') == (row.get('requests') or {}).get('offered')), None)
+        if match is None:
+            continue
+        # git diff --quiet: 0 = same os/models/kernel/kernels content, 1 = differs, 128 = commit unknown here.
+        commit = match.get('commit') or prior['commit']
+        code = subprocess.run(['git', '-C', str(ROOT), 'diff', '--quiet', commit, report['commit'], '--', *SOURCE],
+                              capture_output=True).returncode if report.get('commit') else None
+        metrics = {}
+        for key, metric in row['metrics'].items():
+            field = 'value' if 'value' in metric else 'p99' if row['part'] == 'RQ3' and key.endswith('ttft_ms') else 'p50'
+            old, new = (match.get('metrics', {}).get(key) or {}).get(field), metric.get(field)
+            if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (old, new)) and old:
+                metrics[key] = dict(field=field, previous=old, current=new, ratio=new/old)
+        return dict(commit=commit, run_id=match.get('run_id', prior.get('run_id')), job=match.get('job'), time=prior.get('time'),
+                    exitcode=match.get('exitcode'), requests=match.get('requests'), output_validity=match.get('output_validity'),
+                    source_changed={0: False, 1: True}.get(code), metrics=metrics)
+    return None
 
 
 def run_job(item, cfg, out, deadline, build):
@@ -1353,6 +1431,10 @@ def main():
             and not any(row.get('exitcode') or row.get('censored') for row in report['cpu'])
             and jobs_complete)
     save(args.out/"suite.json", report)
+    for row in report.get('figure_numbers', []):
+        for key, m in ((row.get('previous') or {}).get('metrics') or {}).items():
+            print(f"previous {row['point']} {key}.{m['field']}: {m['previous']:.6g} -> {m['current']:.6g} "
+                  f"({m['ratio']:.3f}x; source changed: {row['previous']['source_changed']})")
     print(json.dumps(report, indent=1))
     if args.dry_run:
         return int(any(j.get('status') != 'resolved'

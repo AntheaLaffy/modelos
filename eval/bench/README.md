@@ -95,8 +95,9 @@ Each hourly job retains the 30-minute ceiling, with 1740 seconds of complete
 job caps and the existing cleanup margin. `suite.py` orders missing points
 before completed receipts, core figure points before secondary variants, then
 older attempts before newer ones. RQ1 count-2/count-8 and large-model retests
-also require a successful receipt containing the latest `os`/`models`/`kernel`
-source change; earlier observations retain their original numbers and commits.
+also require a successful receipt containing the latest
+`os`/`models`/`kernel`/`kernels` source change; earlier observations retain
+their original numbers and commits.
 The least recently attempted count can therefore precede a repeatedly failing
 rate point. Fixed-share peers remain separate candidates. The four existing count-8
 kvcached, sleep1/2 and native sLLM controls join count-2 in the same RQ1 queue.
@@ -104,6 +105,22 @@ RQ1-large gives one
 large-model count the complete 1740-second cap. Small-model windows retain the
 7.6-second arrival prefix (scaled by 0.5/rate), original lengths, SLOs and model
 bindings. `rotating_points` records every original candidate.
+
+A point that has never passed and whose latest attempt on this runner failed
+on a commit with the same `os`/`models`/`kernel`/`kernels` content as HEAD
+(`git diff --quiet`) is an unchanged retry. It orders after never-passed points
+whose source changed and before completed receipts; it is still selected when
+the cap allows, never skipped, and exit status is unchanged. Each planned job
+records this as `unchanged_retry`. Index rows without a runner count for both
+runners; an unknown commit counts as changed.
+
+Each `figure_numbers` row also carries `output_validity`, read from the same
+`*-observed.jsonl` as its timing: requests with token IDs, complete requests,
+output tokens, the fraction of IDs equal to 0, distinct IDs and the share of the
+most common ID. It is a reading beside the timing, never a pass condition, and
+changes no exit status or job selection; without recorded `output_ids` the
+fractions stay null. An all-zero stream, as Flash produced in December, then
+reads differently from a good one in `results/bench/`.
 
 Hourly RQ4 runs each native W2 coordinate independently of the long W1 sample:
 300 seconds per 27B point and 420 per Flash point, inside the same slot. The
@@ -142,6 +159,17 @@ After a scene or suite repair, a failed control gets one marker named for that
 repair commit; the previous marker and raw attempt remain. No extra device slot
 is dispatched. Frozen paper files and request settings remain unchanged.
 
+Each `figure_numbers` row also carries `previous`: the latest earlier row of
+the same point, scene, corpus basename and offered request count on the same
+runner, read from `results/bench/`. Per metric it records the previous and
+current statistic (`value`, else `p50`; RQ3 TTFT uses `p99` as in baseline
+selection) and their ratio, plus the earlier commit, job, exit code, request
+counts and `source_changed` (`git diff --quiet` over `os`, `models`,
+`kernel`, `kernels`; null when that commit is unknown). The suite log prints
+one line per compared metric. It is a number beside the measurement, not a
+verdict: it changes no exit code, `batch_complete`, job selection or
+`metrics`, and figure selection does not read it.
+
 `rq1-count-2-aegaeon` runs "Aegaeon's policy, reimplemented" on the existing
 vLLM 0.30/kvcached stack, with serial logical prefill/decode phases on one GPU.
 The original count-2 requests, model IDs and SLO are shared with ModelOS. Before
@@ -177,6 +205,13 @@ build/runtime and retains requested `build_options` beside the raw job directory
 Missing inputs remain null; trace does not alter request lengths. A native RQ5
 receipt missing CPU cycles, threads or interrupts remains incomplete.
 Use the next scheduled hour to verify a change; do not dispatch another device run.
+
+Replay TTFT, TPOT and complete-latency metrics keep `n` as the offered request
+count and add `samples`, the number of values their percentiles rank. TTFT and
+complete latency rank every offer, so `samples` equals `n`; TPOT ranks only
+completed requests, so a Flash sample20 window with 2 of 5 requests complete
+reads `n=5, samples=2`. It is null when the window has no per-request rows.
+Exit status and batch completeness are unchanged.
 
 The explicit RQ3 dispatch retains its original scene definitions and point caps;
 it no longer takes an automatic main-figure window. Its existing Copy, Pages,
