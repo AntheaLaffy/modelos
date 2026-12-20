@@ -1038,6 +1038,7 @@ impl Owner {
         match result {
             Ok(true) => {
                 self.stages.set(Stage::Uploaded);
+                if let Some(timing) = &mut self.timing { timing.mark(0, envelope::role_now_ns()); }
                 if !body.is_native() { return; }
                 let upload = upload.as_ref().ok().unwrap();
                 let parts = upload.tensor_parts();
@@ -1203,6 +1204,7 @@ impl Owner {
         match result {
             Ok(true) => {
                 self.stages.set(Stage::Resourced);
+                if let Some(timing) = &mut self.timing { timing.mark(1, envelope::role_now_ns()); }
                 let resources = resources.as_ref().ok().unwrap();
                 let registry = resources.registry();
                 let windows = resources.windows().unwrap();
