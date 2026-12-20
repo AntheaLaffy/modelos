@@ -5,32 +5,37 @@ for, or run on, a GPU. Numbers marked (prior analysis) come from an analysis of
 this repository's `results/` and git history made outside the repository on
 2026-12-16; every other claim cites a line.
 
-Three pull requests carry the first steps; each is host-tested only:
+Three pull requests carried the first steps; each was host-tested only:
 
-- `fix/flash-window-policy-hooks`: gap 3 below.
-- `feat/policy-attach-at-step-boundary`: stage 1 below.
-- `feat/resident-paired-windows`: the paired-window driver in the last part.
+- `fix/flash-window-policy-hooks`: gap 3 below; merged as #150 (59bd9c93b).
+- `feat/policy-attach-at-step-boundary`: stage 1 below; merged as #151
+  (cfab7a26f).
+- `feat/resident-paired-windows`: the paired-window driver in the last part;
+  #152, closed without merge.
 
 ## What exists
 
 - A policy is an ELF shared object loaded into a running Instance
   (`os/engine/policy/loaded.rs:147-181`), attached through
   `POST /modelos/control/policy-object/<id>` (`os/server/http.rs:214`,
-  `os/server/serve.rs:794-801`). It serves six hooks
+  `os/server/serve.rs:816-823`). It serves six hooks
   (`os/policy-abi/src/lib.rs:34-39`): placement, tier, draft, Join, route, plan.
 - The design already asks for this: "new policies and kernels join a running
   system without a rebuild" (`docs/design.md:113-114`), "A policy is loaded into
   a running Instance and attached to its hooks" (`docs/design.md:154-156`),
   "Every policy goes through a table (377)" (`docs/design.md:143-146`).
-- Gap 1: `Instance::attach_policy` refuses while a Step is in flight
-  (`os/engine/objects.rs:847-849`). The owner posts the next Step in the same
-  pass that polls the last one (`os/engine/owner_loop.rs:36-65`), and the control
-  reply runs between passes (`os/engine/owner/mod.rs:203-205`), so an Instance
-  under continuous load is refused every time (reading of the code; not run).
-  Every attach in the tree attaches to an idle Instance
-  (`os/engine/owner/registry_tests.rs:400-432`, `os/server/serve_tests.rs:563-630`,
-  `eval/boot.py:436-445`). No index row has a policy-object run (prior analysis:
-  0 of 4,725).
+- Gap 1 (resolved by #151, cfab7a26f): `Instance::attach_policy` refused while
+  a Step was in flight (`os/engine/objects.rs:847-849` at `f13a0818d`). The owner
+  posts the next Step in the same pass that polls the last one
+  (`os/engine/owner_loop.rs:36-65`), and the control reply runs between passes
+  (`os/engine/owner/mod.rs:203-205`), so an Instance under continuous load was
+  refused every time (reading of the code; not run). The object is now kept and
+  `poll_step` installs it at that Step's fence (`os/engine/objects.rs:857-862`,
+  `:1631`); one unit test attaches with a Step in flight
+  (`os/engine/objects_tests/tests.rs:722`). The other attaches in the tree attach
+  to an idle Instance (`os/engine/owner/registry_tests.rs:400-432`,
+  `os/server/serve_tests.rs:550-640`, `eval/boot.py:436-445`). No index row
+  has a policy-object run (prior analysis: 0 of 4,725).
 - Gap 2: pacing (`step_baseline`, `os/engine/objects.rs:1778-1791`;
   `schedule::Table::choose`, `os/engine/policy/schedule.rs:63-84`), admission
   (`os/engine/policy/admission.rs:81-110`) and the VRAM/RAM budget
@@ -38,11 +43,11 @@ Three pull requests carry the first steps; each is host-tested only:
   object writes. Pacing alone changed in five commits recorded at
   `docs/todo.md:458` (e8609c447, 4476efb6e, 676c4d480, 4755f14af, 1353e8918),
   each needing a rebuild, a reboot and a GPU run.
-- Gap 3: `tests/support/flash_window_policy.rs` does not export
+- Gap 3, fixed by #150: `tests/support/flash_window_policy.rs` did not export
   `mos_policy_hooks`, which the loader has required since 0319f8ea7
-  (`loaded.rs:170-172`), so `flash-image-decoder --policy` refuses it with
-  "invalid policy object" (reproduced on a host build). Fixed separately in
-  `fix/flash-window-policy-hooks`.
+  (`loaded.rs:170-172`), so `flash-image-decoder --policy` refused it with
+  "invalid policy object" (reproduced on a host build). #150 added the export
+  (`tests/support/flash_window_policy.rs:19`).
 
 ## The line between the fixed base and the swappable part
 
@@ -61,8 +66,10 @@ check (`AGENTS.md:37`).
 
 1. **Install at the next Step boundary** (`feat/policy-attach-at-step-boundary`).
    An object attached while a Step is in flight is kept on the Instance and
-   installed by the next `submit_step`, after that Step's fence and before its
-   successor is sealed. The reply gains `installed`; the guest logs
+   installed by `poll_step` when the in-flight Step retires
+   (`os/engine/objects.rs:1631`), before its successor is sealed; `submit_step`
+   still installs one left waiting (`:1442`). Merged as #151. The reply gains
+   `installed`; the guest logs
    `ROLE_POLICY_INSTALLED instance= step= waited_ns=`. Record: `waited_ns` under
    load, Steps lost to the dropped prepared successor.
 2. **Pacing through the placement table.** Let `HOOK_PLACEMENT` return the Step
@@ -129,12 +136,13 @@ cost more than one Step's preparation, stage 1 is revisited before stage 2.
 ## Ranking candidates in one guest (paired windows)
 
 A swap that does not need a reboot still needs a measurement that does not
-need one. `feat/resident-paired-windows` adds `scene.paired`: one guest, one
+need one. #152 (closed, not merged) proposed `scene.paired`: one guest, one
 frozen corpus, a discarded warm-up window, A/A blocks, then A/B blocks ordered
 A B B A and B A A B. Before every window the driver drains the Instance, applies
 the arm (an exact policy-object body and/or a named policy), parks and wakes
-the Instance, and flushes prefix lookups. `eval/paired.py` reports numbers
-only.
+the Instance, and flushes prefix lookups. `eval/paired.py` would report
+numbers only. Neither `scene.paired` nor `eval/paired.py` is in the
+repository.
 
 Why one guest: in `results/index.jsonl`, the cold-boot alternation of
 `fixed450` against `auto` at one commit (820ab0e0) gives -9.65% and -9.42%
