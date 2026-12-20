@@ -13,7 +13,7 @@ use crate::{
 };
 use super::channel::Engine;
 use core::{cell::UnsafeCell, ptr};
-use self::ports::Bar;
+use self::{execution::Cursor, ports::Bar};
 const PAGE: u64 = 4096;
 /// Checked immutable producer metadata. Copying it retains no RAM/BAR owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +104,8 @@ impl Context {
     /// context, with real CPU coherence/MMU visibility; no other submitter or
     /// resource writer exists until final Channel/Device drainage or reset.
     /// A zero USERD cursor or parsed record cannot prove this precondition.
+    /// `at` is `Cursor::FRESH` after bootstrap, or the cursor a predecessor
+    /// recorded for this context; its release word lies in `ram`.
     /// The pending slice is the exact alias of its accompanying retained pin.
     /// FIFO's first two pages have one real contiguous CPU alias, not merely
     /// adjacent integers. None of the returned lifetime's resources may move.
@@ -112,6 +114,7 @@ impl Context {
         ram: &[Ram<'a>],
         doorbell: Bar<'a>,
         pending: (&'a Lease, &'a mut [Pending]),
+        at: Cursor,
     ) -> core::result::Result<Channel<'a>, (Error, Bar<'a>, (&'a Lease, &'a mut [Pending]))> {
         let valid = (|| {
             let cpu = |pa: u64, n: u64| -> Result<*mut u8> {
@@ -125,6 +128,11 @@ impl Context {
                     .cast_mut()
                     .add((pa - r.physical.address) as usize))
             };
+            if at.put as usize >= self.fifo_entries()
+                || (at != Cursor::FRESH && (at.release_pa == 0 || at.release_pa & 3 != 0))
+            {
+                return Err(Error::Invalid);
+            }
             let fifo = cpu(self.words[10], 8192)?.cast::<u64>();
             let userd = cpu(self.words[12], PAGE)?.cast::<u32>();
             let bell = doorbell
@@ -134,7 +142,12 @@ impl Context {
                 .cast_mut()
                 .add((self.words[32] - doorbell.physical.address) as usize)
                 .cast::<u32>();
-            if ptr::read_volatile(userd.add(0x8c / 4)) != 0 {
+            // Bootstrap leaves put at 0. A resumed context continues at its
+            // recorded put once the release of the Op before it reads back.
+            if ptr::read_volatile(userd.add(0x8c / 4)) != at.put
+                || (at != Cursor::FRESH
+                    && ptr::read_volatile(cpu(at.release_pa, 4)?.cast::<u32>()) != at.release_value)
+            {
                 return Err(Error::Busy);
             }
             Ok(Aliases {
