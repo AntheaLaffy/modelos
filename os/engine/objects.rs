@@ -478,6 +478,43 @@ impl<'a> InstanceWorkspace<'a> {
     }
 }
 
+/// Zero means no such update. The registration starts with generation one.
+/// Remember the last event of each kind without retaining unbounded history.
+pub(crate) struct Updates {
+    pub latest: u64,
+    pub active: u64,
+    pub queued: u64,
+    pub superseded: u64,
+    pub failed: u64,
+    pub rolled_back: u64,
+    pub migrated: bool,
+    pub previous: u64,
+    backup: Option<(alloc::boxed::Box<crate::policy::loaded::Policy>, crate::policy::abi::Placement, bool)>,
+}
+
+impl Updates {
+    fn new() -> Self {
+        Self {
+            latest: 1, active: 1, queued: 0, superseded: 0, failed: 0, rolled_back: 0,
+            migrated: false, previous: 0, backup: None,
+        }
+    }
+    fn issue(&mut self) -> Result<u64> {
+        self.latest = self.latest.checked_add(1).ok_or(Error::Capacity)?;
+        Ok(self.latest)
+    }
+    /// A policy rollback must not undo a newer operator setting.
+    pub(crate) fn reconfigure(&mut self, table: crate::policy::abi::Placement) {
+        if let Some((_, saved, _)) = &mut self.backup {
+            *saved = table;
+        }
+    }
+    pub(crate) fn rejected(&mut self) -> Result<()> {
+        self.failed = self.issue()?;
+        Ok(())
+    }
+}
+
 /// One loaded Image, owning the engine and all request resources.
 pub struct Instance<'a> {
     instance: u64,
@@ -486,6 +523,10 @@ pub struct Instance<'a> {
     pub(crate) state: InstanceState,
     pub(in crate::engine) placement: Option<crate::step::PlacementRequest>,
     pub(crate) policy: Policy,
+    /// The operator's placement survives a wake. The loaded object's learned
+    /// output belongs to the current binding and stays in the engine.
+    pub(crate) configured_placement: crate::policy::abi::Placement,
+    pub(crate) limits: crate::tuning::Limits,
     /// What the owner has measured of this Instance's Steps. Empty means
     /// nothing is measured yet, so no route is chosen.
     pub(crate) tier: crate::engine::policy::abi::Tier,
@@ -496,6 +537,7 @@ pub struct Instance<'a> {
     /// runs on a token path.
     pub(crate) loaded: alloc::boxed::Box<crate::engine::policy::loaded::Policy>,
     pub(crate) policy_inputs: crate::engine::policy::loaded::Inputs,
+    pub(crate) updates: Updates,
     /// An object attached while a Step was in flight, and the owner time it
     /// was attached: `poll_step` installs it when that Step retires, and
     /// `submit_step` installs one still waiting before it seals a Step.
@@ -572,6 +614,9 @@ impl<'a> Instance<'a> {
         let _ = (label, error);
         self.placement = None;
         self.engine.discard_step();
+        if self.pending_policy.take().is_some() {
+            self.updates.failed = core::mem::take(&mut self.updates.queued);
+        }
         for r in self.requests.iter_mut().flatten() {
             if !matches!(r.state, RequestState::Done | RequestState::Cancelled) {
                 r.state = RequestState::Cancelling;
@@ -611,6 +656,7 @@ impl<'a> Instance<'a> {
         engine.bind_batch_storage(workspace.posted.as_mut_ptr(), workspace.requests.len());
         engine.set_placement(policy.placement());
         core::ptr::addr_of_mut!((*storage).instance).write(instance);
+        core::ptr::addr_of_mut!((*storage).limits).write(crate::tuning::Limits::new(image.bounds));
         core::ptr::addr_of_mut!((*storage).image).write(image);
         core::ptr::addr_of_mut!((*storage).engine).write(engine);
         // Registration is not readiness. The Instance admits nothing until an
@@ -620,9 +666,11 @@ impl<'a> Instance<'a> {
         core::ptr::addr_of_mut!((*storage).state).write(InstanceState::Activating);
         core::ptr::addr_of_mut!((*storage).placement).write(None);
         core::ptr::addr_of_mut!((*storage).policy).write(policy);
+        core::ptr::addr_of_mut!((*storage).configured_placement).write(policy.placement());
         core::ptr::addr_of_mut!((*storage).tier).write(crate::engine::policy::abi::Tier::default());
         core::ptr::addr_of_mut!((*storage).loaded).write(loaded);
         core::ptr::addr_of_mut!((*storage).policy_inputs).write(Default::default());
+        core::ptr::addr_of_mut!((*storage).updates).write(Updates::new());
         core::ptr::addr_of_mut!((*storage).pending_policy).write(None);
         core::ptr::addr_of_mut!((*storage).requests).write(workspace.requests);
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
@@ -859,30 +907,66 @@ impl<'a> Instance<'a> {
         &mut self,
         object: alloc::boxed::Box<crate::engine::policy::loaded::Policy>,
     ) -> Result<bool> {
+        let update = self.updates.issue()?;
+        if self.pending_policy.is_some() {
+            self.updates.superseded = self.updates.queued;
+        }
+        self.updates.queued = update;
         self.pending_policy = Some((object, crate::platform::envelope::now_ns()));
         if self.step_in_flight() {
             return Ok(false);
         }
         self.install_policy();
-        Ok(true)
+        if self.updates.failed == update { Err(Error::Invalid) } else { Ok(true) }
     }
-    /// Install the attached object between Steps, dropping the successor the
-    /// previous object prepared. The first round runs now, on the numbers the
-    /// mechanism measured so far, so the table this Instance runs changes at
-    /// the installation and not at some later Step.
+
+    /// A rejected trial cannot fail the Step whose fence triggered it.
     fn install_policy(&mut self) {
-        let Some((object, attached)) = self.pending_policy.take() else {
+        let Some((mut object, attached)) = self.pending_policy.take() else { return };
+        let update = core::mem::take(&mut self.updates.queued);
+        let Ok(migrated) = object.migrate_from(&self.loaded) else {
+            self.updates.failed = update;
             return;
         };
+        let before = self.engine.table;
+        let incumbent = core::mem::replace(&mut self.loaded, object);
+        // A hook may change the KV destinations before returning failure.
+        // Only a validated round publishes swaps, placement and a new owner.
+        let inputs = self.policy_inputs.clone();
+        let table = if migrated { before } else { self.configured_placement };
+        if self.publish_round(table).is_err() {
+            self.loaded = incumbent;
+            self.policy_inputs = inputs;
+            self.updates.failed = update;
+            return;
+        }
         self.engine.planned_slot = None;
-        self.loaded = object;
-        self.policy_round();
+        self.updates.backup = Some((incumbent, before, self.updates.migrated));
+        self.updates.previous = self.updates.active;
+        self.updates.active = update;
+        self.updates.migrated = migrated;
         let waited = crate::platform::envelope::now_ns().saturating_sub(attached);
         crate::log::note(
             b"ROLE_POLICY_INSTALLED instance=",
             &[(b"", self.instance), (b" step=", self.engine.serial), (b" waited_ns=", waited)],
         );
     }
+    /// Restore the exact old mapping and placement once, at an idle boundary.
+    /// Never replay stale KV destinations or roll back a later writer's update.
+    pub(crate) fn rollback_policy(&mut self, expected: u64) -> Result<()> {
+        if self.step_in_flight() || self.pending_policy.is_some() || expected != self.updates.active {
+            return Err(Error::State);
+        }
+        let (object, table, migrated) = self.updates.backup.take().ok_or(Error::State)?;
+        self.loaded = object;
+        self.engine.set_placement(table);
+        self.policy_inputs.blocks.clear();
+        self.updates.rolled_back = expected;
+        self.updates.active = core::mem::take(&mut self.updates.previous);
+        self.updates.migrated = migrated;
+        Ok(())
+    }
+
     /// The placement table this Instance's mechanism reads now.
     pub fn policy_table(&self) -> crate::engine::policy::abi::Placement {
         self.engine.table
@@ -890,6 +974,10 @@ impl<'a> Instance<'a> {
     /// Publish placement and adaptive-tier tables between Steps. Per-Request
     /// draft advice is handed to C4 when the next ready batch is selected.
     pub(crate) fn policy_round(&mut self) {
+        let _ = self.publish_round(self.engine.table);
+    }
+
+    fn publish_round(&mut self, table: crate::policy::abi::Placement) -> Result<()> {
         let link = self.engine.native.as_mut().map_or(0, |native| native.link());
         // The model's own kept inputs, read before the object borrows the
         // engine mutably for its draft table.
@@ -902,15 +990,17 @@ impl<'a> Instance<'a> {
             self.engine.seen.kv,
             native.and_then(|native| native.state_counts()),
         );
-        if let Some(next) = self.loaded.place(
-            self.engine.table,
+        let next = self.loaded.try_place(
+            table,
             counters,
             link,
             native.map(|native| &**native),
             inputs,
-        ) {
+        )?.unwrap_or(table);
+        if next != self.engine.table {
             self.engine.set_placement(next);
         }
+        Ok(())
     }
     /// A live Request, Step or KV move holds backing through its fence.
     pub fn holds_requests(&self) -> bool {
@@ -1020,9 +1110,12 @@ impl<'a> Instance<'a> {
     /// over, from the Instance's policy's table. A refused mapping keeps the
     /// one that runs, with what it learned.
     pub(crate) fn restart_placement(&mut self) {
+        self.updates.backup = None;
+        self.updates.previous = 0;
+        self.updates.migrated = false;
         let _ = self.loaded.restart();
         self.policy_inputs.blocks.clear();
-        self.engine.set_placement(self.policy.placement());
+        self.engine.set_placement(self.configured_placement);
     }
     /// Post the engine's empty-batch placement Step that brings a `Retained` or
     /// `Activating` Instance back into service, invalidating prefix lookups first.
@@ -1431,10 +1524,7 @@ impl<'a> Instance<'a> {
             cursor: self.flight.map_or(self.cursor, |f| (f.first + 1) % self.requests.len()),
             policy: self.policy as u32,
             last_phase: self.flight.map(|f| f.phase).or(self.last_phase).map_or(2, |p| p as u32), mixed: native.mixed(),
-            max_batch: self.image.bounds.max_batch, budget: StepBudget {
-                prefill_tokens: self.image.bounds.prefill_quantum,
-                prefill_batch: self.image.bounds.max_batch, decode_batch: self.image.bounds.max_batch,
-            },
+            max_batch: self.image.bounds.max_batch, budget: self.limits.step,
         };
         self.engine.prepare_step(slot, order, self.batch, &mut self.ready[..n],
             &mut self.loaded, &self.policy_inputs)?;
@@ -1569,7 +1659,10 @@ impl<'a> Instance<'a> {
                     Ok(true) => {}
                     Err(error) => return Err(self.reset(b"ROLE_INSTANCE_FAILED step=batch_poll image_layout=", error)),
                 }
-                if training { return Ok(Some(0)); }
+                if training {
+                    if !self.step_in_flight() { self.install_policy(); }
+                    return Ok(Some(0));
+                }
             }
             let Some(mut flight) = self.flight else {
                 return self.answer(None, events, false, now).map(Some);

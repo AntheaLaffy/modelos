@@ -72,6 +72,116 @@ releases its Request only after its own bytes left. A stream that cannot go on w
 or a frame that cannot be built) is written no more, its Requests are
 cancelled, and its socket is reset once they release.
 
+## Joint runtime tuning
+
+An agent can read the complete numeric settings for one Instance and the
+shared I/O budgets with one GET. Send a subset to the same URL in one POST.
+
+```sh
+url=http://guest:8000/modelos/control/tuning/7
+curl "$url"
+curl --data 'disk.read_lanes=2&net.ingress=8&policy=2&ram_keep=64' "$url"
+```
+
+Use a registered id from `/modelos/control/stats`. Omit `/7` for global
+settings alone. Each entry in `parameters` gives its scope, current value,
+inclusive integer bounds and when consumers read the value. Policy and class
+also list numeric choices. Send literal decimal pairs separated by `&`.
+Use exact integers for byte counts, including the unsigned 64-bit maximum.
+
+The owner validates the whole patch in one turn. Check `accepted` in the
+JSON reply. An unknown, repeated, malformed or out-of-range field rejects
+the entire patch. Changes to Step limits, policy or placement require an
+idle Step boundary. Error 0 means invalid input or an unknown id. Error 2
+means the Instance is unavailable or busy. Read `step_in_flight` and retry
+after the Step retires. A successful write publishes all settings in one
+owner turn. Each consumer picks them up at its own `applies` boundary.
+Existing work keeps its original limits. After a lost response, read back
+the settings before retrying.
+
+- `disk.read_lanes` caps pending logical reads per Image or weight reader.
+  Hardware can supply fewer lanes. `net.ingress` and `net.egress` bound
+  ingress packets and egress passes per TCP poll across all Instances.
+- `policy` selects 1 round-robin, 2 deadline or 3 round-robin with LRU.
+  `class` selects 1 latency or 2 batch for scheduling and new bindings.
+  Existing channels stay bound. `vram_share` sets a byte cap (0 uncapped)
+  and disables automatic assignment. Send `vram_auto=1` alone to return
+  the share to the placement policy. `prefix_bytes` caps prefix cache RAM
+  within the available grant. The default is the largest unsigned 64-bit value.
+- `prefill_tokens` limits prompt tokens per Request per Step. `prefill_batch`
+  and `decode_batch` cap rows by phase within the Image's batch limit.
+  `deadline_ms` and `interval_ms` supply defaults at admission when the
+  Request omits its own deadline or token interval.
+- Flash uses `pcie_num` and `ram_keep` in 256ths. A PCIe value of -1 lets
+  the policy choose. Reducing the RAM share releases surplus keep marks.
+  `prefill` enables the dedicated prompt path. `tail_skip` changes which
+  missed experts contribute in eligible single-request decode windows
+  (0 disables skipping) and can change model output. Other runtimes may
+  ignore these placement fields.
+
+Tuning lasts for the logical Instance or, for global fields, the boot.
+The `parameters` map records the operator's settings. The separate
+`placement` table shows what the engine currently uses, including any
+changes a loaded policy object made in its last round.
+The legacy named policy route still restores that preset's placement defaults.
+Uploading executable policy code, creating an Image and issuing a lifecycle
+command remain separate operations. Build features and Image capacities
+cannot be changed through this endpoint.
+
+### Optional policy parameters
+
+A trusted Instance policy can export `mos_policy_tuning_v1`, a C function
+returning a pointer to its writable [Registration](../policy-abi/src/tuning.rs).
+Omit the export or return an empty registration to manage settings privately.
+The [sample](../policy-sample/src/lib.rs) registers two slots. For example,
+`policy.pcie=64&policy.eviction=2&net.ingress=8` chooses a PCIe share,
+random eviction and a network budget in one request.
+
+Each mapping owns up to eight signed 64-bit integer slots. Supply inclusive
+bounds or one to four labels with IDs starting at 1. Names (24 bytes) and
+labels (16 bytes) accept ASCII letters, digits, hyphens and underscores.
+The loader rejects malformed tables. Only the owner writes the value slots.
+The policy reads them on its next hook. Private writes require an idle
+Instance with no queued replacement. Rebinding the same object on wake
+retains its settings. A replacement declares its own defaults.
+
+### Updating an Instance policy
+
+Only load trusted native code. A hook shares the owner's address space.
+The control path can recover from a refused trial, not a crash or a hang.
+
+```sh
+root=http://guest:8000/modelos/control
+curl --data-binary @candidate.so "$root/policy-object/7"
+curl "$root/policy-object/7"
+curl -X POST "$root/policy-rollback/7/2"
+```
+
+A POST returns an `update` number. The boot object is 1. GET reports the
+latest request, active and queued generations, the available previous
+generation and the most recent superseded, failed and rolled-back numbers.
+Zero means none. Poll until the returned number becomes active or terminal.
+Read back before issuing a second update, since only the last event of
+each kind is retained. A newer valid upload replaces a queued candidate.
+A device reset fails the queued update.
+
+At the Step fence the owner transfers compatible state and tries the
+candidate's first placement round. A schema mismatch or refused round
+leaves the incumbent and its tables in place. Successful installation
+retains one previous mapping until another install, rollback or rebind.
+The last path component of a rollback must match the active generation.
+Rollback needs an idle boundary and no pending update. It restores the
+previous mapping and table while respecting newer operator settings.
+Already executed work, cache movement and model output are irreversible.
+
+To carry learned state, both objects export `mos_policy_state_v1` returning
+a [StateRegion](../policy-abi/src/lib.rs) with identical nonzero schema and
+size. It must cover pointer-free data owned by the mapping, disjoint from
+the tuning table. The default policy transfers measured PCIe and draft
+statistics. If either export is absent, the candidate starts with its own
+state and the operator's placement defaults. GET reports `migrated` for
+the active object. The policy ABI version and the update number are distinct.
+
 ## Depends on
 
 `os::engine` (Instance, `admit_paced`), `os::net` (kernel build only).

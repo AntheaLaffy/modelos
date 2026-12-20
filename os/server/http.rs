@@ -77,6 +77,8 @@ pub enum Route {
     /// `GET /modelos/control/stats`: the Instance snapshot every scene
     /// reads before it names an Instance to unload, load or address.
     ControlStats,
+    /// Discover or submit a single tuning patch on the serving owner.
+    Tuning { instance: Option<u64>, write: bool },
     /// Existing Instance lifecycle: command acceptance is not completion.
     Lifecycle(Verb, Name),
     /// Create a new Instance from the first or explicitly selected Image source;
@@ -96,6 +98,8 @@ pub enum Route {
     Train(u64),
     Training(u64),
     CancelTraining(u64),
+    PolicyStatus(u64),
+    PolicyRollback { instance: u64, expected: u64 },
     PolicyObject {
         instance: u64,
     },
@@ -199,6 +203,10 @@ fn route_of(method: &str, path: &str) -> Option<Route> {
             ("gpu-handoff", None) => (GpuHandoff(method == "POST"), "GET, HEAD, POST"),
             ("native-images", None) => (NativeImages, "GET, HEAD"),
             ("stats", None) => (ControlStats, "GET, HEAD"),
+            ("tuning", id) => (Tuning {
+                instance: match id { Some(id) => Some(instance_id(id)?), None => None },
+                write: method == "POST",
+            }, "GET, HEAD, POST"),
             ("loads", Some(id)) => (LoadOperation(instance_id(id)?), "GET, HEAD"),
             ("state", Some(name)) => (Lifecycle(Verb::State, lifecycle(name)?), "GET, HEAD"),
             ("class" | "vram-share", Some(operand)) => {
@@ -229,7 +237,14 @@ fn route_of(method: &str, path: &str) -> Option<Route> {
                 let id = instance_id(id)?;
                 (match method { "POST" => Train(id), "DELETE" => CancelTraining(id), _ => Training(id) }, "GET, HEAD, POST, DELETE")
             }
-            ("policy-object", Some(id)) => (PolicyObject { instance: instance_id(id)? }, "POST"),
+            ("policy-object", Some(id)) => {
+                let instance = instance_id(id)?;
+                (if method == "POST" { PolicyObject { instance } } else { PolicyStatus(instance) }, "GET, HEAD, POST")
+            }
+            ("policy-rollback", Some(args)) => {
+                let (id, expected) = args.split_once('/')?;
+                (PolicyRollback { instance: instance_id(id)?, expected: instance_id(expected)? }, "POST")
+            }
             ("policy", Some(operand)) => {
                 let (id, name) = operand.split_once('/')?;
                 (Policy { instance: instance_id(id)?, policy: crate::engine::Policy::named(name.as_bytes())? }, "POST")
