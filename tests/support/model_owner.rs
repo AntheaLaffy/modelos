@@ -14,7 +14,7 @@ fn candidate<'a, 'b>(instance: &'a mut modelos_core::Instance<'b>, state: Instan
         channel: 37,
         in_flight: 0,
         dispatch: false,
-        step_ns: 0,
+        step_ns: 0, observed: 0,
         deadlines: (None, None),
         instance,
     }
@@ -386,7 +386,7 @@ fn drive_instance<'a>(
             &mut [candidate(held, InstanceState::Ready)],
             &mut owner_events,
             &modelos_core::gpu::runlist::Runlists::empty(),
-            &modelos_core::engine::policy::schedule::Table::DEFAULT,
+            &modelos_core::engine::policy::schedule::Table::DEFAULT, &mut Default::default(),
             &mut cursor,
             now,
         )
@@ -572,7 +572,7 @@ fn drive_late_cohort<'a>(
             &mut [candidate(instance, state)],
             &mut events,
             &modelos_core::gpu::runlist::Runlists::empty(),
-            &modelos_core::engine::policy::schedule::Table::DEFAULT,
+            &modelos_core::engine::policy::schedule::Table::DEFAULT, &mut Default::default(),
             &mut cursor,
             now,
         )
@@ -765,7 +765,7 @@ fn drive_waiting_cohort<'a>(
             &mut [candidate(instance, InstanceState::Ready)],
             &mut events,
             &modelos_core::gpu::runlist::Runlists::empty(),
-            &modelos_core::engine::policy::schedule::Table::DEFAULT,
+            &modelos_core::engine::policy::schedule::Table::DEFAULT, &mut Default::default(),
             &mut cursor,
             now,
         )

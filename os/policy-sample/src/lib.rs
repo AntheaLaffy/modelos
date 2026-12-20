@@ -26,7 +26,7 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 #[no_mangle]
 pub static mos_policy_version: u32 = modelos_policy_abi::VERSION;
 
-/// The hooks this object serves: every one.
+/// The hooks this object serves: every one but the owner's `HOOK_SCHEDULE`.
 #[no_mangle]
 pub static mos_policy_hooks: u32 = HOOK_PLACEMENT | HOOK_TIER | HOOK_DRAFT | HOOK_JOIN | HOOK_ROUTE | HOOK_PLAN;
 

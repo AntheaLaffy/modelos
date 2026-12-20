@@ -404,6 +404,104 @@ impl Policy {
 
 }
 
+/// The owner schedules all Instances through one mapping. Only the last
+/// accepted answer supplies per-Instance state to a later call.
+pub struct OwnerPolicy {
+    object: Loaded,
+    schema: u32,
+    pending: Option<(u64, Loaded, u32)>,
+    facts: alloc::vec::Vec<abi::Contender>,
+    view: alloc::vec::Vec<abi::Contender>,
+    last: alloc::vec::Vec<abi::Contender>,
+    /// Calls the object refused, or whose output broke the contract.
+    pub refusals: u64,
+}
+
+impl OwnerPolicy {
+    /// Load an owner object. State migration is optional even at the same ABI.
+    pub fn new(bytes: &[u8]) -> crate::Result<Self> {
+        let object = Loaded::new(bytes)?;
+        if !object.serves(abi::HOOK_SCHEDULE) {
+            return Err(crate::Error::Invalid);
+        }
+        // The exported u32 belongs to this live mapping, like mos_policy_hooks.
+        let schema = unsafe { object._object.get::<u32>(abi::SCHEDULE_STATE_SYMBOL) }
+            .map_or(0, |symbol| unsafe { *(symbol.into_raw() as *const u32) });
+        Ok(Self {
+            object, schema, pending: None, refusals: 0,
+            facts: Default::default(), view: Default::default(), last: Default::default(),
+        })
+    }
+    /// Bytes the object's segments occupy.
+    pub fn bytes(&self) -> usize {
+        self.object._object.map_len()
+    }
+    /// Keep the incumbent until a real contender table accepts the new object.
+    pub(crate) fn stage(&mut self, ticket: u64, next: Self) {
+        self.pending = Some((ticket, next.object, next.schema));
+    }
+    /// The hook may write dispatch, kept and high. Compare the rest with the
+    /// owner's copy, so a hook cannot make a Copy channel eligible for High.
+    fn decide(&mut self, entry: abi::Entry, migrate: bool, now: u64) -> Option<Option<usize>> {
+        self.view.clear();
+        self.view.extend_from_slice(&self.facts);
+        if migrate {
+            for row in &mut self.view {
+                if let Some(old) = self.last.iter().find(|old| old.id == row.id) {
+                    row.kept = old.kept;
+                }
+            }
+        }
+        let mut schedule = abi::Schedule {
+            contenders: self.view.as_mut_ptr(), len: self.view.len() as u32, now, high: -1,
+        };
+        let mut context = abi::Context { hooks: abi::HOOK_SCHEDULE, schedule: &mut schedule, ..Default::default() };
+        let decided = entry(&mut context) == abi::OK;
+        let high = usize::try_from(schedule.high).ok();
+        if !decided || schedule.now != now || schedule.len as usize != self.view.len()
+            || schedule.contenders != self.view.as_mut_ptr() || schedule.high < -1
+            || high.is_some_and(|at| self.facts.get(at).is_none_or(|c| c.compute == 0))
+            || self.view.iter().zip(&self.facts).any(|(row, facts)| {
+                *row != abi::Contender { dispatch: row.dispatch, kept: row.kept, ..*facts }
+            })
+        {
+            self.refusals += 1;
+            return None;
+        }
+        core::mem::swap(&mut self.view, &mut self.last);
+        Some(high)
+    }
+    /// A refused trial leaves both the incumbent mapping and its state intact.
+    /// Retry that pass on the incumbent. Only its own refusal reaches Table.
+    pub(crate) fn schedule(&mut self, view: impl Iterator<Item = abi::Contender>, now: u64) -> Option<(&[abi::Contender], Option<usize>)> {
+        self.facts.clear();
+        self.facts.extend(view);
+        if self.facts.is_empty() {
+            self.last.clear();
+            return Some((&[], None));
+        }
+        if let Some((ticket, next, schema)) = self.pending.take() {
+            let high = self.decide(next.entry, schema != 0 && schema == self.schema, now);
+            if let Some(high) = high {
+                self.object = next;
+                self.schema = schema;
+                crate::engine::owner_loop::finish_install(ticket, true);
+                return Some((&self.last, high));
+            }
+            crate::engine::owner_loop::finish_install(ticket, false);
+        }
+        let high = self.decide(self.object.entry, true, now)?;
+        Some((&self.last, high))
+    }
+}
+
+/// The default object (`DEFAULT`) as the owner's.
+impl Default for OwnerPolicy {
+    fn default() -> Self {
+        Self::new(DEFAULT).expect("the default owner object loads")
+    }
+}
+
 /// Retained staging for the model counters and movable KV destinations.
 #[derive(Default)]
 pub struct Inputs {

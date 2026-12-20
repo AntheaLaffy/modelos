@@ -101,6 +101,9 @@ pub enum Route {
         instance: u64,
         policy: crate::engine::Policy,
     },
+    /// Stage a cross-Instance scheduler or read the latest trial result.
+    OwnerObject,
+    OwnerObjectStatus,
     /// Intent for newly assigned channels; a retained binding keeps affinity.
     Class {
         instance: u64,
@@ -228,6 +231,9 @@ fn route_of(method: &str, path: &str) -> Option<Route> {
                 let (id, name) = operand.split_once('/')?;
                 (Policy { instance: instance_id(id)?, policy: crate::engine::Policy::named(name.as_bytes())? }, "POST")
             }
+            ("owner-object", None) => (
+                if method == "POST" { OwnerObject } else { OwnerObjectStatus }, "GET, HEAD, POST",
+            ),
             ("park" | "activate" | "prefix-flush" | "load" | "unload" | "prefix-spill", operand) => {
                 let verb = match verb {
                     "park" => Verb::Park, "activate" => Verb::Activate, "prefix-flush" => Verb::PrefixFlush,
