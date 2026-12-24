@@ -210,7 +210,7 @@ impl Policy {
     /// Load an object for an Instance.
     pub fn new(bytes: &[u8]) -> crate::Result<Self> {
         let object = Loaded::new(bytes)?;
-        let knobs = unsafe { super::knobs::Knobs::load(&object._object)? };
+        let knobs = unsafe { super::knobs::Knobs::load(&object._object, abi::tuning::SYMBOL)? };
         let image = bytes.into();
         let swaps = Box::<abi::Swaps>::new_zeroed();
         let join = Box::<abi::Join>::new_zeroed();
@@ -235,7 +235,7 @@ impl Policy {
     /// fresh mapping of the same bytes, with nothing it learned.
     pub(crate) fn restart(&mut self) -> crate::Result<()> {
         let object = Loaded::new(&self.image)?;
-        let mut knobs = unsafe { super::knobs::Knobs::load(&object._object)? };
+        let mut knobs = unsafe { super::knobs::Knobs::load(&object._object, abi::tuning::SYMBOL)? };
         knobs.copy_from(&self.knobs)?;
         self.knobs = knobs;
         self.object = object;
@@ -466,7 +466,9 @@ impl Policy {
 pub struct OwnerPolicy {
     object: Loaded,
     schema: u32,
-    pending: Option<(u64, Loaded, u32)>,
+    pub(crate) knobs: super::knobs::Knobs,
+    pending: Option<(u64, Loaded, u32, super::knobs::Knobs)>,
+    backup: Option<(u64, Loaded, u32, super::knobs::Knobs, alloc::vec::Vec<abi::Contender>)>,
     facts: alloc::vec::Vec<abi::Contender>,
     view: alloc::vec::Vec<abi::Contender>,
     last: alloc::vec::Vec<abi::Contender>,
@@ -485,7 +487,8 @@ impl OwnerPolicy {
         let schema = unsafe { object._object.get::<u32>(abi::SCHEDULE_STATE_SYMBOL) }
             .map_or(0, |symbol| unsafe { *(symbol.into_raw() as *const u32) });
         Ok(Self {
-            object, schema, pending: None, refusals: 0,
+            knobs: unsafe { super::knobs::Knobs::load(&object._object, abi::tuning::SCHEDULE_SYMBOL)? },
+            object, schema, pending: None, backup: None, refusals: 0,
             facts: Default::default(), view: Default::default(), last: Default::default(),
         })
     }
@@ -495,7 +498,22 @@ impl OwnerPolicy {
     }
     /// Keep the incumbent until a real contender table accepts the new object.
     pub(crate) fn stage(&mut self, ticket: u64, next: Self) {
-        self.pending = Some((ticket, next.object, next.schema));
+        self.pending = Some((ticket, next.object, next.schema, next.knobs));
+    }
+    pub(crate) fn previous(&self) -> Option<u64> {
+        self.backup.as_ref().map(|b| b.0)
+    }
+    pub(crate) fn cancel_trial(&mut self) {
+        self.pending = None;
+    }
+    pub(crate) fn restore(&mut self) -> Option<u64> {
+        let (ticket, object, schema, knobs, last) = self.backup.take()?;
+        (self.object, self.schema, self.knobs, self.last) = (object, schema, knobs, last);
+        Some(ticket)
+    }
+    /// Refuse edits to parameters that are about to be superseded.
+    pub(crate) fn replacing(&self) -> bool {
+        self.pending.is_some() || crate::engine::owner_loop::install_waiting()
     }
     /// The hook may write dispatch, kept and high. Compare the rest with the
     /// owner's copy, so a hook cannot make a Copy channel eligible for High.
@@ -537,11 +555,15 @@ impl OwnerPolicy {
             self.last.clear();
             return Some((&[], None));
         }
-        if let Some((ticket, next, schema)) = self.pending.take() {
+        if let Some((ticket, next, schema, knobs)) = self.pending.take() {
             let high = self.decide(next.entry, schema != 0 && schema == self.schema, now);
             if let Some(high) = high {
-                self.object = next;
-                self.schema = schema;
+                // decide swapped the old accepted rows into view. Retain them
+                // together with the exact mapping and its writable parameters.
+                use core::mem::{replace, take};
+                self.backup = Some((crate::engine::owner_loop::install_status().1,
+                    replace(&mut self.object, next), replace(&mut self.schema, schema),
+                    replace(&mut self.knobs, knobs), take(&mut self.view)));
                 crate::engine::owner_loop::finish_install(ticket, true);
                 return Some((&self.last, high));
             }

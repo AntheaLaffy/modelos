@@ -56,7 +56,7 @@ pub fn pass(
             candidates,
             cursor,
             |candidate| usize::try_from(candidate.channel).ok().filter(|&at| runlists.get(at).is_some()),
-            |list| runlists.get(list).unwrap().priority,
+            |list| if schedule.priority { runlists.get(list).unwrap().priority } else { Priority::Low },
             |_, candidate| {
                 unsafe { crate::platform::objects::with_memory(|memory| memory.act_for(candidate.id)) };
                 let posted = post(candidate.instance, now)?;
@@ -326,7 +326,7 @@ pub struct Live {
     /// Class binding and initial hardware-preemption policy, separate from live runlist facts.
     pub schedule_table: crate::engine::policy::schedule::Table,
     /// The owner's object for decisions that span Instances.
-    owner: Box<OwnerPolicy>,
+    pub(crate) owner: Box<OwnerPolicy>,
     candidates: Vec<Candidate<&'static mut Instance<'static>>>,
     post_cursor: u64,
     schedule: Option<crate::gpu::runlist::Runlists>,
@@ -348,6 +348,14 @@ impl Live {
             post_cursor: 0,
             schedule: None,
         }
+    }
+    /// Cancel the previous pass's unpublished plan when priority changes.
+    /// Disabling priority also demotes any previously elevated compute lists.
+    pub(crate) fn set_priority(&mut self, enabled: bool) {
+        if self.schedule_table.priority == enabled { return; }
+        self.schedule_table.priority = enabled;
+        self.schedule = (!enabled).then(|| self.runlists.with_priority(|_| Priority::Low))
+            .filter(|plan| *plan != self.runlists);
     }
     /// Run activation, or publish budgets at an admission/Step boundary.
     pub(crate) fn activation_turn(&mut self, now: u64, budgets_only: bool) -> bool {
@@ -379,6 +387,51 @@ static INSTALLED: AtomicPtr<(u64, OwnerPolicy)> = AtomicPtr::new(core::ptr::null
 static REQUESTED: AtomicU64 = AtomicU64::new(0);
 static ACTIVE: AtomicU64 = AtomicU64::new(0);
 static REJECTED: AtomicU64 = AtomicU64::new(0);
+static ROLLED_BACK: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn rolled_back() -> u64 {
+    ROLLED_BACK.load(Ordering::Acquire)
+}
+
+/// Consume only the next unissued ticket so a delayed conditional POST
+/// cannot arrive after recovery and publish an unjournalled replacement.
+pub(crate) fn cancel_next(next: u64) -> bool {
+    let (ticket, _, _, state) = install_status();
+    if state == "staged" || ticket.checked_add(1) != Some(next) { return false; }
+    REQUESTED.store(next, Ordering::Release);
+    ROLLED_BACK.store(next, Ordering::Release);
+    true
+}
+
+impl Live {
+    /// Only the serving owner may call this between passes. Cancel either
+    /// staging location, or restore the retained scheduler after activation.
+    pub(crate) fn rollback_owner(&mut self, expected: u64) -> bool {
+        let (ticket, _, _, state) = install_status();
+        if ticket != expected || expected == 0 { return false; }
+        match state {
+            "staged" => {
+                let next = INSTALLED.swap(core::ptr::null_mut(), Ordering::AcqRel);
+                if !next.is_null() { drop(unsafe { Box::from_raw(next) }); }
+                // A newer upload may have superseded another untried object.
+                self.owner.cancel_trial();
+            }
+            "active" => {
+                let Some(previous) = self.owner.restore() else { return false };
+                self.schedule = None;
+                ACTIVE.store(previous, Ordering::Release);
+            }
+            _ => return false,
+        }
+        ROLLED_BACK.store(expected, Ordering::Release);
+        true
+    }
+}
+
+/// A pending control-port object has not yet been handed to the scheduler.
+pub(crate) fn install_waiting() -> bool {
+    !INSTALLED.load(Ordering::Acquire).is_null()
+}
 
 /// Stage a trial for the next nonempty schedule. No Flight holds this table.
 pub fn install(object: OwnerPolicy) -> u64 {
@@ -403,7 +456,8 @@ pub(crate) fn install_status() -> (u64, u64, u64, &'static str) {
     let ticket = REQUESTED.load(Ordering::Acquire);
     let active = ACTIVE.load(Ordering::Acquire);
     let rejected = REJECTED.load(Ordering::Acquire);
-    let state = if ticket == active { "active" } else if ticket == rejected { "rejected" } else { "staged" };
+    let state = if ticket == active { "active" } else if ticket == rejected { "rejected" }
+        else if ticket == rolled_back() { "rolled_back" } else { "staged" };
     (ticket, active, rejected, state)
 }
 
@@ -464,6 +518,11 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> core::result::Result<Pass,
         (error, pass)
     })?;
     result.activation = activation;
-    live.schedule = result.schedule;
+    // A busy GPU may have refused a prior demotion. Retry from acknowledged
+    // hardware facts until all compute lists actually report Low.
+    live.schedule = result.schedule.or_else(|| {
+        (!live.schedule_table.priority).then(|| live.runlists.with_priority(|_| Priority::Low))
+            .filter(|plan| *plan != live.runlists)
+    });
     Ok(result)
 }

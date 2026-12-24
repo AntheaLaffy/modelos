@@ -5,19 +5,73 @@ use crate::{
     disk::weights::LANES,
     engine::{
         owner::registry::{self, Metadata},
-        policy::{abi::tuning::MAX_PARAMETERS, knobs, schedule::Class},
+        policy::{abi::tuning::EXTENDED_PARAMETERS, knobs, schedule::Class},
     },
     server::http::{ordinal, Buffer},
     Error, Instance, Policy, Result, StepBudget,
 };
 use core::{
     fmt::{self, Write},
-    sync::atomic::{AtomicUsize, Ordering::Relaxed},
+    sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed},
 };
 
-pub(crate) static READ_LANES: AtomicUsize = AtomicUsize::new(LANES);
-pub(crate) static INGRESS: AtomicUsize = AtomicUsize::new(32);
-pub(crate) static EGRESS: AtomicUsize = AtomicUsize::new(32);
+const PER_PASS: usize = crate::gpu::device::events::PER_PASS;
+const MILLIS: usize = (u64::MAX / 1_000_000) as usize;
+
+/// Consumers get a read-only handle. Only the tuning owner can access the cell.
+pub(crate) struct Setting {
+    name: &'static str,
+    cell: AtomicUsize,
+    min: usize,
+    max: usize,
+    applies: &'static str,
+    choices: &'static [&'static str],
+}
+impl Setting {
+    const fn limit(name: &'static str, default: usize, min: usize, max: usize, applies: &'static str) -> Self {
+        assert!(min <= default && default <= max);
+        Self { name, cell: AtomicUsize::new(default), min, max, applies, choices: &[] }
+    }
+    const fn policy(name: &'static str, default: usize, choices: &'static [&'static str], applies: &'static str) -> Self {
+        Self { choices, ..Self::limit(name, default, 1, choices.len(), applies) }
+    }
+    pub(crate) fn get(&self) -> usize { self.cell.load(Relaxed) }
+    fn read(&self) -> Field {
+        Field::new(self.name, self.get() as i128, self.min as i128, self.max as i128, self.applies)
+            .choices(self.choices)
+    }
+}
+
+// A declaration creates both the consumer handle and its discoverable entry.
+macro_rules! shared {
+    ($($id:ident = $setting:expr;)+) => {
+        $(pub(crate) static $id: Setting = $setting;)+
+        const SHARED: [&Setting; 17] = [$(&$id,)+];
+    };
+}
+shared! {
+    READ_LANES = Setting::limit("disk.read_lanes", LANES, 1, LANES, "new-read");
+    INGRESS = Setting::limit("net.ingress", 32, 1, 32, "next-poll");
+    EGRESS = Setting::limit("net.egress", 32, 1, 32, "next-poll");
+    NAGLE = Setting::limit("net.nagle", 0, 0, 1, "next-connection");
+    ACK_DELAY = Setting::limit("net.ack_delay_ms", 0, 0, 500, "next-connection");
+    CONGESTION = Setting::policy("net.congestion", 1, &["reno", "cubic"], "next-connection");
+    KV_PLACEMENT = Setting::policy("kv.placement", if cfg!(feature = "no-counter-placement") { 2 } else { 1 },
+                                   &["counters", "disabled"], "block-selection");
+    COPY = Setting::policy("gpu.copy", if crate::gpu::copy::Table::configured().independent { 1 } else { 2 },
+                           &["independent", "compute"], "new-lease");
+    ADMISSION = Setting::policy("admission.policy", 1, &["deadline", "slot"], "next-admission");
+    WAKE = Setting::policy("wake.policy", 1, &["defer", "eager"], "next-admission");
+    RECLAIM = Setting::policy("reclaim.policy", 1, &["prefixes_first", "pool_first"], "ram-reclaim");
+    RAM = Setting::policy("budget.ram", 1, &["measured", "equal"], "share-publication");
+    VRAM = Setting::policy("budget.vram", 1, &["measured", "equal"], "share-publication");
+    POOL_RESERVE = Setting::limit("budget.pool_reserve_bytes", crate::memory::tier::POOL_RESERVE as usize,
+                                  0, usize::MAX, "expert-sizing");
+    RECORD_RESERVE = Setting::limit("reclaim.record_reserve", 64, 0, crate::platform::objects::OBJECTS, "idle-reclaim");
+    HALF_LIFE = Setting::limit("kv.half_life_ms", (crate::memory::access::HALF_LIFE_NS / 1_000_000) as usize,
+                               1, MILLIS, "heat-read");
+    FAULT_BATCH = Setting::limit("gpu.fault_batch", PER_PASS, 1, PER_PASS, "fault-retry");
+}
 
 /// Defaults for new admissions and the next planning pass of one Instance.
 #[derive(Clone, Copy)]
@@ -54,11 +108,17 @@ struct Field {
     min: i128,
     max: i128,
     applies: &'static str,
+    choices: &'static [&'static str],
     changed: bool,
 }
 impl Field {
     fn new(name: &'static str, value: i128, min: i128, max: i128, applies: &'static str) -> Self {
-        Self { name, value, min, max, applies, changed: false }
+        Self { name, value, min, max, applies, choices: &[], changed: false }
+    }
+
+    fn choices(mut self, choices: &'static [&'static str]) -> Self {
+        self.choices = choices;
+        self
     }
 
     fn stage(&mut self, raw: &str) -> Result<()> {
@@ -91,6 +151,14 @@ impl Field {
             "class" => {
                 write!(out, ",\"choices\":{{\"1\":\"{}\",\"2\":\"{}\"}}", CLASSES[0].name(), CLASSES[1].name())?
             }
+            _ if !self.choices.is_empty() => {
+                out.write_str(",\"choices\":{")?;
+                for (i, label) in self.choices.iter().enumerate() {
+                    if i != 0 { out.write_char(',')?; }
+                    write!(out, r#""{}":"{}""#, i + 1, label)?;
+                }
+                out.write_char('}')?;
+            }
             _ => {}
         }
         out.write_char('}')
@@ -98,12 +166,12 @@ impl Field {
 }
 
 // A 24-byte name, three signed decimal i64s, four 16-byte labels and
-// framing fit in 320 bytes. Leave 4 KiB for built-ins and the live table.
-const _: () = assert!(crate::server::stage::OUTPUT_BYTES >= 4096 + MAX_PARAMETERS * 320);
+// framing fit in 320 bytes. Two mappings share the response with the built-ins and live table.
+const _: () = assert!(crate::server::stage::OUTPUT_BYTES >= 8192 + 2 * EXTENDED_PARAMETERS * 320);
 
-fn write_registered(out: &mut Buffer<'_>, registered: &knobs::Knobs) -> fmt::Result {
+fn write_registered(out: &mut Buffer<'_>, scope: &str, registered: &knobs::Knobs) -> fmt::Result {
     for field in registered.fields() {
-        write!(out, r#","policy.{}":{{"value":{},"min":{},"max":{},"scope":"policy","applies":"next-hook""#,
+        write!(out, r#","{scope}.{}":{{"value":{},"min":{},"max":{},"scope":"{scope}","applies":"next-hook""#,
             knobs::text(&field.name), field.value, field.min, field.max)?;
         if field.choices[0][0] != 0 {
             out.write_str(r#","choices":{"#)?;
@@ -127,18 +195,20 @@ pub(crate) unsafe fn target(id: u64) -> Result<Target> {
     Ok((metadata, instance.ok_or(Error::State)?))
 }
 
-fn instance_fields((meta, instance): &Target) -> [Field; 14] {
+fn instance_fields((meta, instance): &Target) -> [Field; 16] {
     let table = instance.configured_placement;
     let limits = instance.limits;
     let bounds = instance.image().bounds();
     let policy = POLICIES.iter().position(|p| *p == instance.policy).unwrap() + 1;
     let class = CLASSES.iter().position(|c| *c == meta.class).unwrap() + 1;
-    let ms = (u64::MAX / 1_000_000) as i128;
+    let ms = MILLIS as i128;
     [
         Field::new("policy", policy as i128, 1, POLICIES.len() as i128, "next-step"),
         Field::new("class", class as i128, 1, CLASSES.len() as i128, "schedule-and-new-channel"),
         Field::new("vram_share", meta.vram_share as i128, 0, u64::MAX as i128, "placement"),
         Field::new("vram_auto", (!meta.vram_share_set) as i128, 0, 1, "placement"),
+        Field::new("ram_share", meta.ram_share as i128, 0, u64::MAX as i128, "share-publication"),
+        Field::new("ram_auto", (!meta.ram_share_set) as i128, 0, 1, "share-publication"),
         Field::new("pcie_num", table.pcie_num as i128, -1, 256, "flash-step"),
         Field::new("ram_keep", table.ram_keep as i128, 0, 256, "flash-placement"),
         Field::new("prefill", table.prefill as i128, 0, 1, "flash-step"),
@@ -175,13 +245,27 @@ pub(crate) fn select(
     Ok(())
 }
 
-fn apply((meta, instance): &mut Target, fields: &[Field], patch: &knobs::Patch) -> Result<()> {
+/// Named compatibility routes use the same metadata publication as a patch.
+pub(crate) fn assign(meta: &mut Metadata, class: Class, share: Option<u64>, auto: Option<bool>) {
+    meta.class = class;
+    if let Some(bytes) = share {
+        meta.vram_share = bytes;
+        meta.vram_share_set = true;
+    }
+    if let Some(enabled) = auto {
+        meta.vram_share_set = !enabled;
+    }
+}
+
+fn apply((meta, instance): &mut Target, fields: &[Field], patch: &knobs::Patch, guarded: bool) -> Result<()> {
     let mut limits = instance.limits;
     let mut policy = instance.policy;
     let mut table = instance.configured_placement;
     let mut class = meta.class;
     let mut share = None;
     let mut auto = None;
+    let mut ram_share = None;
+    let mut ram_auto = None;
     let mut placement = false;
     for f in fields.iter().filter(|f| f.changed) {
         let v = f.value;
@@ -193,6 +277,8 @@ fn apply((meta, instance): &mut Target, fields: &[Field], patch: &knobs::Patch) 
             "class" => class = CLASSES[v as usize - 1],
             "vram_share" => share = Some(v as u64),
             "vram_auto" => auto = Some(v != 0),
+            "ram_share" => ram_share = Some(v as u64),
+            "ram_auto" => ram_auto = Some(v != 0),
             "pcie_num" => table.pcie_num = v as i32,
             "ram_keep" => table.ram_keep = v as u32,
             "prefill" => table.prefill = v as u32,
@@ -207,7 +293,9 @@ fn apply((meta, instance): &mut Target, fields: &[Field], patch: &knobs::Patch) 
         }
         placement |= matches!(f.name, "policy" | "pcie_num" | "ram_keep" | "prefill" | "tail_skip");
     }
-    if auto == Some(true) && share.is_some() {
+    // A versioned inverse seeds the former grant and releases the manual
+    // override in one owner turn. The next automatic publication may resize it.
+    if !guarded && ((auto == Some(true) && share.is_some()) || (ram_auto == Some(true) && ram_share.is_some())) {
         return Err(Error::Invalid);
     }
     let private = patch.iter().any(Option::is_some);
@@ -226,52 +314,87 @@ fn apply((meta, instance): &mut Target, fields: &[Field], patch: &knobs::Patch) 
     // No fallible operation remains. Publish into the same mapping we validated.
     instance.loaded.knobs.publish(patch);
     instance.limits = limits;
-    meta.class = class;
-    if let Some(bytes) = share {
-        meta.vram_share = bytes;
-        meta.vram_share_set = true;
+    assign(meta, class, share, auto);
+    if let Some(bytes) = ram_share {
+        meta.ram_share = bytes;
+        meta.ram_share_set = true;
     }
-    if let Some(enabled) = auto {
-        meta.vram_share_set = !enabled;
+    if let Some(enabled) = ram_auto {
+        meta.ram_share_set = !enabled;
     }
     Ok(())
 }
 
+// Shared by the global and all Instance URLs for this boot. Only the serving
+// owner advances this counter, in the same turn that publishes the settings.
+static REVISION: AtomicU64 = AtomicU64::new(0);
+
 /// Safety: the caller is the serving owner and holds no registry borrow.
-pub(crate) unsafe fn control(out: &mut Buffer<'_>, id: Option<u64>, body: Option<&[u8]>) -> fmt::Result {
-    let mut global = [
-        Field::new("disk.read_lanes", READ_LANES.load(Relaxed) as i128, 1, LANES as i128, "new-read"),
-        Field::new("net.ingress", INGRESS.load(Relaxed) as i128, 1, 32, "next-poll"),
-        Field::new("net.egress", EGRESS.load(Relaxed) as i128, 1, 32, "next-poll"),
-    ];
+pub(crate) unsafe fn control(
+    out: &mut Buffer<'_>, id: Option<u64>, body: Option<&[u8]>, mut live: Option<&mut crate::engine::Live>,
+) -> fmt::Result {
+    let mut revision = REVISION.load(Relaxed);
+    let mut global = SHARED.map(Setting::read);
+    let mut priority = live.as_ref().map(|engine| {
+        Field::new("schedule.priority", if engine.schedule_table.priority { 1 } else { 2 }, 1, 2,
+                   "schedule-and-new-channel").choices(&["enabled", "low"])
+    });
     let result = (|| -> Result<_> {
         let mut owner = id.map(|id| target(id)).transpose()?;
         let mut local = owner.as_ref().map(instance_fields);
         if let Some(body) = body {
+            let next = revision.checked_add(1).ok_or(Error::State)?;
             let text = core::str::from_utf8(body).map_err(|_| Error::Invalid)?;
-            let mut patch = [None; MAX_PARAMETERS];
-            for pair in text.split('&') {
+            let mut patch = [None; EXTENDED_PARAMETERS];
+            let mut scheduler = [None; EXTENDED_PARAMETERS];
+            for (index, pair) in text.split('&').enumerate() {
                 let (name, raw) = pair.split_once('=').ok_or(Error::Invalid)?;
+                if index == 0 && name == "_revision" {
+                    if ordinal(raw.as_bytes()) != Some(revision) {
+                        return Err(Error::Invalid);
+                    }
+                    // A guard alone fences a delayed request after a lost reply.
+                    continue;
+                }
                 if let Some(key) = name.strip_prefix("policy.") {
                     let (_, instance) = owner.as_ref().ok_or(Error::Invalid)?;
                     instance.loaded.knobs.stage(&mut patch, key, raw)?;
                     continue;
                 }
+                if let Some(key) = name.strip_prefix("owner.") {
+                    let engine = live.as_ref().ok_or(Error::Invalid)?;
+                    if engine.owner.replacing() { return Err(Error::State); }
+                    engine.owner.knobs.stage(&mut scheduler, key, raw)?;
+                    continue;
+                }
                 global
                     .iter_mut()
+                    .chain(priority.iter_mut())
                     .chain(local.iter_mut().flatten())
                     .find(|f| f.name == name)
                     .ok_or(Error::Invalid)?
                     .stage(raw)?;
             }
             if let (Some(owner), Some(fields)) = (&mut owner, &local) {
-                apply(owner, fields, &patch)?;
-            }
-            for (field, setting) in global.iter().zip([&READ_LANES, &INGRESS, &EGRESS]) {
-                if field.changed {
-                    setting.store(field.value as usize, Relaxed);
+                if fields.iter().any(|field| field.changed) || patch.iter().any(Option::is_some) {
+                    apply(owner, fields, &patch, text.starts_with("_revision="))?;
                 }
             }
+            // No fallible operation remains. Publish the descriptor and its own
+            // backing cell together, independent of the order of the request.
+            if let Some(engine) = live.as_deref_mut() {
+                engine.owner.knobs.publish(&scheduler);
+                if let Some(field) = priority.as_ref().filter(|p| p.changed) {
+                    engine.set_priority(field.value == 1);
+                }
+            }
+            for (field, setting) in global.iter().zip(SHARED) {
+                if field.changed {
+                    setting.cell.store(field.value as usize, Relaxed);
+                }
+            }
+            revision = next;
+            REVISION.store(revision, Relaxed);
             local = owner.as_ref().map(instance_fields);
         }
         Ok((local, owner.map(|(_, instance)| instance)))
@@ -280,15 +403,18 @@ pub(crate) unsafe fn control(out: &mut Buffer<'_>, id: Option<u64>, body: Option
         Ok(fields) => fields,
         Err(error) => return write!(out, "{{\"accepted\":false,\"error\":{}}}", error as u32),
     };
-    out.write_str("{\"accepted\":true,\"parameters\":{")?;
-    for (i, field) in global.iter().chain(local.iter().flatten()).enumerate() {
+    write!(out, r#"{{"accepted":true,"revision":{revision},"parameters":{{"#)?;
+    for (i, field) in global.iter().chain(priority.iter()).chain(local.iter().flatten()).enumerate() {
         if i != 0 {
             out.write_char(',')?;
         }
-        field.write(out, if i < global.len() { "global" } else { "instance" })?;
+        field.write(out, if i < global.len() + usize::from(priority.is_some()) { "global" } else { "instance" })?;
+    }
+    if let Some(engine) = live {
+        write_registered(out, "owner", &engine.owner.knobs)?;
     }
     if let Some(instance) = &state {
-        write_registered(out, &instance.loaded.knobs)?;
+        write_registered(out, "policy", &instance.loaded.knobs)?;
     }
     out.write_char('}')?;
     if let Some(instance) = state {

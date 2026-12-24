@@ -75,12 +75,12 @@ cancelled, and its socket is reset once they release.
 ## Joint runtime tuning
 
 An agent can read the complete numeric settings for one Instance and the
-shared I/O budgets with one GET. Send a subset to the same URL in one POST.
+shared I/O, admission, scheduler and memory settings with one GET. Send a subset to the same URL in one POST.
 
 ```sh
 url=http://guest:8000/modelos/control/tuning/7
 curl "$url"
-curl --data 'disk.read_lanes=2&net.ingress=8&policy=2&ram_keep=64' "$url"
+curl --data 'disk.read_lanes=2&net.ingress=8&policy=2&budget.ram=2&owner.pacing_divisor=4' "$url"
 ```
 
 Use a registered id from `/modelos/control/stats`. Omit `/7` for global
@@ -89,6 +89,19 @@ inclusive integer bounds and when consumers read the value. Policy and class
 also list numeric choices. Send literal decimal pairs separated by `&`.
 Use exact integers for byte counts, including the unsigned 64-bit maximum.
 
+Successful GET and POST replies include a boot-local `revision` shared
+by all tuning URLs. To reject a stale patch, put `_revision=N` first,
+where N is the revision read before preparing the change. Every accepted
+POST advances the revision once, including a POST containing only the
+guard. This lets a recovering controller invalidate a delayed write even
+when it still sees the original values. Older clients may omit the guard.
+Separate lifecycle and compatibility routes do not advance this counter.
+A versioned patch can restore the original byte grant and automatic mode
+together, for example `_revision=12&ram_share=4096&ram_auto=1`. The next
+policy publication may resize that grant. A legacy unguarded request
+combining a fixed target with automatic mode remains invalid.
+Use one management writer for the entire trial.
+
 The owner validates the whole patch in one turn. Check `accepted` in the
 JSON reply. An unknown, repeated, malformed or out-of-range field rejects
 the entire patch. Changes to Step limits, policy or placement require an
@@ -96,12 +109,45 @@ idle Step boundary. Error 0 means invalid input or an unknown id. Error 2
 means the Instance is unavailable or busy. Read `step_in_flight` and retry
 after the Step retires. A successful write publishes all settings in one
 owner turn. Each consumer picks them up at its own `applies` boundary.
+All shared scalar declarations in [tuning.rs](../tuning.rs) generate both
+a read-only consumer handle and a discoverable entry. The owner checks
+the default against the bounds at compile time. Instance creation and the
+class and VRAM compatibility routes use the same assignment as a patch.
 Existing work keeps its original limits. After a lost response, read back
 the settings before retrying.
 
 - `disk.read_lanes` caps pending logical reads per Image or weight reader.
   Hardware can supply fewer lanes. `net.ingress` and `net.egress` bound
   ingress packets and egress passes per TCP poll across all Instances.
+  `net.congestion` selects Reno (1) or CUBIC (2), `net.nagle` enables
+  Nagle's algorithm (1) or disables it (0), and `net.ack_delay_ms` sets
+  delayed ACKs (0 disables the delay). They apply to the next incoming
+  connection. Established streams keep their congestion state.
+- `gpu.copy` selects independent COPY loans (1) or the compute channel (2)
+  for new data transfers. An accepted loan drains normally, and privileged
+  control work retains its own eligibility checks. `kv.placement` enables
+  counter-based placement (1) or disables new KV moves (2). The observation
+  half-life also sets the interval before the next placement scan.
+- `admission.policy` orders pending requests by deadline (1) or connection
+  slot (2). `wake.policy` defers a parked model behind an earlier feasible
+  deadline (1) or requests its activation eagerly (2). The owner still
+  waits for resources and fences before placement.
+- `schedule.priority` lets the scheduler select High (1) or requests Low
+  for all compute lists (2). The owner retries a demotion while the GPU
+  is busy. Existing channels remain bound. Firmware preemption capability
+  is established at bootstrap.
+- `budget.ram` and `budget.vram` divide surplus by measured value (1) or
+  equally (2), after fixed grants and automatic floors. `ram_share` sets
+  a byte target at the next share publication. Zero leaves no RAM for
+  caches. Send `ram_auto=1` without a target to restore automatic sharing.
+  An explicit target never frees backing for active work.
+- `budget.pool_reserve_bytes` leaves RAM for other activations when sizing
+  an Expert pool. `reclaim.record_reserve` is the free Object count below
+  which idle neighbours may yield VRAM even within their share.
+- `reclaim.policy` tries idle prefixes (1) or pool surplus (2) first under
+  RAM pressure. Both try the other source before evicting an idle neighbour.
+  `kv.half_life_ms` controls the decay of observed KV heat on the next read.
+  `gpu.fault_batch` caps new fault events and queued GPU fault retries per owner pass.
 - `policy` selects 1 round-robin, 2 deadline or 3 round-robin with LRU.
   `class` selects 1 latency or 2 batch for scheduling and new bindings.
   Existing channels stay bound. `vram_share` sets a byte cap (0 uncapped)
@@ -137,7 +183,40 @@ The [sample](../policy-sample/src/lib.rs) registers two slots. For example,
 `policy.pcie=64&policy.eviction=2&net.ingress=8` chooses a PCIe share,
 random eviction and a network budget in one request.
 
-Each mapping owns up to eight signed 64-bit integer slots. Supply inclusive
+A trusted cross-Instance scheduler can export `mos_schedule_tuning_v1`
+with the same signature and table layout. Its `owner.*` settings appear
+on both tuning URLs. A staged replacement blocks writes to those settings
+until the trial resolves. A refusal preserves the incumbent parameters.
+The default scheduler uses `owner.pacing_divisor` (8) to damp longer
+Steps and `owner.aging_steps` (1) to age late work in measured Steps.
+
+The default Instance object exposes `policy.adapt_every` (decode windows),
+`policy.adapt_decay_pct` (percent of usage retained), `policy.adapt_candidate`
+(minimum usage), `policy.adapt_gain_pct` (hundredths of a usage count),
+`policy.swap_budget` (new swaps per round), `policy.swap_expiry` (rounds),
+`policy.pool_factor_pct` (PCIe estimator multiplier in hundredths) and
+`policy.draft_min_match` (matching tokens). The adaptive clock counts
+actual rounds across period changes. Its extra counter changes the default
+policy's private migration schema to version 2.
+
+The PCIe measurement window starts at the first eligible one-request
+observation after a change to `policy.pool_factor_pct` or any of the
+`policy.pcie_*` fields. `first_windows` and `next_windows` set the
+measurement intervals. `min_jobs` sets a sample floor, `idle_windows`
+stops an unproductive measurement and `updates` limits refinements.
+A new setting reopens a previously completed measurement.
+
+Under `policy.draft_*`, `width` caps the entire verification window
+(including the primary token), so 1 disables additional proposals.
+`cost_pct` and `token_pct` weight new latency and accepted-token samples.
+`decay_pct` retains a percentage of previous lookup observations.
+`margin_pct`, `confidence_pct`, `probes`, `stale` (rounds) and `prior`
+(pseudo-observations per match bucket) control the lookup decision.
+
+Version 1 provides eight signed 64-bit slots per mapping. To publish up to
+32 slots use `Registration<EXTENDED_PARAMETERS>` and export
+`mos_policy_tuning_v2` or `mos_schedule_tuning_v2` for the matching role.
+A v2 export takes precedence. Omitting both exports keeps settings private. Supply inclusive
 bounds or one to four labels with IDs starting at 1. Names (24 bytes) and
 labels (16 bytes) accept ASCII letters, digits, hyphens and underscores.
 The loader rejects malformed tables. Only the owner writes the value slots.
@@ -163,15 +242,30 @@ generation and the most recent superseded, failed and rolled-back numbers.
 Zero means none. Poll until the returned number becomes active or terminal.
 Read back before issuing a second update, since only the last event of
 each kind is retained. A newer valid upload replaces a queued candidate.
-A device reset fails the queued update.
+A device reset fails the queued update. To prevent superseding pending work,
+POST to `policy-object/<instance>/<latest>` using the observed latest number.
+Both guarded upload and cancellation refuse an occupied rollback slot.
+The owner rejects stale generations or a queued candidate before loading
+the body. GET reports `can_rollback` for the active mapping. See also
+[cross-Instance scheduler updates](../engine/README.md).
+
+When the outcome of a guarded upload is unknown, read back its generation.
+If the counter has not advanced, POST to `policy-cancel/<instance>/<next>`
+or `owner-cancel/<next>` with the expected successor of the observed
+counter. This consumes only the next unissued ticket while no trial is
+pending, and reports it as `rolled_back`. A late guarded POST then fails.
+If cancellation lost the race, read back again before deciding whether
+to undo a staged or active update. Keep one writer across this sequence.
+The fence applies within a boot and does not identify an uploader.
 
 At the Step fence the owner transfers compatible state and tries the
 candidate's first placement round. A schema mismatch or refused round
 leaves the incumbent and its tables in place. Successful installation
 retains one previous mapping until another install, rollback or rebind.
-The last path component of a rollback must match the active generation.
-Rollback needs an idle boundary and no pending update. It restores the
-previous mapping and table while respecting newer operator settings.
+A rollback naming the queued generation cancels that upload immediately.
+A rollback naming the active generation needs an idle boundary and no
+pending update. It restores the previous mapping and table while respecting
+newer operator settings.
 Already executed work, cache movement and model output are irreversible.
 
 To carry learned state, both objects export `mos_policy_state_v1` returning

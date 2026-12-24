@@ -13,7 +13,10 @@ activations to the number of catalogue entries. The first physical agent
 scene on this path is pending; host proofs are not GPU results.
 
 The [tuning endpoint](../server/README.md#joint-runtime-tuning) sets each
-Instance's admission defaults, Step limits and placement in one owner turn.
+Instance's admission defaults, Step limits, memory shares and placement
+together with the cross-Instance admission, wake, budget, reclaim and
+scheduler policies in one owner turn. The scheduler and each Instance
+use separate registrations in their own object mappings.
 Image bounds remain the upper limits when policies change.
 
 ## What it is
@@ -82,7 +85,7 @@ request ages after one measured wake of lateness; expired wake deadlines precede
 new in-share arrivals. An overdue RAM wake can also drain busy donors after
 idle reclamation, provided their RAM covers the wake. Accepted Requests finish
 before their backing is reclaimed, and explicit VRAM shares stay set.
-An accepted Request ages after one measured Step of
+By default an accepted Request ages after one measured Step of
 lateness. The oldest aged Instance stops yielding to shorter Steps and receives
 the high runlist; conflicting shared/captured channels drain before posting it.
 The owner's `HOOK_SCHEDULE` decides pacing and runlist priority across
@@ -98,12 +101,25 @@ refuses or changes other fields, the incumbent decides the same pass with
 its last accepted state. The hook runs as native code without isolation.
 
 `GET /modelos/control/owner-object` reports the latest staged ticket and its
-`state` (`staged`, `active` or `rejected`), the active ticket and the most
-recent failed trial as `rejected`. Zero denotes the boot object or no failure.
+`state` (`staged`, `active`, `rejected` or `rolled_back`), the active ticket,
+the most recent failed trial as `rejected` and the last undone ticket as
+`rolled_back`. Zero denotes the boot object or no event. `previous` is null
+without a backup and can be zero when the backup is the boot mapping.
 On replacement, matching nonzero `mos_schedule_state_version` exports (u32)
 carry the last accepted words by Instance ID. Otherwise the words start at
 zero. The default scheduler uses version 1 for the paced Step duration in
 nanoseconds and the number of observed Steps.
+
+A controller can append the observed ticket to the upload URL, including
+`/0` for the first update. This conditional POST rejects stale tickets and a
+pending trial. Serialize control writers through the response and recovery.
+`POST /modelos/control/owner-rollback/<ticket>` cancels the latest untried
+upload or restores the incumbent after a successful trial. It refuses a
+stale, rejected or already undone ticket. A rollback keeps the ticket counter
+monotonic. The owner retains one previous executable, its parameter slots
+and its last accepted contender rows. Restoration drops any unpublished
+priority proposal. The next schedule uses current hardware and Instance
+facts. Already dispatched work and published device effects persist.
 
 The earliest token deadline selects the batch phase before phase fairness;
 equal deadlines retain rotation, and explicitly selected round-robin keeps phase fairness.

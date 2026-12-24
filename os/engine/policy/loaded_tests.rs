@@ -47,11 +47,7 @@ pub(crate) fn sample() -> &'static [u8] {
 /// The table the sample writes with no input: LRU walk, share 3, no auto
 /// share, no KV observation and no state row.
 fn sample_table() -> crate::engine::policy::abi::Placement {
-    crate::engine::policy::abi::Placement {
-        lru: 1,
-        pcie_num: 3,
-        ..crate::engine::policy::abi::Placement::NONE
-    }
+    abi::Placement { lru: 1, pcie_num: 3, ..abi::Placement::NONE }
 }
 
 #[test]
@@ -318,24 +314,24 @@ fn owner_schedule_rejects_forged_inputs_and_preserves_the_last_good_state() {
     assert_eq!(owner.schedule([slower].into_iter(), 6).unwrap().0[0].kept, [900, 2]);
     let mut incompatible = OwnerPolicy::default();
     incompatible.schema = 0;
+    let mapping = owner.object.entry as usize;
     owner.stage(0, incompatible);
     assert_eq!(owner.schedule([slower].into_iter(), 7).unwrap().0[0].kept, [1600, 2]);
+    assert!(owner.restore().is_some() && owner.restore().is_none());
+    assert_eq!((owner.object.entry as usize, owner.last[0].kept), (mapping, [900, 2]));
 }
 
 #[test]
 fn a_body_that_is_not_a_policy_is_refused() {
-    for bytes in [
-        &b""[..],
-        &b"not an elf at all"[..],
-        &sample()[..sample().len() / 3],
-    ] {
-        assert_eq!(
-            Loaded::new(bytes).err(),
-            Some(crate::Error::Invalid),
-            "{} bytes",
-            bytes.len()
-        );
+    for bytes in [&b""[..], &b"not an elf at all"[..], &sample()[..sample().len() / 3]] {
+        assert_eq!(Loaded::new(bytes).err(), Some(crate::Error::Invalid), "{} bytes", bytes.len());
     }
+}
+
+fn tune(policy: &mut Policy, fields: &[(&str, &str)]) {
+    let mut patch = Default::default();
+    for &(key, value) in fields { policy.knobs.stage(&mut patch, key, value).unwrap(); }
+    policy.knobs.publish(&patch);
 }
 
 #[test]
@@ -353,7 +349,10 @@ fn the_default_object_learns_drafts_and_writes_the_next_windows_lookup() {
     t.mtp_len = 0;
     run_drafts(&mut policy, &mut t, &Inputs::default());
     assert!(t.lookup_len > 0, "no MTP draft needs agreement");
-
+    tune(&mut policy, &[("draft_width", "1")]);
+    let mut one = drafts();
+    run_drafts(&mut policy, &mut one, &Inputs::default());
+    assert_eq!((one.lookup_len, one.mtp_len), (0, 0), "the target row fills a width of one");
 }
 
 #[test]
@@ -386,15 +385,16 @@ fn measured_mtp_cost_can_disable_proposals_without_a_lookup_history() {
 fn the_default_object_refines_the_one_request_share_and_a_fixed_share_holds() {
     // Strata's measured case (`pcie.rs`): a 13 GB/s link, 1.5 MB blobs,
     // 35 us a missed Expert, 0.55 refined to 0.15 after 48 windows.
-    let run = |table: crate::engine::policy::abi::Placement| {
+    let run = |table: crate::engine::policy::abi::Placement, windows| {
         let mut policy = Policy::new(DEFAULT).expect("the default object loads");
+        if windows == 1 { tune(&mut policy, &[("pcie_first_windows", "1"), ("pcie_min_jobs", "1")]); }
         let mut seen = crate::engine::policy::Counters {
             alone_windows: 1, blob_bytes: 1_500_000, pcie_image: 141, ..Default::default()
         };
         let link = 13_000_000_000;
         assert_eq!(policy.place(table, seen, link, None, &mut Inputs::default()), None, "the first window starts it");
         let mut changed = None;
-        for _ in 0..48 {
+        for _ in 0..windows {
             seen.alone_windows += 1;
             seen.pool_ns += 35_000 * 10;
             seen.pool_jobs += 10;
@@ -404,9 +404,10 @@ fn the_default_object_refines_the_one_request_share_and_a_fixed_share_holds() {
         changed
     };
     let open = crate::engine::policy::abi::Placement::NONE;
-    assert_eq!(run(open).and_then(|t| t.automatic()), Some(38), "3/20 of 256");
+    assert_eq!(run(open, 48).and_then(|t| t.automatic()), Some(38), "3/20 of 256");
     let fixed = crate::engine::policy::abi::Placement { pcie_num: 0, ..open };
-    assert_eq!(run(fixed), None, "a share the table fixes is never refined");
+    assert_eq!(run(fixed, 48), None, "a share the table fixes is never refined");
+    assert_eq!(run(open, 1).and_then(|t| t.automatic()), Some(38), "the first observed window now suffices");
 }
 
 #[test]
