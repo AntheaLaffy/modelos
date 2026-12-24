@@ -83,21 +83,23 @@ def observe(url, seconds):
                 tokens_per_second=delta['completion_tokens'] / elapsed)
 
 
-def better(before, after, min_gain):
+def better(before, after, min_gain, new_image=False):
     """Require more delivered tokens and no loss in mean first-token latency.
 
     Aggregated counters cannot establish per-request accuracy or causality.
     Compare similar traffic only, allowing 10% drift in mean prompt length
     and 20% in tokens delivered per admission (including in-flight requests).
+    A new image starts its counters at zero, so only the windows are compared.
     """
     if not math.isfinite(min_gain) or min_gain < 0:
         raise ValueError('min_gain must be a nonnegative fraction')
     if not before['models'] or before['models'] != after['models']:
         return False
-    if any(after['start'][key] < before['end'][key] for key in _COUNTERS.values()):
-        return False
-    if after['start']['rejected'] != before['end']['rejected']:
-        return False
+    if not new_image:
+        if any(after['start'][key] < before['end'][key] for key in _COUNTERS.values()):
+            return False
+        if after['start']['rejected'] != before['end']['rejected']:
+            return False
     for sample in (before, after):
         if sample['rejected'] or min(sample['first_tokens'], sample['admitted']) < 3:
             return False

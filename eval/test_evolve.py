@@ -32,6 +32,25 @@ class Evolution(unittest.TestCase):
                 tx.rollback()
                 self.assertEqual(file.read_text(), 'old')
 
+    def test_new_image_is_judged_without_the_old_counters(self):
+        names = 'admitted rejected prompt_tokens completion_tokens first_tokens ttft_ns'.split()
+
+        def window(speed, start):
+            return dict(tokens_per_second=speed, models=[[1, 2, 'test']], admitted=10, first_tokens=10,
+                        seconds=1, mean_ttft_s=.1, rejected=0, prompt_tokens=100, completion_tokens=100,
+                        start=dict.fromkeys(names, start), end=dict.fromkeys(names, start + 10))
+
+        with tempfile.TemporaryDirectory() as root:
+            file = Path(root) / 'service'
+            file.write_text('old')
+            unit = FileUnit(file)
+            with Transactions(Path(root) / 'state', 'guest', {'image': unit}) as tx:
+                for replaces, speed, kept in ((False, 15, False), (True, 12, False), (True, 15, True)):
+                    unit.replaces_guest = replaces
+                    windows = iter([window(12, 500), window(speed, 0)])
+                    result = cycle(tx, 1, lambda: next(windows), lambda _: [('image', 'write', dict(value='new'))], .05)
+                    self.assertEqual((result['kept'], file.read_text()), (kept, 'new' if kept else 'old'))
+
     def test_plugin_cannot_replace_builtin(self):
         with self.assertRaises(ValueError):
             registry('http://localhost', 1, ['eval.units'])

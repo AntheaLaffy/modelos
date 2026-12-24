@@ -202,11 +202,12 @@ the entire reverse sequence before it starts. A restart resumes that sequence.
 A replacement occupies one kernel backup slot for that role until rollback.
 The controller refuses to overwrite it. Keep the guest alive and do not
 park, rebind or otherwise change it from a second control path during trials.
+A whole-image trial replaces the OS under the same rules, see below.
 
 Recovery restores managed settings and executable mappings. It cannot
 withdraw delivered tokens, reverse completed DMA or restore evicted cache
-contents. Training, lifecycle destruction and whole-image jumps are excluded
-from automatic trials. A journal lock only coordinates processes using that
+contents. Training and lifecycle destruction are excluded from automatic
+trials. A journal lock only coordinates processes using that
 file. The session label is supplied by the operator. It is not a remote
 attestation of the guest boot.
 
@@ -220,3 +221,71 @@ apply and reject unrelated state. Implement `restored(action, inverse)` to
 read back the managed state. Only an explicit `True` releases the record.
 Callbacks receive separate copies of the JSON inverse. They cannot amend
 the saved record by modifying an argument. No plugin may replace a built-in name.
+Three additions are optional. `keep(action, inverse)` runs after a positive
+evaluation and before the trial is retained, and an exception there undoes the
+trial. `release(action, inverse)` gives up a retained undo point for `commit`
+and may be repeated. A Unit with `replaces_guest = True` gets a trial of its
+own and is judged without comparing counters across the change. If its undo
+also discards older changes, `prepare` sets `resets` in the inverse, and the
+controller refuses the trial while any change is retained.
+
+### Trying a whole OS image
+
+Start the server with `MODELOS_WARM=1` and pass its private device to the
+controller. This adds the Unit `image` ([image.py](image.py)) with the action
+`replace`. The device is part of the journal identity, so pass it from the
+first command of a session on.
+
+```bash
+image=(--device "$evidence/guest/warm.bin" --image-timeout 300)
+./modelos build --warm
+echo "[[[\"image\", \"replace\", {\"candidate\": \"$(git rev-parse HEAD)\"}]]]" > plan.json
+python3 -m eval.evolve run "${guest[@]}" "${state[@]}" "${image[@]}" --plan plan.json --settle 30
+python3 -m eval.evolve rollback "${guest[@]}" "${state[@]}" "${image[@]}"   # or commit
+```
+
+A build directory holds one warm image, so build the next candidate after the
+trial of the previous one. The controller records the undo, publishes the
+image, measures live traffic on it and keeps or undoes it. The checks of
+[`eval.replace`](../os/platform/README.md#warm-entry) apply, except its output
+probe. Compare answers separately. Serving counters restart at zero with the
+image, so the decision compares only the two windows. Requests rejected
+between them do not count. Use `--settle` to leave out the time in which
+clients reconnect and caches fill. `--image-timeout` must cover a cold boot if
+the undo is a restart.
+
+**What is lost.** Loaded policies, live parameter values, KV state, cached
+prefixes, TCP sessions and Instances created after boot do not move to the
+new image, also when it is kept. It starts from its own defaults. A trial
+after a retained tuning change therefore compares the tuned old image with an
+untuned new one. Tune the new image in later trials.
+
+**Which undo was used.** Each trial prints `image.recovery`, the method chosen
+before the change, and `image.undone_by` if it was undone.
+
+| `undone_by` | Meaning |
+| --- | --- |
+| `checkpoint` | The machine returned to the point before the change, with its policies, parameters and revisions |
+| `restart` | QEMU cannot save this guest, for example with a passed-through GPU. The installed cold image booted again |
+| `none needed, ...` | The previous image was already serving when the undo ran. It had refused the candidate, or an interrupted controller had brought it back by the method in `recovery` |
+| `nothing pending` | The update had not begun, or an interrupted controller had already settled the undo |
+
+The controller refuses what it could not undo:
+
+- An image together with other changes in one trial. If the candidate crashed,
+  it could not answer the undo of the others.
+- With a restart as the undo, an image while other changes are retained, or
+  when the running image is not the installed cold one. The restart would
+  lose them. Changes made outside this journal are not detected and are lost.
+- A second image while the first one is still retained. Roll it back, or use
+  `commit`, which gives up its undo point and all older ones. Their inverses
+  named the replaced guest. Changes retained after the image can still be
+  rolled back.
+
+The update receipt of `eval.replace` stays pending during the evaluation, so a
+crashed candidate leaves the machine paused with its undo point. If the
+controller dies, repeat the command or run `recover` with the same arguments.
+It works from the private monitor, without an answer from the guest. Settle a trial
+with `eval.evolve`. If `eval.replace --commit` was used instead, `commit` still
+clears the journal, but `rollback` fails and stays pending. After a crash of a
+kept image QEMU ends, and neither command can restore it.

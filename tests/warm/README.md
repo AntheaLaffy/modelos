@@ -84,6 +84,15 @@ malformed ELF:
 - The malformed ELF is refused. The old image must keep running without a
   restore or a restart.
 
+The [change controller](../../eval/README.md#trying-a-whole-os-image) then tries
+images through the same guest, with a real build receipt and journal. It
+undoes one that triple faults and one that its evaluation rejects. Another
+controller process exits with code 61 during its evaluation, the candidate
+then resets, and `eval.evolve recover` undoes the change without an HTTP server. A kept image is
+rolled back, and another is committed as generation one. After that a guest
+that needs a restart must refuse the next trial. With a checkpoint the test
+first waits ten seconds for free TCP slots in image zero.
+
 The host also accepts generation two and then rolls it back. A checkpoint
 returns to generation one, a restart to generation zero. After a restart the
 receipt must equal the one of a new launch, and the guest must pass its device

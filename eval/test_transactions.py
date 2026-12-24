@@ -144,6 +144,63 @@ class TransactionsTest(unittest.TestCase):
             self.assertFalse(tx.data['retained'])
             self.assertEqual(self.file.read_text(), 'old')
 
+    def test_guest_replacement_has_its_own_trial(self):
+        class Guest(FileUnit):
+            replaces_guest = True
+
+            def prepare(self, action, payload):
+                return dict(super().prepare(action, payload), resets=payload['resets'])
+
+            def keep(self, action, undo):
+                if self.path.read_text() == 'unkeepable':
+                    raise RuntimeError('fault')
+
+        self.units['guest'] = Guest(self.file)
+        with self.open() as tx:
+            with self.assertRaisesRegex(ValueError, 'own trial'):
+                tx.run([*self.change, ('guest', 'write', dict(value='x', resets=False))], lambda: True)
+            with self.assertRaisesRegex(RuntimeError, 'fault'):
+                tx.run([('guest', 'write', dict(value='unkeepable', resets=True))], lambda: True)
+            self.assertEqual((self.file.read_text(), tx.data['retained']), ('old', []))
+            tx.run(self.change, lambda: True)
+            # Returning to a restarted guest would silently drop the kept change.
+            with self.assertRaisesRegex(ValueError, 'retained'):
+                tx.run([('guest', 'write', dict(value='x', resets=True))], lambda: True)
+            self.assertEqual((self.file.read_text(), len(tx.data['retained'])), ('model', 1))
+            self.assertTrue(tx.run([('guest', 'write', dict(value='x', resets=False))], lambda: True))
+            tx.rollback_all()
+        self.assertEqual(self.file.read_text(), 'old')
+
+    def test_commit_resumes_and_keeps_only_later_inverses(self):
+        class Guest(FileUnit):
+            replaces_guest = True
+
+            def release(self, action, undo):
+                with (self.path.parent / 'released').open('a') as log:
+                    log.write(undo['old'])
+                if stop:
+                    os._exit(43)
+
+        stop, self.units['guest'] = True, Guest(self.file)
+        with self.open() as tx:
+            tx.run(self.change, lambda: True)
+            with self.assertRaises(ValueError):
+                tx.commit()
+            tx.run([('guest', 'write', dict(value='new'))], lambda: True)
+            tx.run([('disk', 'write', dict(value='last'))], lambda: True)
+        child = os.fork()
+        if not child:
+            with self.open() as tx:
+                tx.commit()
+            os._exit(3)
+        self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]), 43)
+        stop = False
+        with self.open() as tx:
+            self.assertEqual((self.directory / 'released').read_text(), 'modelmodel')
+            self.assertEqual(self.file.read_text(), 'last')
+            tx.rollback()
+            self.assertEqual((self.file.read_text(), tx.data['retained']), ('new', []))
+
     def test_silent_undo_failure_blocks_until_readback(self):
         class NoWrite(FileUnit):
             def undo(self, action, undo):

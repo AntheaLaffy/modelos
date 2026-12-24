@@ -171,7 +171,8 @@ class Recovery:
             raise RuntimeError('candidate stopped serving before it was accepted')
 
     def finish(self, record, rollback):
-        undo = record['undo']
+        """Settle one update. Return how a rollback restored the previous image."""
+        undo, used = record['undo'], None
         settled = dict(undo['previous'], log_start=record['log_start'])
         if rollback:
             if undo['phase'] == 'committing':
@@ -179,8 +180,11 @@ class Recovery:
             # The controller may have stopped the guest and died before publication.
             if self.holds(settled['generation']) and self.call('query-status')['status'] == 'paused':
                 self.call('cont')
-            if not self.serves(settled['generation']):
+            if self.serves(settled['generation']):
+                used = 'none needed, the previous image was serving'
+            else:
                 settled = self.recover(record)
+                used = 'checkpoint' if undo['tag'] else 'restart'
             self.keep(False)
             store(self.path, settled)
             self.release(undo)
@@ -193,6 +197,7 @@ class Recovery:
             store(self.path, dict(record, undo=dict(undo, phase='committing')))
             self.release(undo)
             store(self.path, {k: v for k, v in record.items() if k != 'undo'})
+        return used
 
     def release(self, undo):
         if undo['tag']:

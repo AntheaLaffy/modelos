@@ -26,6 +26,9 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 from tools.paths import paths
 from eval import replace, checkpoint
+from eval.build import metadata
+from eval.image import Image
+from eval.transactions import Transactions
 
 TARGET = "x86_64-unknown-none"
 REPORT = struct.Struct("<6Q")
@@ -172,6 +175,34 @@ def run_guest(directory, cpus, recover=False):
             subprocess.run([sys.executable, "-m", "eval.replace", device, "--generation", str(generation), action],
                            cwd=ROOT, check=True, timeout=30, stdout=subprocess.PIPE)
 
+        # Nothing listens there. A stopped candidate would not answer either.
+        url = "http://127.0.0.1:1"
+        journal, unit = directory / "journal", Image(device, 10)
+
+        def trial(image, evaluate):
+            """Try one image as the change controller does, from a real warm build receipt."""
+            elf = paths["build"] / "warm.elf"
+            elf.write_bytes(image)
+            (paths["build"] / "warm-build.json").write_text(json.dumps(dict(
+                scope="warm", candidate=commit, cold=commit, elf=metadata(elf), writes_disks=False, reuse_weights=False)))
+            with Transactions(journal, [url, 1, "boot", [], str(device)], {"image": unit}) as tx:
+                return tx.run([("image", "replace", {"candidate": commit})], evaluate)
+
+        def controller(action):
+            """Continue in a new controller process. Return the undo it used."""
+            row = json.loads(subprocess.run(
+                [sys.executable, "-m", "eval.evolve", action, "--url", url, "--instance", "1", "--session", "boot",
+                 "--journal", journal, "--device", device, "--image-timeout", "10"],
+                cwd=ROOT, check=True, timeout=30, stdout=subprocess.PIPE).stdout)
+            if row["retained"]:
+                raise RuntimeError(f"unexpected journal: {row}")
+            return row["image"].get("undone_by")
+
+        def expect(method):
+            if method != ("restart" if restart else "checkpoint"):
+                raise RuntimeError(f"unexpected undo: {method}")
+            recovered(0)
+
         def recovered(previous):
             """A restarted guest reports again. A restored one continues."""
             generation = 0 if restart else previous
@@ -187,7 +218,10 @@ def run_guest(directory, cpus, recover=False):
             report(0)
             started = rows[0]["host_ns"]
             if recover:
-                replace.session(device, dict(pass_=True, repo="cold"), [directory / "system.raw"],
+                commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+                paths["build"] = directory / "build"
+                paths["build"].mkdir()
+                replace.session(device, dict(pass_=True, repo=commit), [directory / "system.raw"],
                                 control, directory / "serial.log")
                 fresh = json.loads(receipt.read_text())
                 # KVM takes a restored TSC within one second of the reset
@@ -232,6 +266,53 @@ def run_guest(directory, cpus, recover=False):
                         raise RuntimeError("malformed candidate was not rejected")
                     time.sleep(.001)
             generation, retained = 0, False
+            if recover:
+                if not restart:
+                    # Image zero has four TCP slots and holds closed ones for ten seconds.
+                    time.sleep(10.5)
+                try:
+                    trial(candidate(1, CRASH), lambda: True)
+                except RuntimeError as error:
+                    print(f"controller: {error}", flush=True)
+                expect(unit.report.get("undone_by"))
+                child = os.fork()
+                if child == 0:
+                    try:
+                        trial(candidate(1), lambda: os._exit(61))
+                    finally:
+                        os._exit(2)
+                departures += 1
+                if os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) != 61:
+                    raise RuntimeError("controller did not reach its evaluation")
+                report(1)
+                # The candidate then resets while no controller watches it.
+                with recovery() as point:
+                    point.call("system_reset")
+                    while point.running():
+                        if time.monotonic() >= deadline:
+                            raise RuntimeError("candidate did not stop")
+                        time.sleep(.01)
+                expect(controller("recover"))
+                if trial(candidate(1), lambda: report(1)):
+                    raise RuntimeError("a rejected image was kept")
+                expect(unit.report["undone_by"])
+                for action in ("rollback", "commit"):
+                    if not trial(candidate(1), lambda: report(1) or True):
+                        raise RuntimeError("a good image was not kept")
+                    undone = controller(action)
+                    if action == "rollback":
+                        expect(undone)
+                generation = json.loads(receipt.read_text())["generation"]
+                if generation != 1 or "undo" in json.loads(receipt.read_text()):
+                    raise RuntimeError("commit did not settle the receipt")
+                if restart:
+                    # A restart cannot return to generation one.
+                    try:
+                        unit.prepare("replace", {"candidate": commit})
+                    except ValueError as error:
+                        print(f"controller: {error}", flush=True)
+                    else:
+                        raise RuntimeError("an update without a true undo was accepted")
             while generation < 20:
                 image = candidate(generation + 1)
                 if recover:

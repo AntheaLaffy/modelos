@@ -39,9 +39,13 @@ class Transactions:
     def __init__(self, journal, target, units):
         self.path = Path(journal)
         self.target = target
-        self.units = units
-        self.order = order(units)
+        self.use(units)
         self.lock = None
+
+    def use(self, units):
+        """Take the Units of a new or restored image. The journal stays."""
+        self.order = order(units)
+        self.units = units
 
     def __enter__(self):
         if self.lock is not None:
@@ -85,6 +89,10 @@ class Transactions:
                 Path(f.name).unlink(missing_ok=True)
 
     def _recover(self):
+        while releasing := self.data.get('releasing'):
+            name, action, undo = releasing[-1]
+            self.units[name].release(action, deepcopy(undo))
+            self._save(releasing=releasing[:-1])
         while pending := self.data['pending']:
             name, action, undo = pending[-1]
             unit = self.units[name]
@@ -113,6 +121,17 @@ class Transactions:
             self._save(pending=[record for trial in history for record in trial], retained=[])
             self._recover()
 
+    def commit(self):
+        """Release the newest undo point that supports it. Older inverses referred
+        to the guest it replaced and go with it. Later ones stay valid."""
+        self._idle()
+        history = self.data['retained']
+        for at in reversed(range(len(history))):
+            if any(hasattr(self.units[name], 'release') for name, _, _ in history[at]):
+                self._save(releasing=history[at], retained=history[at + 1:])
+                return self._recover()
+        raise ValueError('no retained change has an undo point to release')
+
     def run(self, changes, evaluate):
         """Each accepted change has its own undo point, newest first."""
         self._idle()
@@ -123,6 +142,9 @@ class Transactions:
             plan[name] = action, payload
         if not plan:
             raise ValueError('empty transaction')
+        if len(plan) > 1 and any(getattr(self.units[n], 'replaces_guest', False) for n in plan):
+            # A crashed guest could not answer the inverse of any other change.
+            raise ValueError('a guest replacement needs its own trial')
         try:
             for name in self.order:
                 if name not in plan:
@@ -132,10 +154,15 @@ class Transactions:
                 undo = unit.prepare(action, payload)
                 if not isinstance(undo, dict) or not undo:
                     raise ValueError(f'no inverse for {name}')
+                if undo.get('resets') and self.data['retained']:
+                    raise ValueError(f'undo of {name} would also lose the retained changes')
                 self._save(pending=[*self.data['pending'], (name, action, undo)])
                 # Plugins must never hold a reference into the durable undo stack.
                 unit.apply(action, payload, deepcopy(self.data['pending'][-1][2]))
             if evaluate() is True:
+                for name, action, undo in self.data['pending']:
+                    if hasattr(self.units[name], 'keep'):
+                        self.units[name].keep(action, deepcopy(undo))
                 self._save(retained=[*self.data['retained'], self.data['pending']], pending=[])
                 return True
             return False

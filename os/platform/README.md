@@ -252,3 +252,5 @@ it expires, the machine keeps booting and the receipt stays pending. Repeat
 A snapshot load error leaves the VM stopped for investigation. Do not reuse an
 old receipt on another boot. Roll back controller-side trials separately before
 a whole-image update and start a fresh control session after switching.
+`eval.evolve` can also [try an image itself](../../eval/README.md#trying-a-whole-os-image)
+and then settles this receipt. `--rollback` prints the method it used as `undone_by`.

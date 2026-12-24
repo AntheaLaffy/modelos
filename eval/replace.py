@@ -207,9 +207,46 @@ def probe(url, body, start, timeout):
         return read_probe(response, start)
 
 
-def main():
+def load(current, candidate):
+    """Read the warm build of one commit. Refuse what the running guest cannot take."""
     from tools.paths import paths, build_locks
     from eval.live import changes, cold_reasons, touches, WEIGHTS
+    files = changes(current['running'], candidate)
+    reasons = cold_reasons(files)
+    if reasons:
+        raise ValueError(f'cold boot required: {reasons}')
+    with build_locks(paths['build']):
+        receipt = json.loads((paths['build'] / 'warm-build.json').read_text())
+        data = checked_image(receipt, current['cold'], candidate, current['disks'])
+    reuse = (current['reuse_weights'] and receipt['reuse_weights']
+             and not any(touches(p, WEIGHTS) for p in files))
+    return data, reuse, receipt['reuse_weights']
+
+
+def enter(point, record, image, reuse, candidate, check=lambda start: {}):
+    """Publish one image and wait until it serves. The caller accepts or undoes it."""
+    trace = point.path.with_suffix('.trace')
+    sample = reset_sample(trace)
+    frequency = status(point.buf)['ticks_per_second']
+    if not frequency:
+        raise RuntimeError('no running guest clock')
+    start = time.monotonic()
+    publish(point.buf, image, record['generation'], reuse)
+    row = wait(point.buf, record['generation'] + 1, point.timeout,
+               lambda: point.running() and not point.fault(record))
+    if row['ticks_per_second'] != frequency:
+        raise RuntimeError(f"clock mismatch after warm entry: {row}")
+    result = dict(row, application='warm-reuse' if reuse else 'warm-reload',
+                  seconds_to_ready=time.monotonic() - start,
+                  running=record['running'], candidate=candidate)
+    result.update(check(start))
+    result['vfio_reset_events'] = reset_events(trace, sample)
+    if result['vfio_reset_events']:
+        raise RuntimeError('unexpected device reset')
+    return result
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('device', type=Path)
     action = parser.add_mutually_exclusive_group()
@@ -243,55 +280,39 @@ def main():
             if 'undo' not in current:
                 parser.error('no retained or pending update')
             with checkpoint.monitor(current['monitor'], args.device, args.timeout) as call:
-                checkpoint.Recovery(call, path, buf, args.timeout).finish(current, args.rollback)
-                print(json.dumps(status(buf)))
+                used = checkpoint.Recovery(call, path, buf, args.timeout).finish(current, args.rollback)
+                print(json.dumps(dict(status(buf), undone_by=used)))
             return
         if 'undo' in current:
             parser.error('commit or roll back the previous change first')
-        files = changes(current['running'], args.candidate)
-        reasons = cold_reasons(files)
-        if reasons:
-            parser.error(f'cold boot required: {reasons}')
-        with build_locks(paths['build']):
-            receipt = json.loads((paths['build'] / 'warm-build.json').read_text())
-            data = checked_image(receipt, current['cold'], args.candidate, current['disks'])
-        reuse = (current['reuse_weights'] and receipt['reuse_weights']
-                 and not any(touches(p, WEIGHTS) for p in files))
-        frequency = status(buf)['ticks_per_second']
-        if not frequency:
-            raise RuntimeError('no running guest clock')
+        try:
+            data, reuse, reusable = load(current, args.candidate)
+        except ValueError as error:
+            parser.error(str(error))
         if args.probe_url:
             body = probe_body(args.cold_corpus, args.prompt)
             budget = json.loads(body)['sampling_params']['max_new_tokens']
             before, _, before_text = probe(args.probe_url, body, time.monotonic(), args.timeout)
-        trace = args.device.with_suffix('.trace')
-        sample = reset_sample(trace)
+
+        def compare(start):
+            if not args.probe_url:
+                return {}
+            after, elapsed, after_text = probe(args.probe_url, body, start, args.timeout)
+            count, first = difference(before, after)
+            result = dict(seconds_to_first_token=elapsed, mismatches=count, first_difference=first,
+                          before_ids=before, after_ids=after, before_text=before_text, after_text=after_text,
+                          full_budget=len(before) == len(after) == budget)
+            if count or before_text != after_text or not result['full_budget']:
+                raise RuntimeError(f"candidate failed output comparison: {result}")
+            return result
+
         with checkpoint.monitor(current['monitor'], args.device, args.timeout) as call:
             point = checkpoint.Recovery(call, path, buf, args.timeout)
             record = point.begin(current)
             try:
-                start = time.monotonic()
-                publish(buf, data, args.generation, reuse)
-                row = wait(buf, args.generation + 1, args.timeout,
-                           lambda: point.running() and not point.fault(record))
-                if row['ticks_per_second'] != frequency:
-                    raise RuntimeError(f"clock mismatch after warm entry: {row}")
-                result = dict(row, application='warm-reuse' if reuse else 'warm-reload',
-                              seconds_to_ready=time.monotonic() - start,
-                              running=current['running'], candidate=args.candidate)
-                if args.probe_url:
-                    after, elapsed, after_text = probe(args.probe_url, body, start, args.timeout)
-                    count, first = difference(before, after)
-                    result.update(seconds_to_first_token=elapsed, mismatches=count, first_difference=first,
-                                  before_ids=before, after_ids=after, before_text=before_text, after_text=after_text,
-                                  full_budget=len(before) == len(after) == budget)
-                    if count or before_text != after_text or not result['full_budget']:
-                        raise RuntimeError(f"candidate failed output comparison: {result}")
-                result['vfio_reset_events'] = reset_events(trace, sample)
-                if result['vfio_reset_events']:
-                    raise RuntimeError('unexpected device reset')
-                point.accept(record, running=args.candidate, generation=row['generation'],
-                             reuse_weights=receipt['reuse_weights'])
+                result = enter(point, record, data, reuse, args.candidate, compare)
+                point.accept(record, running=args.candidate, generation=result['generation'],
+                             reuse_weights=reusable)
             except BaseException:
                 point.finish(record, True)
                 raise
