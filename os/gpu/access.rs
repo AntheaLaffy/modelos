@@ -180,6 +180,11 @@ impl<'a> Buffer<'a> {
         }
         // Counter 0's last notification write landed once `NOTIFY_INFO` bit 1 is set.
         if io.read32(NOTIFY_INFO)? & 1 << 1 != 0 {
+            // A failed restart may have reached the device. PUSHED alone
+            // cannot retire a ring whose programmed producer is still on.
+            if self.address.is_some() && io.read32(NOTIFY_LO)? & 1 != 0 {
+                return Err(Error::Uncertain);
+            }
             self.stopped = true;
         }
         Ok(self.stopped)
@@ -291,12 +296,7 @@ mod tests {
         unsafe {
             let mut words = [[0u32; 8]; 2];
             words[0] = [1 | (2 << 10), 1, 0x200000, 0, 3, 5, 7, 1 << 31];
-            let config = Offsets {
-                get: 0x10,
-                put: 0x14,
-                index_mask: 3,
-                error_mask: 0xc0000000,
-            };
+            let config = Offsets { get: 0x10, put: 0x14, index_mask: 3, error_mask: 0xc0000000 };
             let mut buffer = Buffer::inherit(&mut words, 0, config);
             let mut port = Port::default();
             port.failed = true;
@@ -331,12 +331,7 @@ mod tests {
                 0xb83110 => Ok(self.size),
                 0xb83118 => Ok(self.put),
                 NOTIFY_INFO => Ok(if self.drained { 2 } else { 0 }),
-                0xb83108 => Ok(self
-                    .writes
-                    .iter()
-                    .rev()
-                    .find(|w| w.0 == at)
-                    .map_or(0, |w| w.1)),
+                0xb83108 => Ok(self.writes.iter().rev().find(|w| w.0 == at).map_or(0, |w| w.1)),
                 _ => Err(Error::Invalid),
             }
         }
@@ -437,10 +432,9 @@ mod tests {
             assert!(buffer.stop(&mut io).unwrap());
             io.fail_enable = true;
             assert_eq!(buffer.restart(&mut io), Err(Error::Uncertain));
-            assert!(
-                buffer.release().is_err(),
-                "uncertain enable cannot free live DMA storage"
-            );
+            io.writes.push((NOTIFY_LO, 0x7001)); // an uncertain enable reached the device
+            assert_eq!(buffer.stop(&mut io), Err(Error::Uncertain));
+            assert!(buffer.release().is_err(), "uncertain enable cannot free live DMA storage");
         }
     }
 

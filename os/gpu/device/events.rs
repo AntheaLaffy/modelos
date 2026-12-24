@@ -13,7 +13,7 @@ use crate::{
     gpu::{
         access,
         fault::Fault,
-        fault_buffer::{FaultBuffer, Progress},
+        fault_buffer::{FaultBuffer, Progress, Stage},
         page_tables::{bar::{self, PendingWindow}, Hardware, PageTables},
     },
     memory::{CoherentRam, Error, MemoryRegion, Range, Result, Tier},
@@ -42,6 +42,7 @@ pub struct Events {
     rings: MemoryRegion<CoherentRam>,
     tables: PageTables<{ objects::RANGES }>,
     mapping: Option<PendingWindow<u64>>,
+    pub(super) saved: crate::gpu::page_tables::Vacancies,
     faults: Option<FaultBuffer<'static>>,
     counters: Option<access::Buffer<'static>>,
     counts: Counts,
@@ -62,12 +63,26 @@ impl Events {
         let rings = MemoryRegion::allocate(crate::memory::Kind::Program, 2 << 20, 2 << 20)?;
         core::ptr::write_bytes(rings.pointer(), 0, rings.physical().bytes as usize);
         fence(Ordering::SeqCst);
+        let saved = tables.save_vacancies(port, &[])?;
         let mapping = tables.prepare_bar(port, Tier::Ram, rings.physical())?;
         Ok(Self {
-            rings, tables, mapping: Some(mapping), faults: None, counters: None,
+            rings, tables, saved, mapping: Some(mapping), faults: None, counters: None,
             counts: Counts::default(), reported: false,
         })
     }
+    /// Serving works without a ring the device refused, a transfer to another image does not.
+    pub(super) fn can_stop(&self) -> bool {
+        self.faults.as_ref().is_some_and(|ring| ring.stage == Stage::Live) && self.counters.is_some()
+    }
+    /// Quiesce both writers. A partially programmed ring has no drain
+    /// proof, so a failed setup must keep every mapping through cold reset.
+    pub(super) fn stop(&mut self, port: &mut impl Registers) -> Result<bool> {
+        if self.mapping.is_some() { return Err(Error::Uncertain); }
+        let faults = self.faults.as_mut().ok_or(Error::Uncertain)?;
+        let counters = self.counters.as_mut().ok_or(Error::Uncertain)?;
+        Ok(faults.stop(port)? == Progress::Stopped && counters.stop(port)?)
+    }
+    pub(super) fn root(&self) -> crate::memory::Location { self.tables.root() }
     /// Notification producer only; fault service keeps its original lifecycle.
     pub fn pause(&mut self, port: &mut impl Registers) -> Result<bool> {
         match self.counters.as_mut() {
@@ -158,4 +173,24 @@ impl Events {
         }
         Ok(self.counts)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn an_image_transfer_needs_both_event_rings() {
+    let _pool = objects::HostPool::new(4 << 20);
+    let rings = unsafe { MemoryRegion::allocate(crate::memory::Kind::Program, 4096, 4096) }.unwrap();
+    let words = || alloc::vec![[0u32; 8]; 2].leak();
+    let root = crate::memory::Location { tier: Tier::Ram, address: 0 };
+    let mut events = Events {
+        rings, tables: PageTables::new(root, Range { address: 0, bytes: 1 << 21 }), mapping: None,
+        saved: Default::default(), faults: Some(unsafe { FaultBuffer::bind(words(), 0) }), counters: None,
+        counts: Counts::default(), reported: false,
+    };
+    assert!(!events.can_stop(), "a refused counter ring serves but cannot prove it stopped");
+    let registers = access::Offsets { get: 0, put: 0, index_mask: 1, error_mask: 0 };
+    events.counters = Some(unsafe { access::Buffer::inherit(words(), 0, registers) });
+    assert!(!events.can_stop(), "a fault ring the device refused has no drain proof");
+    events.faults.as_mut().unwrap().stage = Stage::Live;
+    assert!(events.can_stop());
 }

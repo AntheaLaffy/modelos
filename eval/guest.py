@@ -149,8 +149,25 @@ def require_disk_headroom():
         raise SetupError("GPU job storage is full")
 
 
-def vendor():
-    with Path("/sys/bus/pci/devices/0000:02:00.0/config").open("rb", buffering=0) as f:
+def warm_devices(primary, root=Path('/sys/bus/pci/devices')):
+    """Only an explicitly named NVIDIA display controller and its companion audio."""
+    import re
+    if not re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.0', primary):
+        raise SetupError("expected a full PCI address ending in .0")
+    result = []
+    for address, kinds in ((primary, (0x0300, 0x0302)), (primary[:-1] + "1", (0x0403,))):
+        slot = root / address
+        if result and not slot.exists():
+            break
+        if (int((slot/"vendor").read_text(), 16) != 0x10de
+                or int((slot/"class").read_text(), 16) >> 8 not in kinds):
+            raise SetupError("unexpected function at " + address)
+        result.append(address)
+    return tuple(result)
+
+
+def vendor(primary=DEVICES[0]):
+    with Path(f"/sys/bus/pci/devices/{primary}/config").open("rb", buffering=0) as f:
         value = f.read(2)
     if len(value) != 2:
         raise SetupError("Cannot read real GPU PCI vendor")
@@ -278,6 +295,9 @@ class Guest:
         self.cpu_only = profile == "cpu-only"
         self.role_memory_mib = role_memory_mib
         self.gpu = bool(gpu and not self.cpu_only)
+        self.gpu_devices = DEVICES
+        if self.gpu and os.environ.get("MODELOS_WARM") == "1" and "MODELOS_WARM_GPU" in os.environ:
+            self.gpu_devices = warm_devices(os.environ["MODELOS_WARM_GPU"])
         self.recovery_health = recovery_health
         self.host = str(ipaddress.IPv4Address(guest_host or "10.0.2.15"))
         self.tap_host = str(ipaddress.IPv4Interface(tap_host or "10.0.2.2/24"))
@@ -345,6 +365,8 @@ class Guest:
         self.qmp_socket = None
         self.qmp_file = None
         self.qmp_directory = None
+        self.warm_monitor = None
+        self.warm_overlays = {}
         self.qmp_mutex = threading.RLock()
         self.stop = threading.Event()
         self.watcher = None
@@ -503,7 +525,7 @@ class Guest:
                 gpu_fds = (self.guard.fileno(),)
             if self.gpu and not self.cpu_only:
                 require_disk_headroom()
-                if vendor() != 0x10DE or (STOP.exists() and not self.recovery_health):
+                if vendor(self.gpu_devices[0]) != 0x10DE or (STOP.exists() and not self.recovery_health):
                     raise SetupError(
                         "GPU stop condition; real PCI vendor invalid or shared recovery marker"
                     )
@@ -601,7 +623,7 @@ class Guest:
             if self.firmware_disk:
                 self.record.update(boot="UEFI NVMe ESP", firmware_disk=str(self.firmware_disk))
             if not self.cpu_only:
-                for device in DEVICES if self.gpu else ():
+                for device in self.gpu_devices if self.gpu else ():
                     self.command += ["-device", "vfio-pci,host=" + device]
             # Additional readonly inputs follow the frozen GPU devices, so
             # a checkpoint volume cannot move the captured GPU PCI address.
@@ -629,6 +651,23 @@ class Guest:
                     "-device",
                     "nvme,drive=efi-boot,serial=modelos-efi,bootindex=1",
                 ]
+            # Opt in only for a trusted private guest. Append after the frozen PCI slots.
+            if os.environ.get("MODELOS_WARM") == "1":
+                from eval.replace import attach, session
+                if isinstance(self.nvme, str):
+                    raise ValueError("warm replacement requires emulated system NVMe")
+                from eval.checkpoint import provision, unsupported
+                refusal = unsupported(self.command)
+                if not refusal:
+                    self.warm_overlays = provision(self.command, self.run_dir)
+                self.warm_monitor = tempfile.TemporaryDirectory(prefix="modelos-warm-")
+                monitor = Path(self.warm_monitor.name) / "control"
+                self.command += ["-qmp", f"unix:{monitor},server=on,wait=off", *attach(self.run_dir / "warm.bin")]
+                if self.gpu:
+                    from eval.replace import trace_args
+                    self.command += trace_args(self.run_dir / "warm.trace")
+                    self.record["warm_gpu_devices"] = self.gpu_devices
+                self.record["warm_device"] = str(self.run_dir / "warm.bin")
             if self.cpu_only:
                 self.record.update(gpu_passthrough=False, gpu_lock=False, firmware="OVMF UEFI")
             # Preboot only: the parent/lock owner keeps running. No active GPU process
@@ -677,6 +716,14 @@ class Guest:
             # QMP greets early, but capabilities wait until immutable loader payloads
             # have been read. This is startup only; the guest has not executed yet.
             self.qmp_socket.settimeout(10)
+            if "warm_device" in self.record:
+                from eval.checkpoint import blocked
+                refusal = refusal or blocked(self.qmp)
+                if refusal:
+                    self.record["warm_checkpoint"] = "unavailable: " + refusal
+                session(self.run_dir / "warm.bin", json.loads((paths["build"] / "build-done.json").read_text()),
+                        [self.disk, self.firmware_disk, *self.data_disks], monitor,
+                        self.run_dir / "eval-boot.log", refusal)
             cpus = self.qmp("query-cpus-fast")
             if len(cpus) != self.vcpus:
                 raise SetupError("QEMU did not create the required vCPU count")
@@ -728,7 +775,8 @@ class Guest:
                 for number in (signal.SIGINT, signal.SIGTERM):
                     self.signal_handlers[number] = signal.getsignal(number)
                     signal.signal(number, interrupted)
-            self.fault_watch = GuestFaultWatch(self.run_dir / "eval-boot.log").start()
+            self.fault_watch = GuestFaultWatch(self.run_dir / "eval-boot.log",
+                self.run_dir / "warm.json" if "warm_device" in self.record else None).start()
             return self
         except BaseException as e:
             self.record["error"] = repr(e)
@@ -807,11 +855,18 @@ class Guest:
         # actual post-QEMU volume in this job before any input cleanup.
         for index,path in enumerate(self.writable_disks):
             output=self.run_dir/("cache-output-%d.raw"%index)
-            subprocess.run(["cp","--reflink=auto","--sparse=always",str(path),str(output)],check=True)
+            overlay = self.warm_overlays.get(Path(path).resolve())
+            if overlay:
+                subprocess.run(["qemu-img", "convert", "-O", "raw", overlay, output], check=True)
+            else:
+                subprocess.run(["cp","--reflink=auto","--sparse=always",str(path),str(output)],check=True)
             self.record["cache_devices"][index]["output"]=str(output)
         for f in [self.qmp_file, self.qmp_socket, self.log]:
             if f:
                 f.close()
+        if self.warm_monitor is not None:
+            self.warm_monitor.cleanup()
+            self.warm_monitor = None
         if self.qmp_directory is not None:
             self.qmp_directory.cleanup()
             self.qmp_directory = None
@@ -826,7 +881,7 @@ class Guest:
         self.record.update(end_ns=time.time_ns(), affinities_restored=True, tap_removed=removed)
         try:
             if self.gpu:
-                self.record["vendor_after"] = hex(vendor())
+                self.record["vendor_after"] = hex(vendor(self.gpu_devices[0]))
             if self.record.get("vendor_after") == "0xffff":
                 STOP.write_text("Evaluation launcher: GPU vendor 0xffff after VM teardown\n")
         except OSError as e:
