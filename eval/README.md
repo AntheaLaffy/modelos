@@ -146,7 +146,7 @@ Only loaded scheduler and Instance policy implementations support replacement.
 PCI, the boot platform and other Units with no hot action require a rebuild.
 
 Use one trusted management writer for a guest. The controller in
-`eval.evolve` needs the guarded tuning and object routes from #269 for writes.
+`eval.evolve` writes through the guarded tuning and object routes.
 It checks both the compiled actions and current runtime capabilities.
 An older guest can expose its settings without allowing a trial.
 

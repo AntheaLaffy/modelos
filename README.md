@@ -20,8 +20,9 @@ HTTP/SSE requests with tokenization, batching and GPU launch all on one core.
 
 Give it a GPU, on bare metal or in a KVM guest with the GPU passed through,
 and boot it. It is designed for OS-level RSI (recursive self-improvement).
-An agent (a program that changes the system on its own) can change settings
-and policies of the running OS through one HTTP API, and undo each change.
+An agent (a program that changes the system on its own) can change three
+things on the running system: parameters, policies, and the OS itself as a new
+whole OS image. Each change can be undone.
 
 <p align="center">
   <img src="docs/architecture.svg" alt="RSI loop of four stages joined in a circle. Faster OS, so models run faster: a Control Interface over HTTP, with a Tuning API and a Policy Loader, changes 16 pluggable OS Units, and GPU Boot replays a recording of the NVIDIA driver's boot steps without Linux or CUDA. Faster Models, so the agent thinks faster: requests go through a polled NIC and one owner core to the GPU command queues, and all models share VRAM and RAM. Faster Agent, so OS trials start sooner: a tuning agent and other clients send requests, read results and propose the next change. Faster OS Debugging, so the OS improves sooner: a change controller records the undo, applies the change, evaluates it on real traffic, then keeps or undoes it, and can also replace the whole OS image. The first two stages run in ring 0; the last two run outside ModelOS." width="100%">
@@ -114,14 +115,18 @@ for models:
   CUDA context, a caching allocator and a page-cache copy of the weights goes
   to the model.
 - **Kernel modules → Units.** Each OS module is a Unit that declares its
-  dependencies and what can change at run time; see
+  dependencies and what can change at run time; an application can register
+  as a Unit too; see
   [Design goals](#design-goals).
 - **Per-subsystem knobs → one tuning API.** One HTTP interface lists and
-  changes settings across modules, including parameters that policies
+  changes parameters across modules, including parameters that policies
   register; see [Design goals](#design-goals).
 - **In-place edits → reversible changes.** The change controller writes
   the undo steps before each change and rolls the change back if it fails or
   performs poorly; see [Design goals](#design-goals).
+- **Reinstalling the OS → replacing the image while it runs.** The same
+  change controller can swap in a new whole OS image and undo it; see
+  [Design goals](#design-goals).
 
 ```text
   HTTP/SSE ─▶ polled NIC ─▶ TCP ─▶ HTTP ─▶ tokenizer ─▶ Request ─┐
@@ -151,11 +156,11 @@ change. With plugins, one change lands in one Unit (a self-contained OS
 module).
 
 **Today.** The 16 OS modules are Units that declare dependencies and what
-can change at run time, listed over HTTP. Settings and the
-code of the scheduling and Instance (one running model) policies change at
-run time; the TCP stack and weight reader change at build time; the rest
-need a rebuilt image. The whole OS image can be replaced while it runs,
-with rollback to the old image.
+can change at run time, listed over HTTP. Parameters and the code of the
+scheduling and Instance (one running model) policies change at run time.
+Any other change, including a new design of memory management, the disk
+reader, networking or the GPU driver, reaches the running machine as a new
+whole OS image, which the change controller installs and can undo.
 
 ### 2. Make side effects fully reversible
 
@@ -169,8 +174,11 @@ can be undone.
 **Today.** The change controller, a program outside the kernel, writes the
 undo steps first, applies the change, measures it on real traffic, and keeps
 it or undoes it in reverse order. After a crash it undoes the change on
-restart. In host tests, 116 trials each restored all 58 values. Settings and policy code are restored; tokens already sent, finished
-DMA transfers, and evicted cache entries cannot be taken back.
+restart. In host tests, 116 trials each restored all 58 values. Parameters
+and policy code are restored. For a new OS image the undo is a checkpoint of
+the machine, or, where QEMU cannot save a device (for example a passed-through
+GPU), a restart into the installed image. Tokens already sent, finished DMA
+transfers, and evicted cache entries cannot be taken back.
 
 ### 3. One tuning interface for all modules
 
@@ -191,9 +199,9 @@ and network. Unregistered, an agent cannot see them and must recompile the
 policy for every value it tries. Registered, they share the kernel's table,
 limit checks, and undo. Registering is optional.
 
-**Today.** One HTTP interface lists all 58 settings; if one value in a
+**Today.** One HTTP interface lists all 58 parameters; if one value in a
 request is invalid, the whole request is rejected. Disk, network,
-Instance, scheduler and memory settings, `policy.<name>` parameters and
+Instance, scheduler and memory parameters, `policy.<name>` parameters and
 `owner.<name>` parameters can all be changed through it.
 
 **How to tune jointly.**
@@ -209,9 +217,11 @@ curl --data 'disk.read_lanes=2&net.ingress=8&owner.pacing_divisor=4&policy.pcie=
 
 `policy.pcie` exists when the sample policy `os/policy-sample` is loaded.
 
-**Across the kernel and user applications.** An application can add
-itself as a Unit in the change controller with a Python plugin (`--plugin`). One trial then changes both sides and undoes both if the
-result is bad. The two sides are applied in order.
+**Across the kernel and user applications.** An application registers
+itself as a Unit in the change controller with a Python plugin (`--plugin`)
+and declares its own parameters and policies. One trial then changes the OS
+and the application together and undoes both if the result is bad. The two
+sides are applied in order.
 
 ## Changing a running system
 
@@ -245,6 +255,36 @@ entries already evicted.
 
 Details are in the [server API](os/server/README.md#joint-runtime-tuning) and
 the [eval guide](eval/README.md#reversible-unit-trials).
+
+### Trying a whole OS image
+
+Start the server with `MODELOS_WARM=1`; `$evidence` is the evidence directory
+that `tools/serve.py` prints at start. Passing the server's private device with
+`--device` adds the Unit `image` with the action `replace`. The device is part
+of the journal's identity, so pass it from the first controller command after a
+boot on.
+
+```sh
+./modelos build --warm
+echo "[[[\"image\", \"replace\", {\"candidate\": \"$(git rev-parse HEAD)\"}]]]" > plan.json
+python3 -m eval.evolve run --url "$MODELOS_URL" --instance 7 --journal "$HOME/modelos-trial-$BOOT_ID.json" --session "$BOOT_ID" --device "$evidence/guest/warm.bin" --image-timeout 300 --plan plan.json --settle 30
+python3 -m eval.evolve rollback --url "$MODELOS_URL" --instance 7 --journal "$HOME/modelos-trial-$BOOT_ID.json" --session "$BOOT_ID" --device "$evidence/guest/warm.bin" --image-timeout 300   # or commit
+```
+
+- **`build --warm`:** builds the new image.
+- **`echo … > plan.json`:** writes a plan that replaces the image with the
+  current commit.
+- **`run`:** records the undo, publishes the image, measures live traffic on
+  it, and keeps it or undoes it.
+- **`rollback` or `commit`:** undoes the new image or keeps it.
+
+If the new image crashes, or the controller itself dies, `recover` with the
+same arguments finishes the undo without an answer from the guest. An image
+change is a trial of its own and is not combined with other changes. Loaded
+policies, live parameter values and open connections do not move to the new
+image; tune it in later trials. Details are in the
+[eval guide](eval/README.md#trying-a-whole-os-image) and the
+[platform guide](os/platform/README.md#undoing-an-update).
 
 ## Models
 
@@ -384,8 +424,10 @@ as in the steps above.
   guest that owns the RTX 5090 through VFIO; the image also carries a UEFI
   boot path for physical machines.
 - **Runtime changes.** One API for disk, network, Instance, scheduler
-  and memory settings; Units and reversible trials; and replacing the whole
-  OS image while it runs, with rollback to the old image. Image
+  and memory parameters; Units, including applications registered with
+  `--plugin`, and reversible trials of parameters and policies; and replacing
+  the whole OS image while it runs through the same change controller, with
+  rollback to the old image. Image
   replacement is also allowed on a guest with a passed-through GPU; if a
   replacement fails there, the machine restarts into the installed image,
   because QEMU cannot save the GPU's state. Image replacement is tested in KVM

@@ -1,6 +1,6 @@
 # Decision space: cross-model decisions as one loadable object, compared inside one boot
 
-Proposal for the coordinator's review and the owner's decisions. This lane does not edit `docs/design.md` (AGENTS.md:24-32). Repository evidence was read at f13a0818d on 2026-12-17. Every path:line below refers to that commit. Stage 1 exists as pull request #158 (open, branch `feat/decision-space-owner-schedule`); where it differs from the plan, section 6 says so and the design text below follows what #158 built.
+Proposal for the coordinator's review and the owner's decisions. This lane does not edit `docs/design.md` (AGENTS.md:24-32). Repository evidence was read at f13a0818d on 2026-12-17. Every path:line below refers to that commit. Stage 1 is on main (#158, integrated as #257); where it differs from the plan, section 6 says so and the design text below follows what #158 built.
 
 ## 1. Summary
 

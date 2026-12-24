@@ -1,6 +1,6 @@
 # Proposal: replace the running ModelOS image in place while the GPU keeps running
 
-Status: a proposal for the repository owner. Section 10 lists the decisions it asks for. File references are at commit `f13a0818d`. Stage 1 of the plan is open as #157 (changes requested on 2026-12-17) and has been tested on the host only. Nothing else described here has been built, and nothing has been run on a GPU. Numbers marked "estimate" are arithmetic on existing receipts.
+Status: a proposal for the repository owner. Section 10 lists the decisions it asks for. File references are at commit `f13a0818d`. Update 2026-12-24: stages 1 to 4 are on main. #258 resumes the GPU queues, #279 replaces the image of a running guest and undoes a failed update, and #286 lets the change controller try an image, measure it on live traffic and keep or undo it. They were tested in KVM guests without a GPU. The stage 5 GPU experiment has not been run. The operator guide is [os/platform/README.md](../../os/platform/README.md#warm-entry). The text below is the original plan and keeps its wording and estimates. Numbers marked "estimate" are arithmetic on existing receipts.
 
 ## 1. Summary
 
@@ -36,7 +36,7 @@ One device run decides it (stage 5, section 9): after one cold boot, the incumbe
 
 **Motivation and contribution.** Evaluating agent-written candidates quickly and reusing weights already in VRAM are the motivation, not the contribution; engine-level systems already target both (section 8.3). The contribution is that the OS that is the GPU's only GSP-RM client replaces its whole image, including its own GPU driver, memory manager and page tables, while the firmware context, the channels and VRAM stay live and the new image re-binds the GSP queue at recorded cursors. The insight is that, with no host-side resource-manager object graph to rebuild, the device state after bootstrap reduces to a small record of device facts, so no per-version state-transfer code is needed (section 8.8).
 
-The first step is open as #157. It lets `os/gpu` resume a booted GSP message queue and its channels from recorded positions, which is the step where this repository's 2026-11-01 K2 experiment stopped.
+The first step was #157, merged through #258. It lets `os/gpu` resume a booted GSP message queue and its channels from recorded positions, which is the step where this repository's 2026-11-01 K2 experiment stopped.
 
 ## 2. The case for the work
 
@@ -470,15 +470,15 @@ Otherworld, ReHype and Microreboot, which reboot an operating system, a hypervis
 | Stage | What it proves | Size | Needs | Status |
 |---|---|---|---|---|
 | 0 | Split today's failing points by cause; measure teardown from existing launcher records; read the host's PCIe link state and ASPM policy | analysis only | no GPU | not started |
-| 1 | `os/gpu` continues a booted GSP queue and its channels from recorded positions, and posts the full schedule again at the next sequence number | prod +199/−20; test +3/−3; doc +11 | host | open as #157, host-tested |
-| 2 | The handoff record, including the guest tick rate, is reserved before the first allocation, and arena import takes over held ranges | prod about +230; test about +60 (estimate) | host | not started |
-| 3 | Upload reuses VRAM weights only on an exact match, and counts misses | prod about +120; test about +50 (estimate) | host | not started |
-| 4 | Drain, device resets, image staging, jump; 20 replacements in a CPU-only guest; `--warm` build; `eval/live.py` with the classification of section 4.6 | prod about +300 Rust, about +280 Python (estimate) | CPU-only QEMU | not started |
+| 1 | `os/gpu` continues a booted GSP queue and its channels from recorded positions, and posts the full schedule again at the next sequence number | prod +199/−20; test +3/−3; doc +11 | host | merged through #258 |
+| 2 | The handoff record, including the guest tick rate, is reserved before the first allocation, and arena import takes over held ranges | prod about +230; test about +60 (estimate) | host | merged in #279 |
+| 3 | Upload reuses VRAM weights only on an exact match, and counts misses | prod about +120; test about +50 (estimate) | host | merged in #279 |
+| 4 | Drain, device resets, image staging, jump; 20 replacements in a CPU-only guest; `--warm` build; `eval/live.py` with the classification of section 4.6 | prod about +300 Rust, about +280 Python (estimate) | CPU-only QEMU | merged in #279 |
 | 5 | Device claim without reset, clearing of stale page tables; then one 30-minute GPU slot | prod about +200 (estimate) | one existing GPU slot | not started |
 
 **Relation to #151.** #151 (merged 2026-12-17) installs a policy object attached during a Step at the next Step boundary instead of refusing it. It stays the path for policy-only changes. After every in-place replacement the harness attaches the policy objects again, and with #151 that attach no longer has to find the Instance idle. No stage here depends on #151 being merged.
 
-**Stage 1, #157 (open, branch `feat/live-replace-gpu-resume`).** It adds `os/gpu/bootstrap/resume.rs`: a `#[repr(C)]` `GpuResume` with fixed-width fields, no engine types and no digest, `Booted::record`, and `unsafe Booted::resume`, which sets posting and cache to none so the resumed owner posts the full schedule again. `Mapped::resume_at(tx, rx)` binds the queue at recorded positions; the default stays (0, 0). `Context::inherit` takes a `Cursor`: `Cursor::FRESH` keeps today's rule that the producer position is 0, and a recorded cursor is accepted only when the producer position equals the recorded one and the completion word holds the recorded value. There is no production caller yet.
+**Stage 1, #157 (merged through #258).** It adds `os/gpu/bootstrap/resume.rs`: a `#[repr(C)]` `GpuResume` with fixed-width fields, no engine types and no digest, `Booted::record`, and `unsafe Booted::resume`, which sets posting and cache to none so the resumed owner posts the full schedule again. `Mapped::resume_at(tx, rx)` binds the queue at recorded positions; the default stays (0, 0). `Context::inherit` takes a `Cursor`: `Cursor::FRESH` keeps today's rule that the producer position is 0, and a recorded cursor is accepted only when the producer position equals the recorded one and the completion word holds the recorded value. There is no production caller yet.
 
 As first submitted, #157 carried two tests. They were self-contained, because the fixtures they would naturally extend (`booted()` and the existing handoff test) need retained assets that hosts without them lack:
 - `a_recorded_cursor_resumes_a_used_channel_once_its_last_release_completes` (`tests/gpu_native_handoff.rs`) failed first with `Busy` under the old rule. It passes, and the next copy-engine operation lands in ring entry 1 and rings the doorbell with token 29.

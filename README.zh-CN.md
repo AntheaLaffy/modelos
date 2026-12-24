@@ -13,7 +13,7 @@
 
 ModelOS 是一个专门为模型设计的操作系统，用 Rust 编写。它没有进程，没有用户态，也没有文件系统。整台机器只运行一个内核，这个内核管理的对象是模型：模型的权重、KV cache（保存已算过的注意力中间结果，避免重复计算）、专家（expert，混合专家模型里的子网络）和 GPU 程序。它在 ring 0（CPU 最高权限级）上自己驱动 GPU，GPU kernel 原样取自生产环境的二进制文件（cuBLAS、Strata、SGLang），并且在同一个 CPU 核上完成分词、组 batch（把多个请求合成一批一起算）和启动 GPU，以此应答 HTTP/SSE 请求。
 
-给它一块 GPU，可以是物理机，也可以是把 GPU 直通进去的 KVM 虚拟机，然后启动即可。它的设计目标是操作系统层面的 RSI（recursive self-improvement，递归自我改进）。agent（一个能自行修改系统的程序）可以通过一个 HTTP API 修改正在运行的操作系统的设置和策略，并且每一次修改都能撤销。
+给它一块 GPU，可以是物理机，也可以是把 GPU 直通进去的 KVM 虚拟机，然后启动即可。它的设计目标是操作系统层面的 RSI（recursive self-improvement，递归自我改进）。agent（一个能自行修改系统的程序）可以修改正在运行的系统的三样东西：参数、策略，以及以一个新的完整 OS 镜像形式给出的操作系统本身；每一次修改都能撤销。
 
 <p align="center">
   <img src="docs/architecture.svg" alt="RSI 循环，四个阶段用箭头连成一圈。更快的 OS，让模型跑得更快：基于 HTTP 的 Control Interface 带有 Tuning API 和 Policy Loader，用来修改 16 个可插拔的 OS Unit；GPU Boot 重放一份记录下来的 NVIDIA 驱动启动步骤，不依赖 Linux 和 CUDA。更快的模型，让 agent 思考得更快：请求经过一块轮询的网卡和一个 owner core 到达 GPU 命令队列，所有模型共享 VRAM 和 RAM。更快的 agent，让 OS 试验更早开始：调参 agent 和其他客户端发送请求、读取结果、提出下一次修改。更快的 OS 调试，让 OS 更早改进：修改控制程序先记录撤销步骤，再应用修改，在实际流量上评估，然后保留或撤销；它也可以替换整个 OS 镜像。前两个阶段运行在 ring 0，后两个阶段运行在 ModelOS 之外。" width="100%">
@@ -56,9 +56,10 @@ ModelOS 把通用操作系统的抽象逐个换成为模型设计的抽象：
 - **调度器 → Step。** 一个 Step 是对一个模型所有就绪请求做的一轮 GPU 计算，前后有同步屏障隔开，请求的各行作为数据传入。各个 CPU 核承担不同角色，角色可以在 Step 之间切换。
 - **Socket → owner 循环里的 TCP 和 HTTP。** NIC（网卡）、TCP、HTTP 解析、分词、Step 调度和 GPU 启动全部在 ring 0 的同一个核上运行。
 - **文件和 page cache → 直接放置的模型对象。** 权重通过 DMA 从磁盘到 RAM 再到 VRAM，因此在 Linux 软件栈上花在 CUDA context、缓存分配器和权重的 page cache 副本上的内存，在这里都给了模型。
-- **内核模块 → Unit。** 每个 OS 模块是一个 Unit，声明自己的依赖和运行时能改什么，见 [设计目标](#设计目标)。
-- **各子系统各自的调节开关 → 一个统一调参接口。** 一个 HTTP 接口列出并修改各模块的设置，包括策略注册的参数，见 [设计目标](#设计目标)。
+- **内核模块 → Unit。** 每个 OS 模块是一个 Unit，声明自己的依赖和运行时能改什么；应用也可以注册成一个 Unit，见 [设计目标](#设计目标)。
+- **各子系统各自的调节开关 → 一个统一调参接口。** 一个 HTTP 接口列出并修改各模块的参数，包括策略注册的参数，见 [设计目标](#设计目标)。
 - **原地修改 → 可撤销的修改。** 修改控制程序在每次修改之前先写下撤销步骤，失败或效果不佳时回退这次修改，见 [设计目标](#设计目标)。
+- **重装操作系统 → 运行中替换镜像。** 同一个修改控制程序可以换上一个新的完整 OS 镜像，并能撤销，见 [设计目标](#设计目标)。
 
 ```text
   HTTP/SSE ─▶ polled NIC ─▶ TCP ─▶ HTTP ─▶ tokenizer ─▶ Request ─┐
@@ -80,7 +81,7 @@ ModelOS 把通用操作系统的抽象逐个换成为模型设计的抽象：
 
 **为什么。** 普通内核里，agent 不容易分清哪些部分可以改，做成插件之后，一次修改只落在一个 Unit（一个自成一体的 OS 模块）里。
 
-**现状。** 16 个 OS 模块每个是一个 Unit，声明自己的依赖和运行时能改什么，运行中的系统通过 HTTP 公布这份清单。设置、调度策略和 Instance（一个正在运行的模型）策略的代码可以在运行时改；TCP 栈和读权重的模块在构建时换；其余 Unit 要重新构建镜像。整个 OS 镜像可以在运行中替换，并能回滚到旧镜像。
+**现状。** 16 个 OS 模块每个是一个 Unit，声明自己的依赖和运行时能改什么，运行中的系统通过 HTTP 公布这份清单。参数、调度策略和 Instance（一个正在运行的模型）策略的代码可以在运行时改。其余修改，包括内存管理、读磁盘模块、网络或 GPU 驱动的架构改动，以一个新的完整 OS 镜像的形式进入正在运行的机器，由修改控制程序安装，并能撤销。
 
 ### 2. 副作用完全可逆
 
@@ -88,7 +89,7 @@ ModelOS 把通用操作系统的抽象逐个换成为模型设计的抽象：
 
 **为什么。** agent 要自动做很多次实验，其中很多会变差或出错；每次实验都能退回，agent 才能在正在服务的机器上反复试。
 
-**现状。** 修改控制程序运行在内核之外，先写撤销步骤，再应用修改，在实际流量上测量，然后保留或按相反顺序撤销；中途崩溃，重启后会撤销这次修改。主机端测试中，116 次试验每次都恢复了全部 58 个值。能恢复的是设置和策略代码；已经发出去的 token、已经完成的 DMA 传输、已经被逐出的缓存条目不能收回。
+**现状。** 修改控制程序运行在内核之外，先写撤销步骤，再应用修改，在实际流量上测量，然后保留或按相反顺序撤销；中途崩溃，重启后会撤销这次修改。主机端测试中，116 次试验每次都恢复了全部 58 个值。能恢复的是参数和策略代码。换上新 OS 镜像时，撤销手段是机器的检查点；QEMU 无法保存某个设备时（例如直通的 GPU），改为重启进入已安装的镜像。已经发出去的 token、已经完成的 DMA 传输、已经被逐出的缓存条目不能收回。
 
 ### 3. 统一所有模块的参数接口
 
@@ -98,7 +99,7 @@ ModelOS 把通用操作系统的抽象逐个换成为模型设计的抽象：
 
 **外部参数为什么要注册。** 调度策略，以及决定一个模型的数据放在 VRAM、RAM 还是磁盘的放置策略，在内核之外单独编译再加载，策略里的常数却影响同一批 PCIe、VRAM 和网络资源。不注册，agent 看不到这些常数，每试一个值都要重新编译策略。注册之后，它们和内核参数共用同一张表、同样的上下限检查和撤销方式。注册是自愿的。
 
-**现状。** 一个 HTTP 接口列出全部 58 项设置，一个请求里有一个值不合法就整个拒绝。磁盘、网络、Instance、调度器和内存设置，以及 `policy.<name>` 和 `owner.<name>` 注册，都可以通过它修改。
+**现状。** 一个 HTTP 接口列出全部 58 项参数，一个请求里有一个值不合法就整个拒绝。磁盘、网络、Instance、调度器和内存参数，以及 `policy.<name>` 和 `owner.<name>` 注册，都可以通过它修改。
 
 **怎么联合调参。**
 
@@ -113,7 +114,7 @@ curl --data 'disk.read_lanes=2&net.ingress=8&owner.pacing_divisor=4&policy.pcie=
 
 `policy.pcie` 来自示例策略 `os/policy-sample`，加载了示例策略才有。
 
-**跨内核和用户应用。** 内核之外的应用可以写一个 Python 插件，把自己加成修改控制程序里的一个 Unit（`--plugin`）。一次试验同时改两边，结果不好时两边一起撤销。修改控制程序按顺序先后应用两边的设置。
+**跨内核和用户应用。** 内核之外的应用可以写一个 Python 插件，把自己注册成修改控制程序里的一个 Unit（`--plugin`），并声明自己的参数和策略。一次试验同时改 OS 和应用，结果不好时两边一起撤销。修改控制程序按顺序先后应用两边的修改。
 
 ## 修改正在运行的系统
 
@@ -135,6 +136,24 @@ python3 -m eval.evolve rollback-all --url "$MODELOS_URL" --instance 7 --journal 
 Instance 编号（上例中是 7）从 `/modelos/control/stats` 获取；session 是任取的名字，每次启动后更换。有些效果无法撤销：已经发出去的 token、已经完成的 DMA 传输，以及已经被逐出的缓存条目。
 
 详细说明见 [server API](os/server/README.md#joint-runtime-tuning)，以及 [eval 指南](eval/README.md#reversible-unit-trials)。
+
+### 试用一个完整的 OS 镜像
+
+用 `MODELOS_WARM=1` 启动服务器；`$evidence` 是 `tools/serve.py` 启动时打印的证据目录。用 `--device` 把服务器的私有设备交给修改控制程序，就会多出 Unit `image`，它的动作是 `replace`。撤销记录文件会记下这个设备，所以每次启动后，从第一条修改控制程序的命令起就要带上它。
+
+```sh
+./modelos build --warm
+echo "[[[\"image\", \"replace\", {\"candidate\": \"$(git rev-parse HEAD)\"}]]]" > plan.json
+python3 -m eval.evolve run --url "$MODELOS_URL" --instance 7 --journal "$HOME/modelos-trial-$BOOT_ID.json" --session "$BOOT_ID" --device "$evidence/guest/warm.bin" --image-timeout 300 --plan plan.json --settle 30
+python3 -m eval.evolve rollback --url "$MODELOS_URL" --instance 7 --journal "$HOME/modelos-trial-$BOOT_ID.json" --session "$BOOT_ID" --device "$evidence/guest/warm.bin" --image-timeout 300   # 或 commit
+```
+
+- **`build --warm`：** 构建新镜像。
+- **`echo … > plan.json`：** 写一份计划，用当前 commit 替换镜像。
+- **`run`：** 先记录撤销步骤，再发布镜像，在它上面测量实际流量，然后保留或撤销。
+- **`rollback` 或 `commit`：** 撤销新镜像，或保留它。
+
+如果新镜像崩溃，或修改控制程序自己中途退出，用同样的参数运行 `recover`，不需要虚拟机应答就能完成撤销。替换镜像单独作为一次试验，不和其他修改放在同一次试验里。已加载的策略、运行中的参数值和已打开的连接不会带到新镜像上；新镜像在之后的试验里再调。详细说明见 [eval 指南](eval/README.md#trying-a-whole-os-image) 和 [platform 指南](os/platform/README.md#undoing-an-update)。
 
 ## 模型
 
@@ -223,7 +242,7 @@ python3 tools/serve.py --image NEW_DIR/image.json --profile offload --port 8000 
 - **推理：** 上面列出的每个模型都能完整处理 HTTP/SSE 请求，可以单独运行，也可以在一块 GPU 上同时运行。
 - **训练：** 所需的对象已经就位：可训练的 adapter、它们的 Adam 动量和只在一个 Step 内存在的梯度，与推理服务共用 Step 和设备接口（[`os/engine/training.rs`](os/engine/training.rs)）；前向和反向的 Step 还在开发中。
 - **机器：** 上面的数据是把 ModelOS 作为 KVM 虚拟机的操作系统运行得到的，该虚拟机通过 VFIO 独占 RTX 5090；镜像里也带有在物理机上用的 UEFI 启动路径。
-- **运行时修改：** 磁盘、网络、Instance、调度器和内存设置的统一 API；Unit 和可撤销的试验；以及在运行中替换整个操作系统镜像，并能回滚到旧镜像。直通了 GPU 的虚拟机也允许替换镜像；如果在这种虚拟机里替换失败，机器会重启进入已安装的镜像，因为 QEMU 无法保存 GPU 的状态。镜像替换是在不带 GPU 的 KVM 虚拟机里测试的。
+- **运行时修改：** 磁盘、网络、Instance、调度器和内存参数的统一 API；Unit（包括用 `--plugin` 注册的应用）以及参数和策略的可撤销试验；以及通过同一个修改控制程序在运行中替换整个操作系统镜像，并能回滚到旧镜像。直通了 GPU 的虚拟机也允许替换镜像；如果在这种虚拟机里替换失败，机器会重启进入已安装的镜像，因为 QEMU 无法保存 GPU 的状态。镜像替换是在不带 GPU 的 KVM 虚拟机里测试的。
 - **在 Qwen3-8B 上与 llama.cpp 对比：** 16 个并发请求时吞吐量是 llama.cpp 的 1.19 倍（每秒 1,118 对 936 个 token）；单个请求时 llama.cpp 的速度是 ModelOS 的 1.13 倍（每秒 98.5 对 87.0 个 token），首 token 也更早出现。
 - **下一步：** 降低单个请求的延迟，完成 Flash 的组合执行路径，并通过同一个计算图组合器支持更多模型。
 
